@@ -56,3 +56,9 @@ path = "docs/docset/icon*.png"
 precedence = "override"
 SPDX-FileCopyrightText = "JSON logo (public domain), https://commons.wikimedia.org/wiki/File:JSON_vector_logo.svg"
 SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "tests/clang_tidy_plugin/check_clang_tidy.py"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "LLVM Project contributors"
+SPDX-License-Identifier = "Apache-2.0 WITH LLVM-exception"
