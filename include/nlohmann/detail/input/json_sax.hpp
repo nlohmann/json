@@ -1322,8 +1322,9 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     }
 
     /// the number of members an object collects on the stack before it
-    /// switches to storing them directly
-    static constexpr std::size_t object_buffer_limit = 32;
+    /// switches to storing them directly; this is the size from which the
+    /// stored object looks up its keys in a hash table (key_index_threshold)
+    static constexpr std::size_t object_buffer_limit = 64;
 
     void reserve_members()
     {
