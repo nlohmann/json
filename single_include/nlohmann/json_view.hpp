@@ -12049,7 +12049,9 @@ class tuple_element<N, ::nlohmann::detail::view::view_item<View>> // NOLINT(cert
 #undef NLOHMANN_VIEW_NEON
 #undef NLOHMANN_VIEW_SSE2
 #undef NLOHMANN_VIEW_SSSE3
-#undef NLOHMANN_VIEW_SSSE3_DISPATCH
+#ifndef JSON_TEST_KEEP_MACROS
+    #undef NLOHMANN_VIEW_SSSE3_DISPATCH
+#endif
 #undef NLOHMANN_VIEW_SSSE3_TARGET
 #undef NLOHMANN_VIEW_VECTOR
 #undef NLOHMANN_VIEW_VECTOR_UTF8
