@@ -293,6 +293,20 @@ TEST_CASE("json_view string_ref")
     CHECK(o.str() == "abc");
 }
 
+#if defined(JSON_TEST_ASSUME_NO_SSSE3) && defined(__SSSE3__)
+    #error JSON_TEST_ASSUME_NO_SSSE3 requires a build without compile-time SSSE3
+#endif
+
+#if defined(JSON_TEST_ASSUME_NO_SSSE3) && NLOHMANN_VIEW_SSSE3_DISPATCH
+TEST_CASE("json_view builder: SSE2 without SSSE3")
+{
+    CHECK_FALSE(nlohmann::detail::view::cpu_ssse3());
+    // Check both the initial query and the cached result.
+    CHECK_FALSE(nlohmann::detail::view::cpu_has_ssse3());
+    CHECK_FALSE(nlohmann::detail::view::cpu_has_ssse3());
+}
+#endif
+
 TEST_CASE("json_view builder")
 {
     SECTION("scalars and containers")

@@ -52,6 +52,20 @@ std::string get_error_message(const char* s, const bool ignore_comments)
     return lexer.get_error_message();
 }
 
+#if defined(JSON_TEST_ASSUME_NO_SSSE3) && defined(__SSSE3__)
+    #error JSON_TEST_ASSUME_NO_SSSE3 requires a build without compile-time SSSE3
+#endif
+
+#if defined(JSON_TEST_ASSUME_NO_SSSE3) && JSON_SCAN_SSSE3_DISPATCH
+TEST_CASE("lexer class: SSE2 without SSSE3")
+{
+    CHECK_FALSE(nlohmann::detail::cpu_ssse3());
+    // Check both the initial query and the cached result.
+    CHECK_FALSE(nlohmann::detail::cpu_has_ssse3());
+    CHECK_FALSE(nlohmann::detail::cpu_has_ssse3());
+}
+#endif
+
 TEST_CASE("lexer class")
 {
     SECTION("scan")

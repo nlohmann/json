@@ -421,6 +421,30 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND NOT MSVC)
         NAME test-class_lexer_ssse3
         MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
     )
+    # Some compilers accept -mno-ssse3 but leave SSSE3 enabled.
+    include(CheckCXXSourceCompiles)
+    include(CMakePushCheckState)
+    cmake_push_check_state(RESET)
+    set(CMAKE_REQUIRED_FLAGS "-mno-ssse3")
+    check_cxx_source_compiles("
+        #ifdef __SSSE3__
+        #error SSSE3 is still enabled
+        #endif
+        int main() { return 0; }
+    " JSON_TEST_CAN_DISABLE_SSSE3)
+    cmake_pop_check_state()
+
+    if(JSON_TEST_CAN_DISABLE_SSSE3)
+        # Keep SSE2 enabled while exercising the scalar UTF-8 fallback on modern CPUs.
+        json_test_set_test_options(test-class_lexer_sse2_only
+            COMPILE_DEFINITIONS JSON_TEST_ASSUME_NO_SSSE3=1
+            COMPILE_OPTIONS -mno-ssse3
+        )
+        json_test_add_test_for(src/unit-class_lexer.cpp
+            NAME test-class_lexer_sse2_only
+            MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
+        )
+    endif()
 endif()
 
 # test reading from a std::istream again without scanning the get area in bulk
@@ -494,6 +518,17 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND NOT MSVC)
         NAME test-json_view_builder_ssse3
         MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
     )
+    if(JSON_TEST_CAN_DISABLE_SSSE3)
+        # Keep SSE2 enabled while exercising the scalar UTF-8 fallback on modern CPUs.
+        json_test_set_test_options(test-json_view_builder_sse2_only
+            COMPILE_DEFINITIONS JSON_TEST_ASSUME_NO_SSSE3=1
+            COMPILE_OPTIONS -mno-ssse3
+        )
+        json_test_add_test_for(src/unit-json_view_builder.cpp
+            NAME test-json_view_builder_sse2_only
+            MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
+        )
+    endif()
 endif()
 endif()
 

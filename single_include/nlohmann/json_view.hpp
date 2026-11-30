@@ -721,6 +721,8 @@ NLOHMANN_JSON_NAMESPACE_END
 // NLOHMANN_VIEW_NO_TARGET_ATTRIBUTE (set by the GCC module interface, where GCC
 // ignores the target attribute and then rejects the SSSE3 intrinsics) keeps the
 // check portable without disabling the SSE2 code.
+// JSON_TEST_ASSUME_NO_SSSE3 is a test-only override that makes the CPU check
+// return false to exercise SSE2 scanning with scalar UTF-8 validation.
 //
 // The vector UTF-8 check (utf8_lookup4) is adapted from simdjson
 // (https://github.com/simdjson/simdjson, Daniel Lemire, Geoff Langdale, John
@@ -853,7 +855,10 @@ NLOHMANN_VIEW_ALWAYS_INLINE unsigned copy_plain_run16(const unsigned char* p, ch
 /// whether the CPU has SSSE3 (CPUID leaf 1, ECX bit 9)
 inline bool cpu_ssse3() noexcept
 {
-#if defined(_MSC_VER) && !defined(__clang__)
+#if defined(JSON_TEST_ASSUME_NO_SSSE3)
+    // Exercise SSE2 string scanning with scalar UTF-8 checks on newer CPUs.
+    return false;
+#elif defined(_MSC_VER) && !defined(__clang__)
     std::array<int, 4> regs {{}};
     __cpuid(regs.data(), 1);
     return (static_cast<unsigned>(regs[2]) & (1u << 9u)) != 0;
@@ -12044,7 +12049,9 @@ class tuple_element<N, ::nlohmann::detail::view::view_item<View>> // NOLINT(cert
 #undef NLOHMANN_VIEW_NEON
 #undef NLOHMANN_VIEW_SSE2
 #undef NLOHMANN_VIEW_SSSE3
-#undef NLOHMANN_VIEW_SSSE3_DISPATCH
+#ifndef JSON_TEST_KEEP_MACROS
+    #undef NLOHMANN_VIEW_SSSE3_DISPATCH
+#endif
 #undef NLOHMANN_VIEW_SSSE3_TARGET
 #undef NLOHMANN_VIEW_VECTOR
 #undef NLOHMANN_VIEW_VECTOR_UTF8
