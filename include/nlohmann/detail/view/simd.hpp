@@ -29,6 +29,8 @@
 // NLOHMANN_VIEW_NO_TARGET_ATTRIBUTE (set by the GCC module interface, where GCC
 // ignores the target attribute and then rejects the SSSE3 intrinsics) keeps the
 // check portable without disabling the SSE2 code.
+// JSON_TEST_ASSUME_NO_SSSE3 is a test-only override that makes the CPU check
+// return false to exercise SSE2 scanning with scalar UTF-8 validation.
 //
 // The vector UTF-8 check (utf8_lookup4) is adapted from simdjson
 // (https://github.com/simdjson/simdjson, Daniel Lemire, Geoff Langdale, John
