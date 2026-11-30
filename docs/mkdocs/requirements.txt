@@ -9,4 +9,4 @@ mkdocs-redirects==1.2.3                             # plugin "redirects"
 mkdocs-htmlproofer-plugin==1.6.0                    # plugin "htmlproofer"
 mkdocs-llmstxt==0.5.1                               # plugin "llmstxt"
 
-PyYAML==6.0.3                                       # linter
+PyYAML==6.0.4                                       # linter
