@@ -13194,17 +13194,46 @@ inline const unsigned char* utf8_block_boundary(const unsigned char* start, cons
 }
 #endif
 
+// Return whether [data, data+n) (with n <= 16) consists solely of ASCII bytes,
+// using at most two fixed-size overlapping loads and no variable-length memcpy.
+JSON_HEDLEY_ALWAYS_INLINE bool is_short_ascii(const unsigned char* data, std::size_t n) noexcept
+{
+    constexpr std::uint64_t high = 0x8080808080808080ull;
+    if (n >= 8)
+    {
+        std::uint64_t first = 0;
+        std::uint64_t last = 0;
+        std::memcpy(&first, data, sizeof(first));
+        std::memcpy(&last, data + n - sizeof(last), sizeof(last));
+        return ((first | last) & high) == 0;
+    }
+    if (n >= 4)
+    {
+        std::uint32_t first = 0;
+        std::uint32_t last = 0;
+        std::memcpy(&first, data, sizeof(first));
+        std::memcpy(&last, data + n - sizeof(last), sizeof(last));
+        return ((first | last) & 0x80808080u) == 0;
+    }
+    return n == 0 || ((data[0] | data[n >> 1u] | data[n - 1]) & 0x80u) == 0;
+}
+
 // Return the length of the longest prefix of [data, data+n) that consists of
 // ASCII characters and complete well-formed UTF-8 sequences; n if all of it is
 // valid UTF-8. Unlike scalar_string_bulk_run(), quotes, escapes, and control
-// characters are ordinary characters here. ASCII runs skip 16/64 bytes at a
-// time with SSE2 or 8/32 bytes with SWAR, jumping directly to the first
-// non-ASCII byte; longer valid non-ASCII runs delegate to
+// characters are ordinary characters here. Short ASCII inputs (<= 16 bytes)
+// return in one test; longer ASCII runs skip 16/64 bytes with SSE2 or 8/32
+// bytes with SWAR (plus an overlapping final check) and jump directly to the
+// first non-ASCII byte; longer valid non-ASCII runs delegate to
 // vector_utf8_valid_blocks() where available, and remaining sequences use
 // validate_one_utf8().
 inline std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) noexcept
 {
     constexpr std::uint64_t high = 0x8080808080808080ull;
+    if (n <= 16 && is_short_ascii(data, n))
+    {
+        return n;
+    }
     std::size_t pos = 0;
     while (pos < n)
     {
@@ -13212,7 +13241,7 @@ inline std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) n
         if (pos + 16 <= n)
         {
             const __m128i v0 = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(data + pos))); // NOLINT(bugprone-casting-through-void)
-            const auto mask = static_cast<unsigned int>(_mm_movemask_epi8(v0));
+            auto mask = static_cast<unsigned int>(_mm_movemask_epi8(v0));
             if (mask == 0)
             {
                 pos += 16;
@@ -13230,19 +13259,45 @@ inline std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) n
                     }
                     pos += 64;
                 }
-                continue;
+                while (pos + 16 <= n)
+                {
+                    const __m128i v = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(data + pos))); // NOLINT(bugprone-casting-through-void)
+                    mask = static_cast<unsigned int>(_mm_movemask_epi8(v));
+                    if (mask != 0)
+                    {
+                        break;
+                    }
+                    pos += 16;
+                }
+                if (mask == 0)
+                {
+                    if (pos == n)
+                    {
+                        return n;
+                    }
+                    // The 16 bytes preceding pos are already known ASCII, so
+                    // an overlapping load at n - 16 isolates any non-ASCII byte
+                    // in [pos, n).
+                    const __m128i vtail = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(data + n - 16))); // NOLINT(bugprone-casting-through-void)
+                    mask = static_cast<unsigned int>(_mm_movemask_epi8(vtail));
+                    if (mask == 0)
+                    {
+                        return n;
+                    }
+                    pos = n - 16;
+                }
             }
             pos += static_cast<std::size_t>(count_trailing_zeros(static_cast<std::uint64_t>(mask)));
         }
         else if (pos + 8 <= n)
         {
-            const std::uint64_t word = read_eight_bytes(data + pos);
-            if ((word & high) == 0)
+            const std::uint64_t bad = read_eight_bytes(data + pos) & high;
+            if (bad == 0)
             {
                 pos += 8;
                 continue;
             }
-            pos += static_cast<std::size_t>(count_trailing_zeros(word & high)) / 8u;
+            pos += static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u;
         }
         else if (data[pos] < 0x80u)
         {
@@ -13252,8 +13307,8 @@ inline std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) n
 #else
         if (pos + 8 <= n)
         {
-            const std::uint64_t word = read_eight_bytes(data + pos);
-            if ((word & high) == 0)
+            std::uint64_t bad = read_eight_bytes(data + pos) & high;
+            if (bad == 0)
             {
                 pos += 8;
                 while (pos + 32 <= n)
@@ -13268,9 +13323,33 @@ inline std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) n
                     }
                     pos += 32;
                 }
-                continue;
+                while (pos + 8 <= n)
+                {
+                    bad = read_eight_bytes(data + pos) & high;
+                    if (bad != 0)
+                    {
+                        break;
+                    }
+                    pos += 8;
+                }
+                if (bad == 0)
+                {
+                    if (pos == n)
+                    {
+                        return n;
+                    }
+                    // The 8 bytes preceding pos are already known ASCII, so
+                    // an overlapping load at n - 8 isolates any non-ASCII byte
+                    // in [pos, n).
+                    bad = read_eight_bytes(data + n - 8) & high;
+                    if (bad == 0)
+                    {
+                        return n;
+                    }
+                    pos = n - 8;
+                }
             }
-            pos += static_cast<std::size_t>(count_trailing_zeros(word & high)) / 8u;
+            pos += static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u;
         }
         else if (data[pos] < 0x80u)
         {
@@ -13322,22 +13401,9 @@ checked 16 bytes at a time where the vector check is available.
 */
 inline bool valid_utf8_string(const unsigned char* data, std::size_t n) noexcept
 {
-    constexpr std::uint64_t high = 0x8080808080808080ull;
     if (n <= 16)
     {
-        // two overlapping words cover 8 to 16 bytes, one partial word fewer
-        std::uint64_t first = 0;
-        std::uint64_t last = 0;
-        if (n >= 8)
-        {
-            std::memcpy(&first, data, sizeof(first));
-            std::memcpy(&last, data + n - 8, sizeof(last));
-        }
-        else if (n != 0)
-        {
-            std::memcpy(&first, data, n);
-        }
-        if (((first | last) & high) == 0)
+        if (is_short_ascii(data, n))
         {
             return true;
         }
@@ -13351,24 +13417,7 @@ inline bool valid_utf8_string(const unsigned char* data, std::size_t n) noexcept
     {
         const unsigned char* const block = utf8_block_boundary(data, vector_utf8_valid_blocks(data, data + n));
         const auto checked = static_cast<std::size_t>(block - data);
-        // Validate the remaining tail (< 19 bytes, or stopping at an invalid
-        // sequence) inline without re-entering valid_utf8_prefix()'s bulk loop.
-        std::size_t pos = checked;
-        while (pos < n)
-        {
-            if (data[pos] < 0x80u)
-            {
-                ++pos;
-                continue;
-            }
-            const std::size_t seq = validate_one_utf8(data + pos, n - pos);
-            if (seq == 0)
-            {
-                return false;
-            }
-            pos += seq;
-        }
-        return true;
+        return checked + valid_utf8_prefix(block, n - checked) == n;
     }
 #endif
     return valid_utf8_prefix(data, n) == n;
