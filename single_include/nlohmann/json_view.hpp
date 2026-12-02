@@ -11196,6 +11196,13 @@ class basic_json_view
 
     // --- get_to() dispatch ---
 
+    /// reuse the destination string's storage
+    void get_to_impl(std::string& v, std::integral_constant<int, 2> /*direct*/) const
+    {
+        const string_view_t s = get_string();
+        v.assign(s.data(), s.size());
+    }
+
     template<typename T>
     void get_to_impl(T& v, std::integral_constant<int, 2> /*direct*/) const
     {
