@@ -1818,8 +1818,30 @@ TEST_CASE("validate_one_utf8 and valid_utf8_prefix exhaustive RFC 3629 check")
         }
     }
 
-    // Exercise ASCII bulk skipping (SSE2 16/64B & SWAR 8/32B), vector UTF-8
-    // run handoff (>= 32B non-ASCII), and exact prefix stopping on invalid/0xFF bytes.
+    // Exercise short Cyrillic/non-ASCII strings (19..37B, with and without spaces),
+    // ASCII bulk skipping (SSE2 16/64B & SWAR 8/32B), vector UTF-8 run handoff,
+    // and exact stopping on invalid/0xFF/surrogate bytes.
+    const std::string cyr_name = "\xD0\x98\xD0\xB2\xD0\xB0\xD0\xBD \xD0\x9F\xD0\xBE\xD0\xBF\xD0\xBE\xD0\xB2";
+    const auto* cd = reinterpret_cast<const unsigned char*>(cyr_name.data());
+    CHECK(nlohmann::detail::valid_utf8_prefix(cd, cyr_name.size()) == cyr_name.size());
+    CHECK(nlohmann::detail::valid_utf8_string(cd, cyr_name.size()));
+
+    // Non-ASCII followed by 9..15 ASCII bytes and then another valid/invalid non-ASCII
+    for (const std::size_t mid_ascii :
+            {
+                std::size_t{1}, std::size_t{9}, std::size_t{12}, std::size_t{16}, std::size_t{20}
+            })
+    {
+        std::string s = "\xC3\xA9";
+        s += std::string(mid_ascii, 'b');
+        const auto* sd = reinterpret_cast<const unsigned char*>(s.data());
+        CHECK(nlohmann::detail::valid_utf8_prefix(sd, s.size()) == s.size());
+
+        std::string s_bad = s + "\xED\xA0\x80";
+        const auto* sbd = reinterpret_cast<const unsigned char*>(s_bad.data());
+        CHECK(nlohmann::detail::valid_utf8_prefix(sbd, s_bad.size()) == s.size());
+    }
+
     const std::string cjk_run = "\xE4\xB8\xAD\xE6\x96\x87\xE6\xB5\x8B\xE8\xAF\x95\xE5\xAD\x97\xE7\xAC\xA6\xE4\xB8\xB2\xF0\x9F\x98\x80\xC3\xA9\xE2\x82\xAC\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4";
     for (const std::size_t ascii_len :
             {
@@ -1840,7 +1862,7 @@ TEST_CASE("validate_one_utf8 and valid_utf8_prefix exhaustive RFC 3629 check")
         const auto* fd = reinterpret_cast<const unsigned char*>(with_ff.data());
         CHECK(nlohmann::detail::valid_utf8_prefix(fd, with_ff.size()) == ascii_len);
 
-        // Invalid byte after a >= 32-byte non-ASCII run (surrogate U+D800)
+        // Invalid byte after a non-ASCII run (surrogate U+D800)
         std::string bad_after_utf8 = prefix;
         bad_after_utf8 += cjk_run;
         bad_after_utf8 += "\xED\xA0\x80";
