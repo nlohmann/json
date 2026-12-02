@@ -1676,6 +1676,31 @@ void check_boolean_get_parity()
 }
 } // namespace
 
+TEST_CASE("json_view get_to() of a string")
+{
+    std::string target(1024, 'x');
+    const std::vector<std::string> values =
+    {
+        "", "short", std::string(512, 'a'), "line\nwith\t\"escapes\"",
+        std::string("embedded\0null", 13), "\xc3\xa9\xf0\x9f\x98\x80",
+        std::string(2048, 'b')
+    };
+    for (const auto& expected : values)
+    {
+        const auto document = json_document::parse(json(expected).dump());
+        CHECK(&document.root().get_to(target) == &target);
+        CHECK(target == expected);
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    const auto document = json_document::parse(R"({"x":false})");
+    target = "unchanged";
+    CHECK_THROWS_WITH_AS(document.root()["x"].get_to(target),
+                         json_view_test::message("type_error.302", "/x", 5, 10, "type must be string, but is boolean").c_str(), json::type_error&);
+    CHECK(target == "unchanged");
+#endif
+}
+
 TEST_CASE("json_view get<T>() of a boolean (#5988)")
 {
     check_boolean_get_parity<bool>();
