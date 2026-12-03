@@ -421,6 +421,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND NOT MSVC)
         NAME test-class_lexer_ssse3
         MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
     )
+    # and on x86-64 pretending the CPU has no SSSE3, so that the SSE2 scan and
+    # the per-sequence UTF-8 validation fallback are exercised
+    json_test_set_test_options(test-class_lexer_no_ssse3
+        COMPILE_DEFINITIONS JSON_TEST_ASSUME_NO_SSSE3
+    )
+    json_test_add_test_for(src/unit-class_lexer.cpp
+        NAME test-class_lexer_no_ssse3
+        MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
+    )
 endif()
 
 # test reading from a std::istream again without scanning the get area in bulk
@@ -492,6 +501,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND NOT MSVC)
     )
     json_test_add_test_for(src/unit-json_view_builder.cpp
         NAME test-json_view_builder_ssse3
+        MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
+    )
+    # and on x86-64 pretending the CPU has no SSSE3, so that the SSE2 scan and
+    # the per-sequence UTF-8 validation fallback are exercised
+    json_test_set_test_options(test-json_view_builder_no_ssse3
+        COMPILE_DEFINITIONS JSON_TEST_ASSUME_NO_SSSE3
+    )
+    json_test_add_test_for(src/unit-json_view_builder.cpp
+        NAME test-json_view_builder_no_ssse3
         MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
     )
 endif()
