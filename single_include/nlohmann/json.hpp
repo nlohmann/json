@@ -15811,7 +15811,13 @@ scan_number_done:
         }
         else
         {
-            append_escaped(result, chars.begin(), chars.end());
+            // a short token can still end inside a multi-byte character when
+            // the lexer stops after its first byte (e.g. parsing "€" or
+            // "tru€"); drop the incomplete character at the end so the
+            // message stays valid UTF-8 for valid UTF-8 input
+            const std::size_t shown_chars = chars.empty() ? std::size_t{0} :
+                                            length_without_partial_utf8_at_end(chars.data(), chars.size());
+            append_escaped(result, chars.begin(), chars.begin() + static_cast<std::ptrdiff_t>(shown_chars));
         }
         return result;
     }
@@ -15832,8 +15838,15 @@ scan_number_done:
     */
     static std::size_t length_without_partial_utf8_at_end(const char_type* data, const std::size_t n) noexcept
     {
+        if (n == 0)
+        {
+            return 0;
+        }
+        // step back over at most 3 continuation bytes; for a short token the
+        // scan may reach the start of the token (n - 4 underflows for n < 4)
+        const std::size_t first = n > 4 ? n - 4 : std::size_t{0};
         std::size_t lead = n - 1;
-        while (lead > n - 4 && is_utf8_continuation(data[lead]))
+        while (lead > first && is_utf8_continuation(data[lead]))
         {
             --lead;
         }
