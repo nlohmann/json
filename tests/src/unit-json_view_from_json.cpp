@@ -286,6 +286,10 @@ TEST_CASE("json_view from_json")
         const json_view v = d.root();
         CHECK(same<std::map<color, int>>(v, j, "pairs"));
         CHECK((v["pairs"].get<std::map<color, int>>() == std::map<color, int> {{color::red, 1}, {color::green, 2}}));
+        // a value that is neither an object nor an array of pairs names both accepted types
+        CHECK(exception_of_call([&] { static_cast<void>(v["number"].get<std::map<color, int>>()); }) ==
+              exception_of_call([&] { static_cast<void>(j["number"].get<std::map<color, int>>()); }));
+        CHECK(exception_of_call([&] { static_cast<void>(v["number"].get<std::map<color, int>>()); }).find("type must be array or object, but is number") != std::string::npos);
     }
 
     SECTION("std types: the same values as from the materialized value")

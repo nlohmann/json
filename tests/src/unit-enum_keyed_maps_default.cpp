@@ -135,9 +135,13 @@ TEST_CASE("maps with enum keys")
 
     SECTION("other types are rejected")
     {
+        // an object and an array of pairs are both accepted, so both are named
         task_map tm;
         CHECK_THROWS_WITH_AS(json("stopped").get_to(tm),
-                             "[json.exception.type_error.302] type must be array, but is string", json::type_error&);
+                             "[json.exception.type_error.302] type must be array or object, but is string", json::type_error&);
+        std::unordered_map<TaskState, std::string> tum;
+        CHECK_THROWS_WITH_AS(json(42).get_to(tum),
+                             "[json.exception.type_error.302] type must be array or object, but is number", json::type_error&);
     }
 }
 
