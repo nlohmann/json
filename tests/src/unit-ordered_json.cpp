@@ -602,3 +602,14 @@ TEST_CASE("JSON pointers on ordered_json")
         CHECK(expected.flatten().unflatten() == expected);
     }
 }
+
+TEST_CASE("ordered_json: deterministic CBOR sorts the keys")
+{
+    // the standard serialization keeps the insertion order
+    ordered_json j;
+    j["aa"] = 2;
+    j["b"] = 1;
+    CHECK(ordered_json::to_cbor(j) == std::vector<std::uint8_t>({0xA2, 0x62, 0x61, 0x61, 0x02, 0x61, 0x62, 0x01}));
+    CHECK(ordered_json::to_cbor(j, ordered_json::error_handler_t::keep, ordered_json::cbor_serialization_t::deterministic)
+          == std::vector<std::uint8_t>({0xA2, 0x61, 0x62, 0x01, 0x62, 0x61, 0x61, 0x02}));
+}

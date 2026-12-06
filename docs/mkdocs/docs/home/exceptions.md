@@ -1280,6 +1280,40 @@ BJData Draft 3, any binary value, including an empty one). UBJSON requires a siz
     This exception was added in version 3.13.0. Before that, debug builds aborted on an assertion and release builds
     wrote a `$` marker without `#`, which [`from_ubjson`](../api/basic_json/from_ubjson.md) then rejected.
 
+### json.exception.other_error.503
+
+[`to_cbor`](../api/basic_json/to_cbor.md) was called with `cbor_serialization_t::deterministic` and
+`error_handler_t::replace` or `error_handler_t::ignore`. Deterministic CBOR requires valid UTF-8, and sorts object keys
+by their bytes, which replacing or ignoring ill-formed bytes could change or make equal. Use `error_handler_t::strict`,
+or `keep`, which is treated as `strict`.
+
+!!! failure "Example message"
+
+    ```
+    [json.exception.other_error.503] cbor_serialization_t::deterministic requires error_handler_t::strict
+    ```
+
+!!! note
+
+    This exception was added in version 3.13.0.
+
+### json.exception.other_error.504
+
+[`to_cbor`](../api/basic_json/to_cbor.md) was called with `cbor_serialization_t::deterministic` for an object with two
+keys that have the same encoding. This is only possible with a custom object type that allows such keys, or a custom
+key type that converts two different keys to the same string. Deterministic CBOR requires the keys of a map to be
+unique.
+
+!!! failure "Example message"
+
+    ```
+    [json.exception.other_error.504] deterministic CBOR cannot encode two keys with the same encoding
+    ```
+
+!!! note
+
+    This exception was added in version 3.13.0.
+
 ## See also
 
 - [`exception`](../api/basic_json/exception.md) - base class of all exceptions thrown by the library

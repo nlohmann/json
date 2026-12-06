@@ -23,6 +23,10 @@ These changes are part of the `develop` branch, but not of a release yet.
 - Fixed single- and half-precision NaN reads silently casting away mantissa information: half precision in CBOR and
   BJData, single precision in CBOR, MessagePack, UBJSON, BJData, and BON8. See
   [`from_cbor`](../../api/basic_json/from_cbor.md).
+- `to_cbor` can write deterministically encoded CBOR (RFC 8949, Section 4.2.1), selected with the new parameter
+  `serialization` and [`cbor_serialization_t::deterministic`](../../api/basic_json/cbor_serialization_t.md): every
+  value then has one encoding, so encoded values can be compared or hashed byte by byte. The default output is
+  unchanged. See [`to_cbor`](../../api/basic_json/to_cbor.md).
 
 ## API changes
 

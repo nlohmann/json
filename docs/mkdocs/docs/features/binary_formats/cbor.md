@@ -99,9 +99,9 @@ see "binary" cells in the table above.
     exception: an integer outside the range of CBOR integers (only possible with a number type wider than 64 bits)
     throws [`out_of_range.407`](../../home/exceptions.md#jsonexceptionout_of_range407).
 
-!!! info "Not a deterministic encoding"
+!!! info "Deterministic encoding"
 
-    `to_cbor` does not produce the deterministic encoding of
+    By default, `to_cbor` does not produce the deterministic encoding of
     [RFC 8949, Section 4.2.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2.1), and not always the preferred
     serialization of Section 4.1:
 
@@ -113,6 +113,10 @@ see "binary" cells in the table above.
 
     Integers and lengths use the shortest form, and indefinite-length items are never written. Decoders must accept all
     of this; the RFC does not require the preferred serialization.
+
+    With [`cbor_serialization_t::deterministic`](../../api/basic_json/cbor_serialization_t.md), `to_cbor` writes
+    floating-point numbers in the shortest exact precision (`1.0` is `f9 3c 00`) and object members sorted by their
+    encoded keys, and requires valid UTF-8. A binary subtype 0..23 is still written as `d8 xx`.
 
 !!! info "NaN/infinity handling"
 
