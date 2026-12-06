@@ -12,7 +12,8 @@ This enumeration is used in [`to_cbor`](to_cbor.md) to choose how a JSON value i
 
 standard
 :   The serialization of previous versions (the default). It is valid CBOR, but not deterministically encoded: a
-    floating-point number is written in single or double precision, and object members in the order of `object_t`.
+    floating-point number is written in single or double precision, object members in the order of `object_t`, and a
+    binary subtype 0..23 as `d8 xx`.
 
 deterministic
 :   Deterministically encoded CBOR, following the core requirements of
@@ -29,7 +30,8 @@ deterministic
     - strings and object keys must be valid UTF-8: [`error_handler_t::keep`](error_handler_t.md), the default, is
       treated as `strict`, and `replace` or `ignore` throw
       [`other_error.503`](../../home/exceptions.md#jsonexceptionother_error503);
-    - a binary subtype 0..23 is still written as `d8 xx`, not in the one byte 0xC0..0xD7 that RFC 8949 requires.
+    - a binary subtype is written with the shortest tag head, so 0..23 as the one-byte tag 0xC0..0xD7 (`c1 41 01` for
+      subtype 1); [`from_cbor`](from_cbor.md) with `cbor_tag_handler_t::store` reads it back.
 
     Normalizing values is left to the application: `-0.0` and `0.0`, NaNs with different payloads, and strings in
     different Unicode normalization forms all have different encodings.

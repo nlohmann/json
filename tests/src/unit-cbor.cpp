@@ -3594,9 +3594,11 @@ TEST_CASE("Tagged values")
 
             auto v_binary_tagged = v_bin_payload;
             v_binary_tagged.insert(v_binary_tagged.begin(), b);
+            // store keeps the tag number in the head as the subtype of a
+            // tagged byte string, as it does for 0xD8..0xDB
             auto j_binary_tagged_stored = json::from_cbor(v_binary_tagged, true, true, json::cbor_tag_handler_t::store);
-            CHECK(j_binary_tagged_stored == j_bin_payload);
-            CHECK(!j_binary_tagged_stored.get_binary().has_subtype());
+            const auto tag = static_cast<json::binary_t::subtype_type>(b - 0xC0);
+            CHECK(j_binary_tagged_stored == json::binary(std::vector<std::uint8_t> {0x01, 0x02, 0x03}, tag));
         }
     }
 

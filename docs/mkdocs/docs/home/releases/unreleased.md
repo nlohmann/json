@@ -27,6 +27,9 @@ These changes are part of the `develop` branch, but not of a release yet.
   `serialization` and [`cbor_serialization_t::deterministic`](../../api/basic_json/cbor_serialization_t.md): every
   value then has one encoding, so encoded values can be compared or hashed byte by byte. The default output is
   unchanged. See [`to_cbor`](../../api/basic_json/to_cbor.md).
+- `from_cbor` with `cbor_tag_handler_t::store` also keeps a tag 0..23 written in one byte (0xC0..0xD7) as the subtype of
+  the byte string it tags, as it already did for 0xD8..0xDB; previously such a tag was skipped. For example, the bignum
+  tags 2 and 3 now give subtypes 2 and 3. See [`cbor_tag_handler_t`](../../api/basic_json/cbor_tag_handler_t.md).
 
 ## API changes
 

@@ -46,7 +46,7 @@ enum class cbor_tag_handler_t
 {
     error,   ///< throw a parse_error exception in case of a tag
     ignore,  ///< ignore tags
-    store    ///< store tagged byte strings (for bytes 0xd8..0xdb) as binary values with the tag as subtype; other tagged values are read as if the tag were ignored
+    store    ///< store tagged byte strings as binary values with the tag as subtype; other tagged values are read as if the tag were ignored
 };
 
 /*!
@@ -1289,10 +1289,16 @@ class binary_reader
                     return unexpected_byte("invalid byte", "value");
                 }
 
-                // ignore and store: the tag value is already in the head, so
-                // there is nothing left to read here; the tagged value that
-                // follows is read by the loop in parse_cbor_internal() rather
-                // than by recursing here
+                if (tag_handler == cbor_tag_handler_t::store)
+                {
+                    // the tag number is in the head itself
+                    return store_cbor_tag(static_cast<std::uint64_t>(current) - 0xC0u, tag_pending, item_read);
+                }
+
+                // ignore: the tag value is already in the head, so there is
+                // nothing left to read here; the tagged value that follows is
+                // read by the loop in parse_cbor_internal() rather than by
+                // recursing here
                 tag_pending = true;
                 return true;
             }
@@ -1325,27 +1331,12 @@ class binary_reader
 
                     case cbor_tag_handler_t::store:
                     {
-                        // use binary subtype and store in a binary container
                         std::uint64_t subtype{};
                         if (!get_cbor_argument(subtype))
                         {
                             return false;
                         }
-                        binary_t b;
-                        b.set_subtype(detail::conditional_static_cast<typename binary_t::subtype_type>(subtype));
-
-                        get();
-                        // a byte string (the heads accepted by get_cbor_binary) keeps the tag as subtype
-                        if ((current >= 0x40 && current <= 0x5B) || current == 0x5F)
-                        {
-                            return get_cbor_binary(b) && sax->binary(b);
-                        }
-
-                        // not a byte string: the tagged value, whose first byte
-                        // was just read, is read by the caller like for ignore
-                        tag_pending = true;
-                        item_read = true;
-                        return true;
+                        return store_cbor_tag(subtype, tag_pending, item_read);
                     }
 
                     default:                 // LCOV_EXCL_LINE
@@ -1385,6 +1376,40 @@ class binary_reader
     {
         NumberType number{};
         return get_number(number) && emit_float(number);
+    }
+
+    /*!
+    @brief cbor_tag_handler_t::store: read the value tagged with @a tag,
+           keeping the tag as its subtype if it is a byte string
+
+    Both forms of a tag are handled alike: the tag number in the head
+    (0xC0..0xD7, tags 0..23) or in the bytes that follow (0xD8..0xDB).
+
+    @param[in] tag           the tag number
+    @param[out] tag_pending  set if the tagged value is not a byte string and
+                             is still to be read
+    @param[out] item_read    set with @a tag_pending, as the tagged value's
+                             initial byte is then already in current
+    @return whether a byte string was passed to the SAX parser, or the tagged
+            value is still to be read
+    */
+    bool store_cbor_tag(const std::uint64_t tag, bool& tag_pending, bool& item_read)
+    {
+        binary_t b;
+        b.set_subtype(detail::conditional_static_cast<typename binary_t::subtype_type>(tag));
+
+        get();
+        // a byte string (the heads accepted by get_cbor_binary) keeps the tag as subtype
+        if ((current >= 0x40 && current <= 0x5B) || current == 0x5F)
+        {
+            return get_cbor_binary(b) && sax->binary(b);
+        }
+
+        // not a byte string: the tagged value, whose first byte was just
+        // read, is read by the caller like for ignore
+        tag_pending = true;
+        item_read = true;
+        return true;
     }
 
     /*!

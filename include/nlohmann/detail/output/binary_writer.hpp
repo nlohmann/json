@@ -318,15 +318,20 @@ class binary_writer
 
             case value_t::binary:
             {
-                if (j.m_data.m_value.binary->has_subtype())
+                if (j.m_data.m_value.binary->has_subtype() && serialization == cbor_serialization_t::deterministic)
                 {
-                    // The subtype is always written as a tag with a 0xD8..0xDB
-                    // head, never in the one-byte form 0xC0..0xD7 that CBOR
-                    // allows for tags 0..23 (so this is not write_cbor_head).
-                    // binary_reader with cbor_tag_handler_t::store only turns
-                    // 0xD8..0xDB into a subtype and ignores the one-byte tags,
-                    // so the shorter form would lose subtypes 0..23 on a round
-                    // trip.
+                    // deterministic CBOR: the shortest head, so a subtype 0..23
+                    // is written in the one-byte form 0xC0..0xD7
+                    write_cbor_head(0xC0, j.m_data.m_value.binary->subtype());
+                }
+                else if (j.m_data.m_value.binary->has_subtype())
+                {
+                    // The standard serialization writes the subtype as a tag
+                    // with a 0xD8..0xDB head, never in the one-byte form
+                    // 0xC0..0xD7 that CBOR allows for tags 0..23, as before:
+                    // binary_reader with cbor_tag_handler_t::store before
+                    // version 3.13.0 only turned 0xD8..0xDB into a subtype, so
+                    // it would lose subtypes 0..23 written in the shorter form.
                     if (j.m_data.m_value.binary->subtype() <= (std::numeric_limits<std::uint8_t>::max)())
                     {
                         write_number(static_cast<std::uint8_t>(0xd8));

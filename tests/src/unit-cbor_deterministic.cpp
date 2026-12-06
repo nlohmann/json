@@ -205,6 +205,33 @@ TEST_CASE("CBOR deterministic serialization")
         CHECK(chars_as_bytes == expected);
     }
 
+    SECTION("binary subtypes have the shortest tag head")
+    {
+        // a subtype 0..23 is the tag number in the head (0xC0..0xD7); the
+        // standard serialization keeps writing 0xD8 0xnn, as before
+        const std::vector<std::pair<std::uint64_t, std::string>> examples =
+        {
+            {0, "c04101"},
+            {23, "d74101"},
+            {24, "d8184101"},
+            {255, "d8ff4101"},
+            {256, "d901004101"},
+            {65536, "da000100004101"},
+            {4294967296u, "db00000001000000004101"},
+        };
+        for (const auto& example : examples)
+        {
+            CAPTURE(example.first)
+            const json j = json::binary({0x01}, example.first);
+            const auto encoded = json::to_cbor(j, keep, deterministic);
+            CHECK(encoded == hex(example.second));
+            CHECK(json::from_cbor(encoded, true, true, json::cbor_tag_handler_t::store) == j);
+        }
+        CHECK(json::to_cbor(json::binary({0x01}, 0)) == hex("d8004101"));
+        // without a subtype, no tag
+        CHECK(json::to_cbor(json::binary({0x01}), keep, deterministic) == hex("4101"));
+    }
+
     SECTION("UTF-8 is checked strictly")
     {
         const json invalid_value = std::string("\xFF");
