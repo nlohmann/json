@@ -192,12 +192,13 @@ for objects with many keys — they find the keys in a hash table instead — so
 [`from_ubjson`](../../api/basic_json/from_ubjson.md), [`from_bjdata`](../../api/basic_json/from_bjdata.md),
 [`from_bson`](../../api/basic_json/from_bson.md), and [`from_bon8`](../../api/basic_json/from_bon8.md)) alike.
 
-Versions up to and including 3.12.0 did not do this: reading an object of `n` keys into an `ordered_json` cost time
-proportional to `n²`, for JSON text as well as for the binary formats. A flat object of 40,000 keys (about 300 KB of
-CBOR) took about 1.3 s, against a few milliseconds into a `json`
-([#6104](https://github.com/nlohmann/json/issues/6104)). `json` was not affected. On those versions, if you read
-untrusted input into `ordered_json`, bound the input size more tightly, read it into a `json`, or reject objects
-with many keys in a [SAX handler](sax_interface.md).
+The hash table is not seeded, though, so keys crafted to share a hash still make every lookup scan them: with
+adversarial keys, reading a large object into `ordered_json` remains slow. If you read untrusted input into
+`ordered_json`, bound the input size more tightly, read it into a `json`, or reject objects with many keys in a
+[SAX handler](sax_interface.md). Versions up to and including 3.12.0 did not index keys at all: reading an object of
+`n` keys into an `ordered_json` cost time proportional to `n²`, for JSON text as well as for the binary formats — a
+flat object of 40,000 keys (about 300 KB of CBOR) took about 1.3 s, against a few milliseconds into a `json`
+([#6104](https://github.com/nlohmann/json/issues/6104)); `json` was not affected.
 
 ## Numbers
 
@@ -233,9 +234,8 @@ indices (or the pointer as a whole) before using them, or use [`at`](../../api/b
 - If the input's nesting depth matters to you (for example because you pretty-print, log, or flatten it), enforce your
   own limit with a [parser callback](parser_callbacks.md#recipe-max-nesting-depth-via-a-callback) or a
   [SAX handler](sax_interface.md); the library bounds the call stack but not memory use.
-- On versions up to and including 3.12.0, untrusted input with objects of many keys is
-  [slow to read](#objects-with-many-keys-in-ordered_json) into `ordered_json`; bound the input size or read into a
-  `json` there.
+- If you read untrusted input into `ordered_json`, mind that objects with many keys are
+  [slow to read](#objects-with-many-keys-in-ordered_json) when the keys are crafted to share a hash.
 - Bound the size of the input itself before parsing, independent of the library's own bounded allocations for binary
   format lengths.
 - Decide up front how you want a string with invalid UTF-8 — from any source, not only parsing — to be serialized
