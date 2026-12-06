@@ -10,6 +10,7 @@ This section describes the features of the library in detail. If you are new to 
 - [Editable documents](https://json.nlohmann.me/features/json_view/editing/index.md) — modify a parsed document without building a `json` tree.
 - [Images](https://json.nlohmann.me/features/json_view/images/index.md) — save a parsed document and load it again without parsing it.
 - [Comments](https://json.nlohmann.me/features/comments/index.md) and [trailing commas](https://json.nlohmann.me/features/trailing_commas/index.md) — opt-in relaxations of the JSON grammar.
+- [JSON variants](https://json.nlohmann.me/features/parsing/json_variants/index.md) — which of JSONC, JSON5, JSON Lines, I-JSON, and other formats related to JSON the library supports.
 
 ## Accessing and modifying values
 
