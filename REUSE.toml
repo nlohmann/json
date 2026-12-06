@@ -22,6 +22,12 @@ SPDX-FileCopyrightText = "2013-2026 Niels Lohmann <https://nlohmann.me> and 2018
 SPDX-License-Identifier = "MIT AND Apache-2.0"
 
 [[annotations]]
+path = "include/nlohmann/detail/input/binary_reader.hpp"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2013-2026 Niels Lohmann <https://nlohmann.me> and 2020 IETF Trust and the persons identified as the document authors"
+SPDX-License-Identifier = "MIT AND BSD-3-Clause"
+
+[[annotations]]
 path = "tests/thirdparty/doctest/**"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2016-2023 Viktor Kirilov"

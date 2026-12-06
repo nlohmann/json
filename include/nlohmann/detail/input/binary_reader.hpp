@@ -4917,8 +4917,9 @@ class binary_reader
 
     Like the lexer does for JSON text, a finite value that overflows
     number_float_t is rejected instead of silently becoming infinity. Infinity
-    and NaN in the input are passed on unchanged. Integers only overflow if
-    number_float_t cannot represent 2^64, e.g., a half-precision type.
+    and NaN in the input are passed on unchanged; a NaN keeps its sign and
+    payload (see @ref nan_from). Integers only overflow if number_float_t
+    cannot represent 2^64, e.g., a half-precision type.
 
     @tparam NumberType a floating-point type (emit_signed and emit_unsigned
                        convert integers to long double first)
@@ -4930,12 +4931,74 @@ class binary_reader
     template<typename NumberType>
     bool emit_float(const NumberType number)
     {
+        // checked before the conversion below, which could quiet a signaling NaN
+        if (JSON_HEDLEY_UNLIKELY(std::isnan(number)))
+        {
+            return sax->number_float(nan_from(number), no_source);
+        }
         const auto result = static_cast<number_float_t>(number);
         if (JSON_HEDLEY_UNLIKELY(std::isfinite(number) && !std::isfinite(result)))
         {
             return out_of_range_error(exception_id::number_overflow, "number overflow", "value");
         }
         return sax->number_float(result, no_source);
+    }
+
+    /*!
+    @brief a NaN of number_float_t with a given sign and payload
+
+    Places the trailing significand field of a NaN read in a narrower IEEE 754
+    format at the top of number_float_t's, as IEEE 754 widening does, but
+    without a floating-point conversion: a conversion may set the quiet bit of
+    a signaling NaN, or replace the NaN with a default one. Exact if
+    number_float_t is float or double.
+
+    @param[in] negative          whether the sign bit is set
+    @param[in] significand       the trailing significand field (not zero)
+    @param[in] significand_bits  its width: 10 (binary16) or 23 (binary32)
+    @return the NaN
+    */
+    static number_float_t make_nan(const bool negative, const std::uint32_t significand,
+                                   const unsigned significand_bits) noexcept
+    {
+        JSON_ASSERT(significand != 0);
+        JSON_ASSERT(significand_bits <= 23);
+        return make_nan(negative, significand, significand_bits, std::is_same<number_float_t, float>());
+    }
+
+    /// @ref make_nan for a number_float_t of float: binary32 from its bits
+    static number_float_t make_nan(const bool negative, const std::uint32_t significand,
+                                   const unsigned significand_bits, std::true_type /*is_float*/) noexcept
+    {
+        const std::uint32_t bits = (negative ? 0x80000000u : 0u) | 0x7F800000u
+                                   | (significand << (23u - significand_bits));
+        return bit_cast<number_float_t>(bits);
+    }
+
+    /// @ref make_nan for any other number_float_t: binary64 from its bits,
+    /// converted (exact for double)
+    static number_float_t make_nan(const bool negative, const std::uint32_t significand,
+                                   const unsigned significand_bits, std::false_type /*is_float*/) noexcept
+    {
+        const std::uint64_t bits = (negative ? 0x8000000000000000u : 0u) | 0x7FF0000000000000u
+                                   | (static_cast<std::uint64_t>(significand) << (52u - significand_bits));
+        return static_cast<number_float_t>(bit_cast<double>(bits));
+    }
+
+    /// the binary32 NaN @a number as number_float_t, widened bitwise by
+    /// @ref make_nan, so that its sign and payload are kept
+    static number_float_t nan_from(const float number) noexcept
+    {
+        const auto bits = bit_cast<std::uint32_t>(number);
+        return make_nan((bits & 0x80000000u) != 0, bits & 0x7FFFFFu, 23);
+    }
+
+    /// the NaN @a number as number_float_t, for a binary64 NaN: as it is for a
+    /// number_float_t of double, else converted
+    template<typename NumberType>
+    static number_float_t nan_from(const NumberType number) noexcept
+    {
+        return static_cast<number_float_t>(number);
     }
 
     /*!
@@ -4975,6 +5038,11 @@ class binary_reader
         const auto half = little_endian
                           ? static_cast<unsigned int>((byte2 << 8u) + byte1)
                           : static_cast<unsigned int>((byte1 << 8u) + byte2);
+        if (JSON_HEDLEY_UNLIKELY((half & 0x7C00u) == 0x7C00u && (half & 0x3FFu) != 0))
+        {
+            // a NaN keeps its sign and payload (the code below returns a default NaN)
+            return sax->number_float(make_nan((half & 0x8000u) != 0, half & 0x3FFu, 10), no_source);
+        }
         const double val = [&half]
         {
             const int exp = (half >> 10u) & 0x1Fu;
@@ -4986,9 +5054,8 @@ class binary_reader
                 case 0:
                     return std::ldexp(mant, -24);
                 case 31:
-                    return (mant == 0)
-                    ? std::numeric_limits<double>::infinity()
-                    : std::numeric_limits<double>::quiet_NaN();
+                    JSON_ASSERT(mant == 0); // NaN is handled above
+                    return std::numeric_limits<double>::infinity();
                 default:
                     return std::ldexp(mant + 1024, exp - 25);
             }

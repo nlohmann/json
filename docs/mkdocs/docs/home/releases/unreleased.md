@@ -20,6 +20,9 @@ These changes are part of the `develop` branch, but not of a release yet.
   `#!cpp std::vector<char8_t>` / `#!cpp std::vector<std::uint8_t>`, now sees a string; to keep the array form, convert
   explicitly, e.g., `#!cpp json(std::vector<char8_t>(s.begin(), s.end()))`. `#!cpp std::u8string_view` and
   `#!cpp char8_t` arrays are unchanged (arrays of code units). See [`basic_json`](../../api/basic_json/basic_json.md).
+- Fixed single- and half-precision NaN reads silently casting away mantissa information: half precision in CBOR and
+  BJData, single precision in CBOR, MessagePack, UBJSON, BJData, and BON8. See
+  [`from_cbor`](../../api/basic_json/from_cbor.md).
 
 ## API changes
 

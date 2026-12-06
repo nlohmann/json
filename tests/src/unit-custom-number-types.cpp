@@ -17,6 +17,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "test_utils.hpp"
+
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -512,4 +514,17 @@ TEST_CASE("custom number types: binary subtypes wider than the integer types")
     // unchanged for the default number types
     CHECK(nlohmann::json::binary({1}, 4294967301u).dump() == "{\"bytes\":[1],\"subtype\":4294967301}");
     CHECK(nlohmann::json::binary({1}, max_uint64).dump(1) == "{\n \"bytes\": [1],\n \"subtype\": 18446744073709551615\n}");
+}
+
+TEST_CASE("custom number types: a float NaN read from CBOR keeps its sign and payload")
+{
+    // see "CBOR NaN keeps its sign and payload when read" in unit-cbor.cpp; with a
+    // number_float_t of float, the NaN is built as a binary32 from its bits
+    using float_json = nlohmann::json::with_float_t<float>;
+    const auto read_bits = [](const std::vector<std::uint8_t>& v)
+    {
+        return utils::bits_of(float_json::from_cbor(v).get_ref<const float_json::number_float_t&>());
+    };
+    CHECK(read_bits({0xf9, 0xfe, 0x01}) == 0xFFC02000u);
+    CHECK(read_bits({0xfa, 0x7f, 0xc0, 0x00, 0x01}) == 0x7FC00001u);
 }

@@ -4945,3 +4945,17 @@ TEST_CASE("BJData optimized arrays from contiguous and non-contiguous input")
               == json::sax_parse(bytewise.begin(), bytewise.end(), &from_bytewise, json::input_format_t::bjdata));
     }
 }
+
+TEST_CASE("BJData NaN keeps its sign and payload when read")
+{
+    // see "CBOR NaN keeps its sign and payload when read"; BJData is little endian
+    const auto read_bits = [](const std::vector<std::uint8_t>& v)
+    {
+        return utils::bits_of(json::from_bjdata(v).get_ref<const json::number_float_t&>());
+    };
+    CHECK(read_bits({'h', 0x01, 0xfe}) == 0xFFF8040000000000u);
+    CHECK(read_bits({'d', 0x01, 0x00, 0xc0, 0x7f}) == 0x7FF8000020000000u);
+#if JSON_TEST_SIGNALING_NAN_KEPT
+    CHECK(read_bits({'d', 0x01, 0x00, 0x80, 0x7f}) == 0x7FF0000020000000u);
+#endif
+}

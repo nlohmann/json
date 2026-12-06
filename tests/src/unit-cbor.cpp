@@ -3944,3 +3944,48 @@ TEST_CASE("CBOR large strings and binaries (chunked reader)")
         }
     }
 }
+
+TEST_CASE("CBOR NaN keeps its sign and payload when read")
+{
+    // a binary16 or binary32 NaN is widened bitwise: its sign and payload are
+    // placed at the top of the double's, as IEEE 754 widening does, instead of
+    // being replaced by a default NaN
+    const auto read_bits = [](const std::vector<std::uint8_t>& v)
+    {
+        return utils::bits_of(json::from_cbor(v).get_ref<const json::number_float_t&>());
+    };
+
+    SECTION("binary16")
+    {
+        // the usual quiet NaN, without a payload
+        CHECK(read_bits({0xf9, 0x7e, 0x00}) == 0x7FF8000000000000u);
+        // a negative quiet NaN with payload 1
+        CHECK(read_bits({0xf9, 0xfe, 0x01}) == 0xFFF8040000000000u);
+#if JSON_TEST_SIGNALING_NAN_KEPT
+        // a signaling NaN with payload 1 keeps its quiet bit clear
+        CHECK(read_bits({0xf9, 0x7c, 0x01}) == 0x7FF0040000000000u);
+#endif
+    }
+
+    SECTION("binary32")
+    {
+        CHECK(read_bits({0xfa, 0x7f, 0xc0, 0x00, 0x01}) == 0x7FF8000020000000u);
+#if JSON_TEST_SIGNALING_NAN_KEPT
+        CHECK(read_bits({0xfa, 0xff, 0x80, 0x00, 0x01}) == 0xFFF0000020000000u);
+#endif
+        // elements of an array of floats
+        const json j = json::from_cbor(std::vector<std::uint8_t>({0x82, 0xfa, 0xff, 0xc0, 0x00, 0x01, 0xfa, 0x7f, 0x80, 0x00, 0x01}));
+        CHECK(utils::bits_of(j[0].get_ref<const json::number_float_t&>()) == 0xFFF8000020000000u);
+#if JSON_TEST_SIGNALING_NAN_KEPT
+        CHECK(utils::bits_of(j[1].get_ref<const json::number_float_t&>()) == 0x7FF0000020000000u);
+#endif
+    }
+
+    SECTION("binary64 is kept as it is")
+    {
+        CHECK(read_bits({0xfb, 0x7f, 0xf8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}) == 0x7FF8000000000001u);
+    }
+
+    // a number_float_t of float is tested in unit-custom-number-types.cpp, as
+    // a second basic_json specialization would add too many sections here
+}

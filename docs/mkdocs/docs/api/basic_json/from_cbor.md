@@ -143,6 +143,7 @@ Linear in the size of the input.
 - Extended container support (1) to include types with lvalue-only ADL `begin`/`end` (matching `std::begin`/`std::end` semantics) in version 3.13.0.
 - Extended overload (2) to accept heterogeneous iterator+sentinel pairs (C++20 ranges support) in version 3.13.0.
 - Added `error_handler` parameter in version 3.13.0.
+- Fixed single- and half-precision NaN reads silently casting away mantissa information in version 3.13.0.
 
 !!! warning "Deprecation"
 
