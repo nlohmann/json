@@ -585,9 +585,9 @@ class basic_json_view
     /// NLOHMANN_JSON_SERIALIZE_ENUM macros, say) read the view; other types
     /// go through materialize().get<T>()
     template<typename T>
-    NLOHMANN_VIEW_ALWAYS_INLINE T get() const
+    NLOHMANN_VIEW_ALWAYS_INLINE typename std::remove_cv<T>::type get() const
     {
-        return get_impl(detail::view::value_tag<T> {}, detail::priority_tag<2> {});
+        return get_impl(detail::view::value_tag<typename std::remove_cv<T>::type> {}, detail::priority_tag<2> {});
     }
 
     /// as BasicJsonType::get_to(): the types get<T>() converts directly are

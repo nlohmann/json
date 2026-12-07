@@ -1676,6 +1676,31 @@ void check_boolean_get_parity()
 }
 } // namespace
 
+TEST_CASE("json_view cv-qualified conversions (#6193)")
+{
+    const auto number = json_document::parse("42");
+    const auto boolean = json_document::parse("true");
+    CHECK(boolean.root().get<const bool>());
+    CHECK(number.root().get<const int>() == 42);
+    CHECK(number.root().get<volatile int>() == 42);
+    CHECK(number.root().get<const json_view>().get<int>() == 42);
+#if !defined(JSON_NOEXCEPTION)
+    CHECK_THROWS_WITH_AS(number.root().get<const bool>(),
+                         json_view_test::message("type_error.302", "", 0, 2, "type must be boolean, but is number").c_str(), json::type_error&);
+    CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_integer_t>(),
+                         json_view_test::message("type_error.302", "", 0, 4, "type must be number, but is boolean").c_str(), json::type_error&);
+    CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_unsigned_t>(),
+                         json_view_test::message("type_error.302", "", 0, 4, "type must be number, but is boolean").c_str(), json::type_error&);
+    CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_float_t>(),
+                         json_view_test::message("type_error.302", "", 0, 4, "type must be number, but is boolean").c_str(), json::type_error&);
+#endif
+    const auto text = json_document::parse("\"a string longer than small string storage\"");
+    const auto view = text.root().get<const json_view::string_view_t>();
+    CHECK(view.data() == text.root().get_string().data());
+    CHECK(view == text.root().get_string());
+    CHECK(text.root().get<const std::string>() == std::string(view.data(), view.size()));
+}
+
 TEST_CASE("json_view get<T>() of a boolean (#5988)")
 {
     check_boolean_get_parity<bool>();
