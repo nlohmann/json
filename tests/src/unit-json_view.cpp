@@ -48,6 +48,12 @@ using json_view_test::has_duplicate_keys;
     #include <string_view>
 #endif
 
+#if defined(JSON_HAS_CPP_20) && defined(__has_include)
+    #if __has_include(<ranges>)
+        #include <ranges>
+    #endif
+#endif
+
 namespace
 {
 // the value of a text, through a named document: the views of a temporary
@@ -1711,6 +1717,32 @@ TEST_CASE("json_view get<T>() of a boolean (#5988)")
         CHECK_THROWS_AS(static_cast<void>(o.root().value("b", 0.0)), json::type_error&);
         CHECK(o.root().value("b", 0) == 1);
     }
+#endif
+}
+
+TEST_CASE("json_view items iterator construction (#6195)")
+{
+    using items_type = decltype(std::declval<json_view>().items());
+    using iterator = decltype(std::declval<items_type>().begin());
+    iterator first;
+    iterator second;
+    CHECK(first == second);
+    const auto d = json_document::parse("[1,2,3]");
+    const auto items = d.root().items();
+    first = items.begin();
+    second = first;
+    ++first;
+    CHECK((*second).key() == "0");
+    CHECK((*first).key() == "1");
+    CHECK(first != second);
+#if defined(__cpp_lib_ranges) && __cpp_lib_ranges >= 201911L
+    static_assert(std::ranges::forward_range<items_type>, "items() must be a forward range");
+    CHECK(std::ranges::distance(items) == 3);
+    auto values = items | std::views::transform([](const json_view::item & item)
+    {
+        return item.value().get<int>();
+    });
+    CHECK(std::ranges::equal(values, std::array<int, 3> {{1, 2, 3}}));
 #endif
 }
 

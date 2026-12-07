@@ -8347,6 +8347,8 @@ class view_items
     class iterator
     {
       public:
+        iterator() noexcept = default;
+
         using iterator_category = std::forward_iterator_tag;
         using value_type = item;
         using difference_type = std::ptrdiff_t;
