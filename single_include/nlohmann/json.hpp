@@ -6485,9 +6485,19 @@ auto from_json_c_array_element(const BasicJsonType& j, T& e)
 template<typename BasicJsonType, typename T, std::size_t N>
 void from_json_c_array_element(const BasicJsonType& j, T (&arr)[N])  // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
 {
-    for (std::size_t i = 0; i < N; ++i)
+    if (JSON_HEDLEY_UNLIKELY(!j.is_array()))
     {
-        from_json_c_array_element(j.at(i), arr[i]);
+        static_cast<void>(j.at(std::size_t{0}));
+    }
+    // Traverse in order: indexing a view repeatedly would rescan its subtrees.
+    std::size_t i = 0;
+    for (auto it = j.begin(); i < N && it != j.end(); ++it)
+    {
+        from_json_c_array_element(*it, arr[i++]);
+    }
+    if (JSON_HEDLEY_UNLIKELY(i < N))
+    {
+        static_cast<void>(j.at(i));
     }
 }
 

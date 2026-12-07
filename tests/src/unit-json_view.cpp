@@ -1793,3 +1793,46 @@ TEST_CASE("json_view JSON pointers")
     }
 #endif
 }
+
+TEST_CASE("json_view nested C arrays (#6197)")
+{
+    const json_document d = json_document::parse("[[[1,2],[3,4]],[[5,6],[7,8]],[[9,10]]]");
+    int values[2][2][2] = {}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    d.root().get_to(values);
+    int expected = 0;
+    for (const auto& plane : values)
+    {
+        for (const auto& row : plane)
+        {
+            for (int value : row)
+            {
+                CHECK(value == ++expected);
+            }
+        }
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    for (const std::string text :
+            {"[]", "[[1,2]]", "[[1],[2,3]]", "[[1,2],[]]",
+             "42", "{}", "[1]", "[[1,2],false]"
+            })
+    {
+        CAPTURE(text)
+        const json j = json::parse(text);
+        const json_document doc = json_document::parse(text);
+        int dom[2][2] = {{-1, -1}, {-1, -1}}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+        int view[2][2] = {{-1, -1}, {-1, -1}}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+        const auto dom_error = json_view_test::exception_of_call([&] { j.get_to(dom); });
+        const auto view_error = json_view_test::exception_of_call([&] { doc.root().get_to(view); });
+        CHECK_FALSE(dom_error.empty());
+        CHECK(dom_error == view_error);
+        for (std::size_t row = 0; row < 2; ++row)
+        {
+            for (std::size_t col = 0; col < 2; ++col)
+            {
+                CHECK(dom[row][col] == view[row][col]);
+            }
+        }
+    }
+#endif
+}
