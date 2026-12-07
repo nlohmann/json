@@ -1804,7 +1804,7 @@ TEST_CASE("json_view nested C arrays (#6197)")
     {
         for (const auto& row : plane)
         {
-            for (int value : row)
+            for (const int value : row)
             {
                 CHECK(value == ++expected);
             }
@@ -1822,8 +1822,8 @@ TEST_CASE("json_view nested C arrays (#6197)")
         const json_document doc = json_document::parse(text);
         int dom[2][2] = {{-1, -1}, {-1, -1}}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
         int view[2][2] = {{-1, -1}, {-1, -1}}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
-        const auto dom_error = json_view_test::exception_of_call([&] { j.get_to(dom); });
-        const auto view_error = json_view_test::exception_of_call([&] { doc.root().get_to(view); });
+        const auto dom_error = json_view_test::exception_of_call([&] { j.get_to(dom); }); // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+        const auto view_error = json_view_test::exception_of_call([&] { doc.root().get_to(view); }); // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
         CHECK_FALSE(dom_error.empty());
         CHECK(dom_error == view_error);
         for (std::size_t row = 0; row < 2; ++row)
