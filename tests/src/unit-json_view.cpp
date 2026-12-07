@@ -45,6 +45,7 @@ using json_view_test::has_duplicate_keys;
 #include <vector>
 
 #ifdef JSON_HAS_CPP_17
+    #include <memory_resource>
     #include <string_view>
 #endif
 
@@ -1676,7 +1677,7 @@ void check_boolean_get_parity()
 }
 } // namespace
 
-TEST_CASE("json_view get_to() of a string")
+TEST_CASE("json_view get_to() of a string (#6027)")
 {
     std::string target(1024, 'x');
     const std::vector<std::string> values =
@@ -1698,6 +1699,19 @@ TEST_CASE("json_view get_to() of a string")
     CHECK_THROWS_WITH_AS(document.root()["x"].get_to(target),
                          json_view_test::message("type_error.302", "/x", 5, 10, "type must be string, but is boolean").c_str(), json::type_error&);
     CHECK(target == "unchanged");
+#endif
+
+#ifdef JSON_HAS_CPP_17
+    SECTION("polymorphic allocator")
+    {
+        const std::string expected(512, 'p');
+        const auto pmr_document = json_document::parse(json(expected).dump());
+        std::pmr::string pmr_target(1024, 'x');
+        const auto* storage = pmr_target.data();
+        CHECK(&pmr_document.root().get_to(pmr_target) == &pmr_target);
+        CHECK(pmr_target == expected.c_str());
+        CHECK(pmr_target.data() == storage);
+    }
 #endif
 }
 
