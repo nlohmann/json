@@ -148,9 +148,10 @@ class view_item
     using string_view_t = typename View::string_view_t;
     using iterator = view_iterator<View>;
 
-    view_item(const iterator& it, std::size_t index)
+    view_item(const iterator& it, std::size_t index, bool array)
         : m_it(it)
         , m_position(index)
+        , m_is_array(array)
     {}
 
     /// the member key, or the element index for arrays (as text made on the
@@ -160,6 +161,10 @@ class view_item
         if (m_it.is_object_iterator())
         {
             return m_it.key();
+        }
+        if (!m_is_array)
+        {
+            return {};
         }
         if (m_index.empty())
         {
@@ -188,6 +193,7 @@ class view_item
   private:
     iterator m_it;
     std::size_t m_position; ///< the index of an array element
+    bool m_is_array; ///< whether the element belongs to an array
     mutable std::string m_index{}; ///< the text of m_position, once key() was called // NOLINT(readability-redundant-member-init)
 };
 
@@ -207,13 +213,14 @@ class view_items
         using pointer = void;
         using reference = item;
 
-        explicit iterator(const view_iterator<View>& it) noexcept
+        explicit iterator(const view_iterator<View>& it, bool array) noexcept
             : m_it(it)
+            , m_is_array(array)
         {}
 
         item operator*() const
         {
-            return item(m_it, m_index);
+            return item(m_it, m_index, m_is_array);
         }
 
         iterator& operator++() noexcept
@@ -243,6 +250,7 @@ class view_items
       private:
         view_iterator<View> m_it;
         std::size_t m_index = 0;
+        bool m_is_array = false;
     };
 
     explicit view_items(const View& v) noexcept
@@ -251,12 +259,12 @@ class view_items
 
     iterator begin() const noexcept
     {
-        return iterator(m_view.begin());
+        return iterator(m_view.begin(), m_view.is_array());
     }
 
     iterator end() const noexcept
     {
-        return iterator(m_view.end());
+        return iterator(m_view.end(), m_view.is_array());
     }
 
   private:
