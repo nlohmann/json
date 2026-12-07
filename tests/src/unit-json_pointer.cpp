@@ -1183,6 +1183,10 @@ TEST_CASE("unescaping compacts overlapping runs")
         nlohmann::detail::unescape(value);
         CHECK(value == item.second);
     }
+
+    std::wstring wide = L"~1abcdef~0ghijkl";
+    nlohmann::detail::unescape(wide);
+    CHECK(wide == L"/abcdef~ghijkl");
 }
 
 TEST_CASE("flatten of structured values")
