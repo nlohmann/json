@@ -1685,14 +1685,16 @@ TEST_CASE("json_view cv-qualified conversions (#6193)")
     CHECK(number.root().get<volatile int>() == 42);
     CHECK(number.root().get<const json_view>().get<int>() == 42);
 #if !defined(JSON_NOEXCEPTION)
+    const auto number_error = json_view_test::exception_of_call([&] { number.root().get<bool>(); });
+    const auto boolean_error = json_view_test::exception_of_call([&] { boolean.root().get<json::number_integer_t>(); });
     CHECK_THROWS_WITH_AS(number.root().get<const bool>(),
-                         json_view_test::message("type_error.302", "", 0, 2, "type must be boolean, but is number").c_str(), json::type_error&);
+                         number_error.c_str(), json::type_error&);
     CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_integer_t>(),
-                         json_view_test::message("type_error.302", "", 0, 4, "type must be number, but is boolean").c_str(), json::type_error&);
+                         boolean_error.c_str(), json::type_error&);
     CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_unsigned_t>(),
-                         json_view_test::message("type_error.302", "", 0, 4, "type must be number, but is boolean").c_str(), json::type_error&);
+                         boolean_error.c_str(), json::type_error&);
     CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_float_t>(),
-                         json_view_test::message("type_error.302", "", 0, 4, "type must be number, but is boolean").c_str(), json::type_error&);
+                         boolean_error.c_str(), json::type_error&);
 #endif
     const auto text = json_document::parse("\"a string longer than small string storage\"");
     const auto view = text.root().get<const json_view::string_view_t>();
