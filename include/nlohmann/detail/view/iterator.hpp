@@ -243,7 +243,7 @@ class view_items
         }
 
       private:
-        view_iterator<View> m_it;
+        view_iterator<View> m_it{}; // NOLINT(readability-redundant-member-init)
         std::size_t m_index = 0;
     };
 

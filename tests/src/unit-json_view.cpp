@@ -1738,7 +1738,8 @@ TEST_CASE("json_view items iterator construction (#6195)")
 #if defined(__cpp_lib_ranges) && __cpp_lib_ranges >= 201911L
     static_assert(std::ranges::forward_range<items_type>, "items() must be a forward range");
     CHECK(std::ranges::distance(items) == 3);
-    auto values = items | std::views::transform([](const json_view::item & item)
+    std::vector<int> values;
+    std::ranges::transform(items, std::back_inserter(values), [](const json_view::item & item)
     {
         return item.value().get<int>();
     });
