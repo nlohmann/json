@@ -4527,6 +4527,8 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <array> // array
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint8_t
+#include <map> // map
+#include <type_traits> // integral_constant, is_same
 #include <string> // string
 #include <vector> // vector
 
@@ -4741,7 +4743,7 @@ whose last element has none (the end of its closing bracket is found by
 scanning from the end of the last element).
 */
 template<typename BasicJsonType, bool Editable>
-BasicJsonType materialize(const document_data& d, const node* n)
+BasicJsonType materialize_sax(const document_data& d, const node* n)
 {
     using string_t = typename BasicJsonType::string_t;
     using input_t = iterator_input_adapter<const char*>;
@@ -4855,8 +4857,12 @@ BasicJsonType materialize(const document_data& d, const node* n)
                 }
                 if (NLOHMANN_VIEW_UNLIKELY(depth == capacity))
                 {
-                    // (deeper than the recorded nesting, e.g. after edits)
-                    deep.assign(open, open + depth);
+                    // (deeper than the recorded nesting, e.g. after edits; a
+                    // vector cannot be assigned from its own elements)
+                    if (open == shallow.data())
+                    {
+                        deep.assign(open, open + depth);
+                    }
                     deep.resize(depth * 2);
                     open = deep.data();
                     capacity = deep.size();
@@ -4957,6 +4963,271 @@ BasicJsonType materialize(const document_data& d, const node* n)
         }
     }
 }
+
+#if !JSON_DIAGNOSTICS && !JSON_DIAGNOSTIC_POSITIONS
+/// whether materialize() builds the values itself: objects in a std::map with
+/// string_t keys (the default), no custom base class
+template<typename ObjectType, typename StringType>
+struct is_std_map_of : std::false_type {};
+
+template<typename K, typename V, typename C, typename A, typename StringType>
+struct is_std_map_of<std::map<K, V, C, A>, StringType> : std::is_same<K, StringType> {};
+
+template<typename BasicJsonType>
+struct builds_directly : std::integral_constant < bool,
+    is_std_map_of<typename BasicJsonType::object_t, typename BasicJsonType::string_t>::value
+    && std::is_same<typename BasicJsonType::json_base_class_t, json_default_base>::value >
+{};
+
+/// construct the value of a node that is not a container over a null value
+/// (an empty container too)
+template<typename BasicJsonType>
+NLOHMANN_VIEW_ALWAYS_INLINE void construct_scalar(BasicJsonType* slot, const document_data& d, const node& e)
+{
+    using string_t = typename BasicJsonType::string_t;
+    switch (static_cast<value_t>(e.kind))
+    {
+        case value_t::string:
+        {
+            BasicJsonType value(string_t(d.str(e), e.len));
+            ::new (static_cast<void*>(slot)) BasicJsonType(std::move(value));
+            break;
+        }
+        case value_t::number_integer:
+            ::new (static_cast<void*>(slot)) BasicJsonType(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(e))));
+            break;
+        case value_t::number_unsigned:
+            ::new (static_cast<void*>(slot)) BasicJsonType(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(e)));
+            break;
+        case value_t::number_float:
+            ::new (static_cast<void*>(slot)) BasicJsonType(float_value<typename BasicJsonType::number_float_t>(d, e));
+            break;
+        case value_t::boolean:
+            ::new (static_cast<void*>(slot)) BasicJsonType((e.flags & node_flags::is_true) != 0);
+            break;
+        case value_t::object: // (an empty one: any other has a subtree)
+            ::new (static_cast<void*>(slot)) BasicJsonType(value_t::object);
+            break;
+        case value_t::array:
+            ::new (static_cast<void*>(slot)) BasicJsonType(value_t::array);
+            break;
+        case value_t::null:
+        case value_t::binary:
+        case value_t::discarded:
+        default:
+            break; // (the slot is null)
+    }
+}
+
+/// append the value of a node that is not a container to an array (an empty
+/// container too)
+template<typename BasicJsonType, typename ArrayType>
+NLOHMANN_VIEW_ALWAYS_INLINE void append_scalar(ArrayType& arr, const document_data& d, const node& e)
+{
+    using string_t = typename BasicJsonType::string_t;
+    switch (static_cast<value_t>(e.kind))
+    {
+        case value_t::string:
+            arr.emplace_back(string_t(d.str(e), e.len));
+            break;
+        case value_t::number_integer:
+            arr.emplace_back(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(e))));
+            break;
+        case value_t::number_unsigned:
+            arr.emplace_back(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(e)));
+            break;
+        case value_t::number_float:
+            arr.emplace_back(float_value<typename BasicJsonType::number_float_t>(d, e));
+            break;
+        case value_t::boolean:
+            arr.emplace_back((e.flags & node_flags::is_true) != 0);
+            break;
+        case value_t::object: // (an empty one: any other has a subtree)
+            arr.emplace_back(value_t::object);
+            break;
+        case value_t::array:
+            arr.emplace_back(value_t::array);
+            break;
+        case value_t::null:
+        case value_t::binary:
+        case value_t::discarded:
+        default:
+            arr.emplace_back();
+            break;
+    }
+}
+
+/*!
+@brief materialize() without the SAX handler: the values are built in place
+
+Each container gets the place of its elements (the reserved array, the map)
+when it opens, and every element is constructed where it stays. The same
+value as the replay into json_sax_dom_parser (a duplicate key keeps its last
+value).
+*/
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize_direct(const document_data& d, const node* n)
+{
+    using string_t = typename BasicJsonType::string_t;
+    using array_t = typename BasicJsonType::array_t;
+    using object_t = typename BasicJsonType::object_t;
+    using nav = navigation<Editable>;
+
+    struct frame
+    {
+        const node* pos;
+        const node* end;
+        void* container; ///< the array_t or object_t the elements go to
+        bool object;
+    };
+
+    BasicJsonType result;
+    std::array<frame, 16> shallow; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): filled as containers open
+    std::vector<frame> deep{};
+    frame* open = shallow.data();
+    std::size_t capacity = shallow.size();
+    if (d.max_depth > capacity)
+    {
+        deep.resize(d.max_depth);
+        open = deep.data();
+        capacity = deep.size();
+    }
+    std::size_t depth = 0;
+    BasicJsonType* slot = &result; // the null value to construct the value at n over
+    for (;;)
+    {
+        switch (static_cast<value_t>(n->kind))
+        {
+            case value_t::object:
+            case value_t::array:
+            {
+                const bool object = n->kind == node_kind::object;
+                void* container = nullptr;
+                if (object)
+                {
+                    ::new (static_cast<void*>(slot)) BasicJsonType(value_t::object);
+                    auto& members = slot->template get_ref<object_t&>();
+                    container = &members;
+                    if (!Editable && n->next == (2 * n->len) + 1u && n->len != 0)
+                    {
+                        // (a read-only document) the members are the nodes after the object, and no value has members of its own
+                        const node* const last = n + (2 * std::size_t{n->len});
+                        for (const node* k = n + 1; k < last; k += 2)
+                        {
+                            BasicJsonType* member = &members[string_t(d.str(*k), k->len)];
+                            if (NLOHMANN_VIEW_UNLIKELY(!member->is_null()))
+                            {
+                                *member = nullptr; // (a duplicate key: the last value wins)
+                            }
+                            construct_scalar(member, d, k[1]);
+                        }
+                        break;
+                    }
+                }
+                else
+                {
+                    ::new (static_cast<void*>(slot)) BasicJsonType(value_t::array);
+                    auto& arr = slot->template get_ref<array_t&>();
+                    arr.reserve(n->len);
+                    container = &arr;
+                    if (!Editable && n->next == n->len + 1u && n->len != 0)
+                    {
+                        // (a read-only document) the elements are the nodes after the array, and none has elements of its own
+                        const node* const last = n + n->len;
+                        for (const node* e = n + 1; e <= last; ++e)
+                        {
+                            append_scalar<BasicJsonType>(arr, d, *e);
+                        }
+                        break; // (the enclosing container goes on after the array's nodes)
+                    }
+                }
+                if (NLOHMANN_VIEW_UNLIKELY(depth == capacity))
+                {
+                    if (open == shallow.data()) // (a vector cannot be assigned from its own elements)
+                    {
+                        deep.assign(open, open + depth);
+                    }
+                    deep.resize(depth * 2);
+                    open = deep.data();
+                    capacity = deep.size();
+                }
+                open[depth++] = frame{nav::first(d, n), nav::end(d, n), container, object};
+                break;
+            }
+            case value_t::string:
+            case value_t::number_integer:
+            case value_t::number_unsigned:
+            case value_t::number_float:
+            case value_t::boolean:
+            case value_t::null:
+            case value_t::binary:
+            case value_t::discarded:
+            default:
+                construct_scalar(slot, d, *n);
+                break;
+        }
+
+        for (;;)
+        {
+            if (depth == 0)
+            {
+                return result;
+            }
+            frame& f = open[depth - 1];
+            if (f.pos == f.end)
+            {
+                --depth;
+                continue;
+            }
+            const node* entry = f.pos;
+            if (f.object)
+            {
+                string_t key(d.str(*entry), entry->len);
+                auto& members = *static_cast<object_t*>(f.container);
+                slot = &members[std::move(key)];
+                if (NLOHMANN_VIEW_UNLIKELY(!slot->is_null()))
+                {
+                    *slot = nullptr; // (a duplicate key: the last value wins)
+                }
+                ++entry;
+            }
+            else
+            {
+                auto& elements = *static_cast<array_t*>(f.container);
+                elements.emplace_back();
+                slot = &elements.back();
+            }
+            n = nav::value(entry);
+            f.pos = document_data::after(entry);
+            break;
+        }
+    }
+}
+
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize_dispatch(const document_data& d, const node* n, std::true_type /*direct*/)
+{
+    return materialize_direct<BasicJsonType, Editable>(d, n);
+}
+
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize_dispatch(const document_data& d, const node* n, std::false_type /*direct*/)
+{
+    return materialize_sax<BasicJsonType, Editable>(d, n);
+}
+
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize(const document_data& d, const node* n)
+{
+    return materialize_dispatch<BasicJsonType, Editable>(d, n, builds_directly<BasicJsonType> {});
+}
+#else
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize(const document_data& d, const node* n)
+{
+    return materialize_sax<BasicJsonType, Editable>(d, n);
+}
+#endif
 
 }  // namespace view
 }  // namespace detail

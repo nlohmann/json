@@ -404,6 +404,13 @@ TEST_CASE("json_view builder")
         REQUIRE(shallow.ok);
         shallow.data->max_depth = 1;
         CHECK(nlohmann::detail::view::materialize<json, false>(*shallow.data, shallow.data->nodes) == json::parse(nested));
+        // a stack that is already on the heap grows too (the direct path for json, the SAX replay for ordered_json)
+        const std::string forty = std::string(40, '[') + "1" + std::string(40, ']');
+        const built stale = build(forty, false, false, false);
+        REQUIRE(stale.ok);
+        stale.data->max_depth = 17;
+        CHECK(nlohmann::detail::view::materialize<json, false>(*stale.data, stale.data->nodes) == json::parse(forty));
+        CHECK(nlohmann::detail::view::materialize<nlohmann::ordered_json, false>(*stale.data, stale.data->nodes) == nlohmann::ordered_json::parse(forty));
 
         // the open containers beyond 64 levels live on the heap
         for (const std::size_t depth :
