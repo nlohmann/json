@@ -279,8 +279,8 @@ TEST_CASE("json_view from_json")
 
     SECTION("a map with enum keys from a view that is not an object")
     {
-        // an object is read with the keys as the enum's names; any other
-        // value is read as an array of pairs, like a map of any other key type
+        // an object is read with the keys as the enum's names; an array is
+        // read as pairs, like a map of any other key type; any other value throws
         const json_document d = json_document::parse(R"({"pairs": [["red", 1], ["green", 2]], "number": 1})");
         const json j = d.root().materialize();
         const json_view v = d.root();

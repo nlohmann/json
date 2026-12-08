@@ -722,14 +722,13 @@ void from_json_pair_array_to_map(const BasicJsonType& j, MapType& m)
 template<typename JsonType>
 inline bool check_enum_keyed_object_or_array(const JsonType& j)
 {
-    if (!j.is_object())
+    if (j.is_array())
     {
-        // an array of pairs is read by the caller; name both accepted types
-        if (JSON_HEDLEY_UNLIKELY(!j.is_array()))
-        {
-            throw_type_must_be("array or object", j);
-        }
         return false;
+    }
+    if (JSON_HEDLEY_UNLIKELY(!j.is_object()))
+    {
+        throw_type_must_be("array or object", j);
     }
     return true;
 }
