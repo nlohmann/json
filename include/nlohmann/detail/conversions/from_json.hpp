@@ -317,6 +317,7 @@ void from_json_c_array_element(const BasicJsonType& j, T (&arr)[N])  // NOLINT(c
 {
     if (JSON_HEDLEY_UNLIKELY(!j.is_array()))
     {
+        // Preserve at()'s type_error.304 and diagnostic context for non-arrays.
         static_cast<void>(j.at(std::size_t{0}));
     }
     // Traverse in order: indexing a view repeatedly would rescan its subtrees.
@@ -327,6 +328,8 @@ void from_json_c_array_element(const BasicJsonType& j, T (&arr)[N])  // NOLINT(c
     }
     if (JSON_HEDLEY_UNLIKELY(i < N))
     {
+        // Report the first missing element with at()'s out_of_range.401,
+        // after converting the available elements as the indexed loop did.
         static_cast<void>(j.at(i));
     }
 }
