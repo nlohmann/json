@@ -1448,8 +1448,9 @@ void from_json(const json& j, defaults& d)
 TEST_CASE("json_view mutable C-string defaults (#6196)")
 {
     char buffer[] = "fallback"; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
-    char* const fallback = buffer;
-    const auto d = json_document::parse("{\"x\":\"value\",\"n\":42}");
+    // Keep the pointee mutable to exercise the char* default overload.
+    char* const fallback = buffer; // NOLINT(misc-const-correctness)
+    const auto d = json_document::parse(R"({"x":"value","n":42})");
     const auto v = d.root();
     CHECK(v.value("x", fallback) == "value");
     CHECK(v.value("missing", fallback) == "fallback");
