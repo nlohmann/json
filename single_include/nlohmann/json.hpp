@@ -25520,8 +25520,9 @@ done:
         p = s + lexer_string_bulk_run(s, static_cast<std::size_t>(end - s));
         if (JSON_HEDLEY_LIKELY(p != end && *p == '"'))
         {
+            const auto length = static_cast<std::size_t>(p - s);
             ++p;
-            return plain_string(s, static_cast<std::size_t>(p - 1 - s), is_key, std::integral_constant < bool, KeepValues && sax_takes_string_chars<SAX>::value > {});
+            return plain_string(s, length, is_key, std::integral_constant < bool, KeepValues && sax_takes_string_chars<SAX>::value > {});
         }
         if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
         {
