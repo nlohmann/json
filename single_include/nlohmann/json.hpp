@@ -17075,6 +17075,21 @@ class json_sax_dom_parser : public json_sax_dom_error_state
         return true;
     }
 
+    /// a string value from [first, first + length), constructed in place
+    /// (what string() does with a string that was collected first)
+    bool string_chars(const char* first, const std::size_t length)
+    {
+        handle_value(string_t(first, length));
+        return true;
+    }
+
+    /// a key from [first, first + length), constructed in place
+    bool key_chars(const char* first, const std::size_t length)
+    {
+        string_t k(first, length);
+        return key(k);
+    }
+
     bool binary(binary_t& val)
     {
         // json_sax documents that the passed value may be moved from,
@@ -24487,6 +24502,15 @@ struct sax_ignores_number_text : std::false_type {};
 template<typename BasicJsonType, typename InputAdapterType, bool Collect, typename LexerType>
 struct sax_ignores_number_text<json_sax_dom_parser<BasicJsonType, InputAdapterType, Collect, LexerType>> : std::true_type {};
 
+/// whether a SAX handler has string_chars() and key_chars(), which take the
+/// characters of a string without escapes as they are in the input, so that
+/// contiguous_parser need not collect them in a string first
+template<typename SAX>
+struct sax_takes_string_chars : std::false_type {};
+
+template<typename BasicJsonType, typename InputAdapterType, bool Collect, typename LexerType>
+struct sax_takes_string_chars<json_sax_dom_parser<BasicJsonType, InputAdapterType, Collect, LexerType>> : std::true_type {};
+
 template<typename BasicJsonType, typename InputAdapterType>
 struct sax_ignores_number_text<json_sax_dom_callback_parser<BasicJsonType, InputAdapterType>> : std::true_type {};
 
@@ -25496,16 +25520,31 @@ done:
         p = s + lexer_string_bulk_run(s, static_cast<std::size_t>(end - s));
         if (JSON_HEDLEY_LIKELY(p != end && *p == '"'))
         {
-            if (keep_values())
-            {
-                buffer.clear();
-                buffer.append(reinterpret_cast<const char_t*>(s), static_cast<std::size_t>(p - s));
-            }
             ++p;
+            return plain_string(s, static_cast<std::size_t>(p - 1 - s), is_key, std::integral_constant < bool, KeepValues && sax_takes_string_chars<SAX>::value > {});
         }
-        else if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
+        if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
         {
             return false;
+        }
+        return is_key ? report(sax->key(buffer)) : report(sax->string(buffer));
+    }
+
+    /// a string without escapes at [s, s + length): the handler constructs
+    /// the string from the characters
+    JSON_HEDLEY_ALWAYS_INLINE bool plain_string(const uchar* s, const std::size_t length, const bool is_key, std::true_type /*direct*/)
+    {
+        const auto* const chars = reinterpret_cast<const char*>(s);
+        return is_key ? report(sax->key_chars(chars, length)) : report(sax->string_chars(chars, length));
+    }
+
+    /// a string without escapes at [s, s + length): collected in buffer
+    JSON_HEDLEY_ALWAYS_INLINE bool plain_string(const uchar* s, const std::size_t length, const bool is_key, std::false_type /*direct*/)
+    {
+        if (keep_values())
+        {
+            buffer.clear();
+            buffer.append(reinterpret_cast<const char_t*>(s), length);
         }
         return is_key ? report(sax->key(buffer)) : report(sax->string(buffer));
     }

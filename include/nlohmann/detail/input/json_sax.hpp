@@ -709,6 +709,21 @@ class json_sax_dom_parser : public json_sax_dom_error_state
         return true;
     }
 
+    /// a string value from [first, first + length), constructed in place
+    /// (what string() does with a string that was collected first)
+    bool string_chars(const char* first, const std::size_t length)
+    {
+        handle_value(string_t(first, length));
+        return true;
+    }
+
+    /// a key from [first, first + length), constructed in place
+    bool key_chars(const char* first, const std::size_t length)
+    {
+        string_t k(first, length);
+        return key(k);
+    }
+
     bool binary(binary_t& val)
     {
         // json_sax documents that the passed value may be moved from,

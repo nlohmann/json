@@ -479,16 +479,31 @@ done:
         p = s + lexer_string_bulk_run(s, static_cast<std::size_t>(end - s));
         if (JSON_HEDLEY_LIKELY(p != end && *p == '"'))
         {
-            if (keep_values())
-            {
-                buffer.clear();
-                buffer.append(reinterpret_cast<const char_t*>(s), static_cast<std::size_t>(p - s));
-            }
             ++p;
+            return plain_string(s, static_cast<std::size_t>(p - 1 - s), is_key, std::integral_constant < bool, KeepValues && sax_takes_string_chars<SAX>::value > {});
         }
-        else if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
+        if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
         {
             return false;
+        }
+        return is_key ? report(sax->key(buffer)) : report(sax->string(buffer));
+    }
+
+    /// a string without escapes at [s, s + length): the handler constructs
+    /// the string from the characters
+    JSON_HEDLEY_ALWAYS_INLINE bool plain_string(const uchar* s, const std::size_t length, const bool is_key, std::true_type /*direct*/)
+    {
+        const auto* const chars = reinterpret_cast<const char*>(s);
+        return is_key ? report(sax->key_chars(chars, length)) : report(sax->string_chars(chars, length));
+    }
+
+    /// a string without escapes at [s, s + length): collected in buffer
+    JSON_HEDLEY_ALWAYS_INLINE bool plain_string(const uchar* s, const std::size_t length, const bool is_key, std::false_type /*direct*/)
+    {
+        if (keep_values())
+        {
+            buffer.clear();
+            buffer.append(reinterpret_cast<const char_t*>(s), length);
         }
         return is_key ? report(sax->key(buffer)) : report(sax->string(buffer));
     }
