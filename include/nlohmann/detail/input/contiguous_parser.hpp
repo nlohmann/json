@@ -27,6 +27,7 @@
 #include <nlohmann/detail/input/string_scan.hpp>
 #include <nlohmann/detail/macro_scope.hpp>
 #include <nlohmann/detail/meta/detected.hpp>
+#include <nlohmann/detail/meta/type_traits.hpp>
 #include <nlohmann/detail/value_t.hpp>
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
@@ -481,7 +482,7 @@ done:
         {
             const auto length = static_cast<std::size_t>(p - s);
             ++p;
-            return plain_string(s, length, is_key, std::integral_constant < bool, KeepValues && sax_takes_string_chars<SAX>::value > {});
+            return plain_string(s, length, is_key, conjunction<bool_constant<KeepValues>, sax_takes_string_chars<SAX>> {});
         }
         if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
         {
