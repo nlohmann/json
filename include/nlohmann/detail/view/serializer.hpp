@@ -910,7 +910,11 @@ class view_serializer
         {
             const std::size_t count = 1 + (depth * indent);
             room(count);
-            if (count <= ruler.size())
+            if (count <= 32)
+            {
+                std::memcpy(w, ruler.data(), 32); // (the line break and up to 31 indentation characters)
+            }
+            else if (count <= ruler.size())
             {
                 std::memcpy(w, ruler.data(), ruler.size());
             }
