@@ -41,6 +41,10 @@ values at all, such as the unconstrained `#!cpp template<typename BasicJsonType>
 T&)` of [arbitrary type conversions](../../features/arbitrary_types.md), is not called with a view: it may use
 `BasicJsonType` functions a view does not have. See [Writing generic code](../../features/json_view/generic_code.md).
 
+For `#!cpp std::map` and `#!cpp std::unordered_map` with string keys, the mapped type need not be
+default-constructible. Each mapped value is obtained with `#!cpp get<mapped_type>()`, including the fallback
+through `materialize()` described below.
+
 !!! warning "Duplicate keys"
 
     Such a `from_json()` looks members up in the view, where a repeated key finds the **first** member, while
