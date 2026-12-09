@@ -26,10 +26,13 @@ its bytes in the source text (when [`materialize()`](materialize.md) sets them).
 
 ## Complexity
 
-Linear in the size of the array or object: unlike [`front()`](front.md), which only ever looks at the first
-element, `back()` has to walk every element to find where they end, since elements are not a fixed size in the
-index. Constant if no element of the array is an array or object, since the elements are then adjacent
-in the index.
+Constant for a primitive value, an unedited array whose elements are adjacent in the index (none has a subtree),
+or an editable array that uses a growable block of element links. Appending, inserting, or erasing an element
+puts an editable array into that layout, so `back()` remains constant even when its elements have subtrees.
+
+Otherwise, linear in the number of array elements or object members: finding the last one requires walking
+the variable-size entries. Copying an array into an editable document alone does not guarantee a growable block;
+see [Editing](../../features/json_view/editing.md).
 
 ## Notes
 
