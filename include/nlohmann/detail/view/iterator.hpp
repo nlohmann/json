@@ -201,13 +201,13 @@ class view_items
     class iterator
     {
       public:
-        iterator() noexcept = default;
-
         using iterator_category = std::forward_iterator_tag;
         using value_type = item;
         using difference_type = std::ptrdiff_t;
         using pointer = void;
         using reference = item;
+
+        iterator() noexcept = default;
 
         explicit iterator(const view_iterator<View>& it) noexcept
             : m_it(it)
@@ -243,7 +243,7 @@ class view_items
         }
 
       private:
-        view_iterator<View> m_it{}; // NOLINT(readability-redundant-member-init)
+        view_iterator<View> m_it;
         std::size_t m_index = 0;
     };
 

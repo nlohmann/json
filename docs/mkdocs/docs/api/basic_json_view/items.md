@@ -11,6 +11,8 @@ Returns a range of items — (key, value) pairs — for use in range-based for l
 The returned type is not part of the public API and may change between versions; use a range-based for loop (see the
 example), or `#!cpp decltype(v.items())` if you need to name it.
 
+In C++20, the returned range models `#!cpp std::ranges::forward_range`.
+
 ```cpp
 for (const auto& item : v.items())
 {
