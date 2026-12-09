@@ -169,16 +169,17 @@ class editor
         // lookups, iteration, and materialize() agree)
         node* slot = nullptr;
         bool duplicates = false;
-        for (const node* k = nav::first(m_doc, o), *end = nav::end(m_doc, o); k != end; k = document_data::after(k + 1))
+        const node* const found = find_member<true>(m_doc, o, key.data(), key.size());
+        if (found != nullptr)
         {
-            if (key_equals(*k, key))
+            slot = const_cast<node*>(nav::value(found + 1)); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to this document
+            for (const node* k = document_data::after(found + 1), *end = nav::end(m_doc, o); k != end; k = document_data::after(k + 1))
             {
-                if (slot != nullptr)
+                if (key_equals(*k, key))
                 {
                     duplicates = true;
                     break;
                 }
-                slot = const_cast<node*>(nav::value(k + 1)); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to this document
             }
         }
         if (slot != nullptr)
@@ -264,21 +265,14 @@ class editor
     }
 
     /// remove all members with this key; returns their number
-    std::size_t erase(const View& object, string_view_t key)
+    NLOHMANN_VIEW_ALWAYS_INLINE std::size_t erase(const View& object, string_view_t key)
     {
         node* const o = own(object);
         if (o->kind != node_kind::object)
         {
             throw_type_error(site_of(object), exception_id::erase_wrong_type, "cannot use erase() with ", object.type_name());
         }
-        for (const node* k = nav::first(m_doc, o), *end = nav::end(m_doc, o); k != end; k = document_data::after(k + 1))
-        {
-            if (key_equals(*k, key))
-            {
-                return erase_members(o, key, false);
-            }
-        }
-        return 0;
+        return find_member<true>(m_doc, o, key.data(), key.size()) != nullptr ? erase_members(o, key, false) : 0;
     }
 
     /// remove an array element
