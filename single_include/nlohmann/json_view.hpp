@@ -6069,8 +6069,21 @@ std::size_t count_members(const document_data& d, const node* object, const char
 {
     using nav = navigation<Editable>;
     std::size_t result = 0;
+    const node* first = nav::first(d, object);
+    if (NLOHMANN_VIEW_UNLIKELY(object->extra != 0) && (!nav::editable() || (object->flags & node_flags::moved) == 0))
+    {
+        const node* const match = find_indexed(d, object, key, n);
+        if (match == nullptr)
+        {
+            return 0;
+        }
+        // The index keeps the first occurrence: only later members can add
+        // duplicates to the count.
+        result = 1;
+        first = document_data::after(match + 1);
+    }
     const node* const end = nav::end(d, object);
-    for (const node* m = nav::first(d, object); m != end; m = document_data::after(m + 1))
+    for (const node* m = first; m != end; m = document_data::after(m + 1))
     {
         if (d.key_equals(*m, key, n))
         {
