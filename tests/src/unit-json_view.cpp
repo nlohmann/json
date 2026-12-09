@@ -45,8 +45,12 @@ using json_view_test::has_duplicate_keys;
 #include <vector>
 
 #ifdef JSON_HAS_CPP_17
-    #include <memory_resource>
     #include <string_view>
+    #if defined(__has_include)
+        #if __has_include(<memory_resource>)
+            #include <memory_resource>
+        #endif
+    #endif
 #endif
 
 namespace
@@ -1701,7 +1705,7 @@ TEST_CASE("json_view get_to() of a string (#6027)")
     CHECK(target == "unchanged");
 #endif
 
-#ifdef JSON_HAS_CPP_17
+#if defined(__cpp_lib_memory_resource)
     SECTION("polymorphic allocator")
     {
         const std::string expected(512, 'p');
