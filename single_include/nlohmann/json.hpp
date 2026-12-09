@@ -3588,8 +3588,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 
-#include <algorithm> // copy
 #include <cstddef> // size_t
+#include <cstring> // memmove
 
 // #include <nlohmann/detail/abi_macros.hpp>
 
@@ -3676,7 +3676,7 @@ inline void unescape(StringType& s)
         const auto count = pos - run;
         if (count != 0 && output != run)
         {
-            std::copy(s.data() + run, s.data() + run + count, &s[output]);
+            std::memmove(&s[output], &s[run], count * sizeof(s[0]));
         }
         output += count;
 
@@ -3696,7 +3696,7 @@ inline void unescape(StringType& s)
     const auto count = s.size() - run;
     if (count != 0 && output != run)
     {
-        std::copy(s.data() + run, s.data() + run + count, &s[output]);
+        std::memmove(&s[output], &s[run], count * sizeof(s[0]));
     }
     s.resize(output + count);
 }
