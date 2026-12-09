@@ -10269,9 +10269,7 @@ struct is_non_bool_arithmetic : conjunction<std::is_arithmetic<T>, negation<std:
 /// the default values of value() other than C strings, which have their own
 /// overload (returning string_t)
 template<typename T>
-struct is_non_c_string_default : negation<disjunction<
-    std::is_same<typename std::decay<T>::type, const char*>,
-    std::is_same<typename std::decay<T>::type, char*>>> {};
+struct is_non_c_string_default : negation<is_c_string<typename std::decay<T>::type>> {};
 
 /// the integral types accepted as an array index by the edits of a document
 template<typename T>
