@@ -567,5 +567,162 @@ TEST_CASE("json_view from_json: string_view members borrow from the document")
 }
 #endif
 
+namespace
+{
+namespace issue_6212
+{
+struct value
+{
+    value() = delete;
+    explicit value(std::string text) : data(std::move(text)) {}
+    value(const value&) = delete;
+    value& operator=(const value&) = delete;
+    value(value&&) = default;
+    value& operator=(value&&) = default;
+    ~value() = default;
+
+    std::string data;
+};
+
+using map = std::map<std::string, value>;
+using unordered_map = std::unordered_map<std::string, value>;
+using ordered_map = nlohmann::ordered_map<std::string, value>;
+
+enum class key { a, b, old };
+NLOHMANN_JSON_SERIALIZE_ENUM(key, {{key::a, "a"}, {key::b, "b"}, {key::old, "old"}})
+using enum_map = std::map<key, value>;
+using enum_unordered_map = std::unordered_map<key, value>;
+
+struct nonassignable_value
+{
+    nonassignable_value() = delete;
+    explicit nonassignable_value(std::string text) : data(std::move(text)) {}
+    nonassignable_value(const nonassignable_value&) = delete;
+    nonassignable_value& operator=(const nonassignable_value&) = delete;
+    nonassignable_value(nonassignable_value&&) = default;
+    nonassignable_value& operator=(nonassignable_value&&) = delete;
+    ~nonassignable_value() = default;
+
+    std::string data;
+};
+using nonassignable_map = std::map<std::string, nonassignable_value>;
+using nonassignable_unordered_map = std::unordered_map<std::string, nonassignable_value>;
+} // namespace issue_6212
+} // namespace
+
+NLOHMANN_JSON_NAMESPACE_BEGIN
+template<>
+struct adl_serializer<issue_6212::value>
+{
+    template<typename JsonType>
+    static issue_6212::value from_json(const JsonType& j)
+    {
+        return issue_6212::value(j.template get<std::string>());
+    }
+};
+template<>
+struct adl_serializer<issue_6212::nonassignable_value>
+{
+    template<typename JsonType>
+    static issue_6212::nonassignable_value from_json(const JsonType& j)
+    {
+        return issue_6212::nonassignable_value(j.template get<std::string>());
+    }
+};
+NLOHMANN_JSON_NAMESPACE_END
+
+namespace
+{
+template<typename Map, typename View>
+void check_non_default_map(const View& view, const char* middle = "middle")
+{
+    const Map result = view.template get<Map>();
+    REQUIRE(result.size() == 2);
+    CHECK(result.at("a").data == "last");
+    CHECK(result.at("b").data == middle);
+
+    Map destination;
+    destination.emplace("old", issue_6212::value("stale"));
+    CHECK(&view.get_to(destination) == &destination);
+    REQUIRE(destination.size() == 2);
+    CHECK(destination.count("old") == 0);
+    CHECK(destination.at("a").data == "last");
+    CHECK(destination.at("b").data == middle);
+}
+} // namespace
+
+TEST_CASE_TEMPLATE("issue #6212 - json_view maps with non-default-constructible values", Map,
+                   issue_6212::map, issue_6212::unordered_map, issue_6212::ordered_map)
+{
+    const char* const text = R"({"a":"first","b":"middle","a":"last"})";
+    check_non_default_map<Map>(json::parse(text));
+    const auto document = nlohmann::json_document::parse(text);
+    check_non_default_map<Map>(document.root());
+    const auto ordered_document = nlohmann::ordered_json_document::parse(text);
+    check_non_default_map<Map>(ordered_document.root());
+
+    auto editable = nlohmann::json_editable_document::parse(text);
+    editable.set(editable.root()["b"], "edited");
+    check_non_default_map<Map>(editable.root(), "edited");
+    auto ordered_editable = nlohmann::ordered_json_editable_document::parse(text);
+    ordered_editable.set(ordered_editable.root()["b"], "edited");
+    check_non_default_map<Map>(ordered_editable.root(), "edited");
+
+    const auto empty = nlohmann::json_document::parse("{}");
+    CHECK(empty.root().template get<Map>().empty());
+    Map destination;
+    destination.emplace("old", issue_6212::value("stale"));
+    empty.root().get_to(destination);
+    CHECK(destination.empty());
+
+#if !defined(JSON_NOEXCEPTION)
+    destination.emplace("old", issue_6212::value("stale"));
+    const auto invalid = nlohmann::json_document::parse(R"({"input":[]})");
+    CHECK_THROWS_WITH_AS(invalid.root()["input"].get_to(destination),
+                         json_view_test::message("type_error.302", "/input", 9, 11, "type must be object, but is array").c_str(),
+                         json::type_error&);
+    REQUIRE(destination.size() == 1);
+    CHECK(destination.at("old").data == "stale");
+#endif
+}
+
+TEST_CASE("issue #6212 - json_view multimap conversions retain repeated keys")
+{
+    const auto document = nlohmann::json_document::parse(R"({"a":"first","a":"last"})");
+    const auto ordered = document.root().get<std::multimap<std::string, issue_6212::value>>();
+    REQUIRE(ordered.count("a") == 2);
+    CHECK(ordered.begin()->second.data == "first");
+    CHECK(std::next(ordered.begin())->second.data == "last");
+    const auto unordered = document.root().get<std::unordered_multimap<std::string, issue_6212::value>>();
+    CHECK(unordered.count("a") == 2);
+}
+
+TEST_CASE_TEMPLATE("issue #6212 - enum-keyed maps with non-default-constructible values", Map,
+                   issue_6212::enum_map, issue_6212::enum_unordered_map)
+{
+    const auto document = json_document::parse(R"({"a":"first","b":"middle","a":"last"})");
+    const auto result = document.root().template get<Map>();
+    REQUIRE(result.size() == 2);
+    CHECK(result.at(issue_6212::key::a).data == "last");
+    CHECK(result.at(issue_6212::key::b).data == "middle");
+    Map target;
+    target.emplace(issue_6212::key::old, issue_6212::value("stale"));
+    document.root().get_to(target);
+    CHECK(target.count(issue_6212::key::old) == 0);
+    CHECK(target.at(issue_6212::key::a).data == "last");
+}
+
+TEST_CASE_TEMPLATE("issue #6212 - nonassignable values use the documented emplace fallback", Map,
+                   issue_6212::nonassignable_map, issue_6212::nonassignable_unordered_map)
+{
+    const auto document = json_document::parse(R"({"a":"first","a":"last"})");
+    const auto result = document.root().template get<Map>();
+    REQUIRE(result.size() == 1);
+    CHECK(result.at("a").data == "first");
+    const auto materialized = document.root().materialize().template get<Map>();
+    CHECK(materialized.at("a").data == "last");
+}
+
+
 DOCTEST_CLANG_SUPPRESS_WARNING_POP
 DOCTEST_GCC_SUPPRESS_WARNING_POP

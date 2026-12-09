@@ -41,10 +41,6 @@ values at all, such as the unconstrained `#!cpp template<typename BasicJsonType>
 T&)` of [arbitrary type conversions](../../features/arbitrary_types.md), is not called with a view: it may use
 `BasicJsonType` functions a view does not have. See [Writing generic code](../../features/json_view/generic_code.md).
 
-For `#!cpp std::map` and `#!cpp std::unordered_map` with string keys, the mapped type need not be
-default-constructible. Each mapped value is obtained with `#!cpp get<mapped_type>()`, including the fallback
-through `materialize()` described below.
-
 !!! warning "Duplicate keys"
 
     Such a `from_json()` looks members up in the view, where a repeated key finds the **first** member, while
@@ -56,6 +52,12 @@ Every other `T` — user types whose `from_json()` is written for `BasicJsonType
 constructor, `#!cpp std::tuple`s holding references, ... — is converted by `#!cpp materialize().get<T>()`: the subtree is built into a real `BasicJsonType`
 value first (as [`BasicJsonType::parse()`](../basic_json/parse.md) would), and converted from there exactly as
 [`BasicJsonType::get<T>()`](../basic_json/get.md) would convert it.
+
+The map itself is read directly for `#!cpp std::map` and `#!cpp std::unordered_map` with string or enum keys,
+and for `ordered_map`, even when the mapped type has no default constructor. Each mapped value is obtained with
+`#!cpp get<mapped_type>()`, including the `materialize()` fallback described above. If the mapped type is not
+assignable, insertion is used instead of replacement: a unique-key map then keeps the *first* value of a repeated
+key. Multimaps retain all occurrences.
 
 ## Template parameters
 
@@ -118,7 +120,7 @@ instead: its path is relative to the root of the view's subtree, because `materi
 
 !!! info "Duplicate keys"
 
-    `#!cpp std::map`/`#!cpp std::unordered_map` conversions keep the *last* value of a repeated key, like
+    `#!cpp std::map`/`#!cpp std::unordered_map` conversions with assignable mapped values keep the *last* value of a repeated key, like
     [`materialize()`](materialize.md) and [`BasicJsonType::parse()`](../basic_json/parse.md) do. This is the opposite
     of [`operator[]`](operator[].md)/[`at`](at.md)/[`find`](find.md)/[`contains`](contains.md), which resolve to the
     *first* occurrence (see the [Notes on duplicate keys](operator[].md#notes)).

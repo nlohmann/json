@@ -559,6 +559,8 @@ auto from_json_object_assign(ConstructibleObjectType& obj, Key && key, Value && 
 // operator[] requires a default-constructible mapped type even when the
 // assignment expression is well-formed. Look up the key before emplacing so
 // a failed insertion cannot consume a move-only value needed for replacement.
+// The decltype is unevaluated: operator[] only detects a unique-key map; its
+// default-construction requirement is not instantiated here.
 template<typename ConstructibleObjectType, typename Key, typename Value>
 auto from_json_object_assign(ConstructibleObjectType& obj, Key&& key, Value&& value, priority_tag<1> /*unused*/)
 -> decltype(obj[std::forward<Key>(key)] = std::forward<Value>(value),

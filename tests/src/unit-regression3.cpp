@@ -36,8 +36,6 @@
 
 #define JSON_TESTS_PRIVATE
 #include <nlohmann/json.hpp>
-#include <nlohmann/json_view.hpp>
-#include "json_view_test_helpers.hpp"
 using nlohmann::json;
 using nlohmann::ordered_json;
 #ifdef JSON_TEST_NO_GLOBAL_UDLS
@@ -45,12 +43,8 @@ using nlohmann::ordered_json;
 #endif
 
 #include <cstdio>
-#include <iterator>
 #include <list>
-#include <map>
-#include <string>
 #include <type_traits>
-#include <unordered_map>
 #include <utility>
 
 #ifdef JSON_HAS_CPP_17
@@ -878,103 +872,6 @@ TEST_CASE("issue #5317 - nested indefinite-length CBOR string chunks are rejecte
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0x7F, 0x7F, 0x61, 0x61, 0xFF, 0xFF})), "[json.exception.parse_error.113] parse error at byte 2: syntax error while parsing CBOR string: indefinite-length string is not allowed inside indefinite-length string; last byte: 0x7F", json::parse_error&);
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0x5F, 0x5F, 0x41, 0x61, 0xFF, 0xFF})), "[json.exception.parse_error.113] parse error at byte 2: syntax error while parsing CBOR binary: indefinite-length binary array is not allowed inside indefinite-length binary array; last byte: 0x5F", json::parse_error&);
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0xA1, 0x7F, 0x7F, 0xFF, 0xFF, 0x01})), "[json.exception.parse_error.113] parse error at byte 3: syntax error while parsing CBOR string: indefinite-length string is not allowed inside indefinite-length string; last byte: 0x7F", json::parse_error&);
-}
-
-namespace issue_6212
-{
-struct value
-{
-    value() = delete;
-    explicit value(std::string text) : data(std::move(text)) {}
-    value(const value&) = delete;
-    value& operator=(const value&) = delete;
-    value(value&&) = default;
-    value& operator=(value&&) = default;
-    ~value() = default;
-
-    std::string data;
-};
-
-using map = std::map<std::string, value>;
-using unordered_map = std::unordered_map<std::string, value>;
-} // namespace issue_6212
-
-NLOHMANN_JSON_NAMESPACE_BEGIN
-template<>
-struct adl_serializer<issue_6212::value>
-{
-    template<typename JsonType>
-    static issue_6212::value from_json(const JsonType& j)
-    {
-        return issue_6212::value(j.template get<std::string>());
-    }
-};
-NLOHMANN_JSON_NAMESPACE_END
-
-namespace
-{
-template<typename Map, typename View>
-void check_non_default_map(const View& view, const char* middle = "middle")
-{
-    const Map result = view.template get<Map>();
-    REQUIRE(result.size() == 2);
-    CHECK(result.at("a").data == "last");
-    CHECK(result.at("b").data == middle);
-
-    Map destination;
-    destination.emplace("old", issue_6212::value("stale"));
-    CHECK(&view.get_to(destination) == &destination);
-    REQUIRE(destination.size() == 2);
-    CHECK(destination.count("old") == 0);
-    CHECK(destination.at("a").data == "last");
-    CHECK(destination.at("b").data == middle);
-}
-} // namespace
-
-TEST_CASE_TEMPLATE("issue #6212 - json_view maps with non-default-constructible values", Map,
-                   issue_6212::map, issue_6212::unordered_map)
-{
-    const char* const text = R"({"a":"first","b":"middle","a":"last"})";
-    check_non_default_map<Map>(json::parse(text));
-    const auto document = nlohmann::json_document::parse(text);
-    check_non_default_map<Map>(document.root());
-    const auto ordered_document = nlohmann::ordered_json_document::parse(text);
-    check_non_default_map<Map>(ordered_document.root());
-
-    auto editable = nlohmann::json_editable_document::parse(text);
-    editable.set(editable.root()["b"], "edited");
-    check_non_default_map<Map>(editable.root(), "edited");
-    auto ordered_editable = nlohmann::ordered_json_editable_document::parse(text);
-    ordered_editable.set(ordered_editable.root()["b"], "edited");
-    check_non_default_map<Map>(ordered_editable.root(), "edited");
-
-    const auto empty = nlohmann::json_document::parse("{}");
-    CHECK(empty.root().template get<Map>().empty());
-    Map destination;
-    destination.emplace("old", issue_6212::value("stale"));
-    empty.root().get_to(destination);
-    CHECK(destination.empty());
-
-#if !defined(JSON_NOEXCEPTION)
-    destination.emplace("old", issue_6212::value("stale"));
-    const auto invalid = nlohmann::json_document::parse(R"({"input":[]})");
-    CHECK_THROWS_WITH_AS(invalid.root()["input"].get_to(destination),
-                         json_view_test::message("type_error.302", "/input", 9, 11, "type must be object, but is array").c_str(),
-                         json::type_error&);
-    REQUIRE(destination.size() == 1);
-    CHECK(destination.at("old").data == "stale");
-#endif
-}
-
-TEST_CASE("issue #6212 - json_view multimap conversions retain repeated keys")
-{
-    const auto document = nlohmann::json_document::parse(R"({"a":"first","a":"last"})");
-    const auto ordered = document.root().get<std::multimap<std::string, issue_6212::value>>();
-    REQUIRE(ordered.count("a") == 2);
-    CHECK(ordered.begin()->second.data == "first");
-    CHECK(std::next(ordered.begin())->second.data == "last");
-    const auto unordered = document.root().get<std::unordered_multimap<std::string, issue_6212::value>>();
-    CHECK(unordered.count("a") == 2);
 }
 
 DOCTEST_CLANG_SUPPRESS_WARNING_POP
