@@ -26,6 +26,9 @@ For the types below, the conversion works directly on the flat index — no `Bas
   constructible from a `#!cpp (const char*, std::size_t)` pair — views of the members of an object; with a repeated
   key, the view of the *last* member is kept, as [`BasicJsonType::parse()`](../basic_json/parse.md) keeps its value
 
+For an unordered map of views, bucket space is reserved for the object's member count before insertion. Repeated
+keys count toward that estimate. Empty objects do not request bucket space.
+
 A default-constructible `T` whose `from_json()` accepts views reads the view directly as well, without building a
 `BasicJsonType` value. This covers the library's own conversions of the standard library types — all other
 `#!cpp std::vector`s, `#!cpp std::map`/`#!cpp std::unordered_map` (also with other key types), `#!cpp std::list`,

@@ -36,6 +36,8 @@
 
 #define JSON_TESTS_PRIVATE
 #include <nlohmann/json.hpp>
+#include <nlohmann/json_view.hpp>
+#include "json_view_test_helpers.hpp"
 using nlohmann::json;
 using nlohmann::ordered_json;
 #ifdef JSON_TEST_NO_GLOBAL_UDLS
@@ -44,7 +46,10 @@ using nlohmann::ordered_json;
 
 #include <cstdio>
 #include <list>
+#include <map>
+#include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 
 #ifdef JSON_HAS_CPP_17
@@ -872,6 +877,63 @@ TEST_CASE("issue #5317 - nested indefinite-length CBOR string chunks are rejecte
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0x7F, 0x7F, 0x61, 0x61, 0xFF, 0xFF})), "[json.exception.parse_error.113] parse error at byte 2: syntax error while parsing CBOR string: indefinite-length string is not allowed inside indefinite-length string; last byte: 0x7F", json::parse_error&);
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0x5F, 0x5F, 0x41, 0x61, 0xFF, 0xFF})), "[json.exception.parse_error.113] parse error at byte 2: syntax error while parsing CBOR binary: indefinite-length binary array is not allowed inside indefinite-length binary array; last byte: 0x5F", json::parse_error&);
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0xA1, 0x7F, 0x7F, 0xFF, 0xFF, 0x01})), "[json.exception.parse_error.113] parse error at byte 3: syntax error while parsing CBOR string: indefinite-length string is not allowed inside indefinite-length string; last byte: 0x7F", json::parse_error&);
+}
+
+namespace issue_6215
+{
+template<typename View>
+static void check_members(const View& view, int expected_a, const char* expected_b)
+{
+    using map = std::unordered_map<std::string, View>;
+    const auto result = view.template get<map>();
+    REQUIRE(result.size() == 2);
+    CHECK(result.at("a").template get<int>() == expected_a);
+    CHECK(result.at("b").get_string() == expected_b);
+    CHECK(result.at("b").get_string().data() == view["b"].get_string().data());
+
+    map target;
+    target.emplace("old", view);
+    CHECK(&view.get_to(target) == &target);
+    CHECK(target.size() == 2);
+    CHECK(target.count("old") == 0);
+    CHECK(target.at("a").template get<int>() == expected_a);
+
+    const auto ordered = view.template get<std::map<std::string, View>>();
+    CHECK(ordered.size() == 2);
+    CHECK(ordered.at("a").template get<int>() == expected_a);
+}
+} // namespace issue_6215
+
+TEST_CASE_TEMPLATE("issue #6215 - unordered maps of views preserve object members", Document,
+                   nlohmann::json_document, nlohmann::ordered_json_document)
+{
+    const auto document = Document::parse(R"({"a":1,"b":"text","\u0061":2})");
+    issue_6215::check_members(document.root(), 2, "text");
+    using map = std::unordered_map<std::string, typename Document::view_type>;
+    const auto empty = Document::parse("{}");
+    CHECK(empty.root().template get<map>().empty());
+    map target;
+    target.emplace("old", document.root());
+    empty.root().get_to(target);
+    CHECK(target.empty());
+#if !defined(JSON_NOEXCEPTION)
+    target.emplace("old", document.root());
+    const auto invalid = Document::parse(R"({"input":[]})");
+    CHECK_THROWS_WITH_AS(invalid.root()["input"].get_to(target),
+                         json_view_test::message("type_error.302", "/input", 9, 11, "type must be object, but is array").c_str(),
+                         json::type_error&);
+    REQUIRE(target.size() == 1);
+    CHECK(target.at("old") == document.root());
+#endif
+}
+
+TEST_CASE_TEMPLATE("issue #6215 - unordered maps retain views of edited members", Document,
+                   nlohmann::json_editable_document, nlohmann::ordered_json_editable_document)
+{
+    auto document = Document::parse(R"({"a":1,"b":"text","a":2})");
+    document.set(document.root(), "a", 3);
+    document.set(document.root()["b"], "edited");
+    issue_6215::check_members(document.root(), 3, "edited");
 }
 
 DOCTEST_CLANG_SUPPRESS_WARNING_POP

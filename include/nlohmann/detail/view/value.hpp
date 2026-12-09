@@ -116,6 +116,10 @@ Map map_value(const View& v)
         throw_type_error(site_of(v), exception_id::type_mismatch, "type must be object, but is ", v.type_name());
     }
     Map r;
+    if (!v.empty())
+    {
+        detail::reserve_if_possible(r, v.size(), detail::priority_tag<1> {});
+    }
     for (auto it = v.begin(); it != v.end(); ++it)
     {
         const auto key = it.key();
