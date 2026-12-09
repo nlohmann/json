@@ -6491,8 +6491,9 @@ void from_json_c_array_element(const BasicJsonType& j, T (&arr)[N])  // NOLINT(c
         static_cast<void>(j.at(std::size_t{0}));
     }
     // Traverse in order: indexing a view repeatedly would rescan its subtrees.
+    const auto& elements = array_elements(j);
     std::size_t i = 0;
-    for (auto it = j.begin(); i < N && it != j.end(); ++it)
+    for (auto it = elements.begin(); i < N && it != elements.end(); ++it)
     {
         from_json_c_array_element(*it, arr[i++]);
     }
