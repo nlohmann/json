@@ -12,7 +12,7 @@
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint8_t
 #include <map> // map
-#include <type_traits> // integral_constant, is_same
+#include <type_traits> // false_type, is_same
 #include <string> // string
 #include <utility> // move
 #include <vector> // vector
@@ -253,24 +253,23 @@ BasicJsonType materialize_sax(const document_data& d, const node* n)
 #if !JSON_DIAGNOSTIC_POSITIONS
     // a scalar needs neither the handler nor the stack of open containers
     // (with positions, it goes through the handler, which sets them)
-    switch (static_cast<value_t>(n->kind))
+    switch (n->kind)
     {
-        case value_t::string:
+        case node_kind::string:
             return BasicJsonType(string_t(d.str(*n), n->len));
-        case value_t::number_integer:
+        case node_kind::number_integer:
             return BasicJsonType(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(*n))));
-        case value_t::number_unsigned:
+        case node_kind::number_unsigned:
             return BasicJsonType(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(*n)));
-        case value_t::number_float:
+        case node_kind::number_float:
             return BasicJsonType(float_value<typename BasicJsonType::number_float_t>(d, *n));
-        case value_t::boolean:
+        case node_kind::boolean:
             return BasicJsonType((n->flags & node_flags::is_true) != 0);
-        case value_t::null:
+        case node_kind::null:
             return BasicJsonType(nullptr);
-        case value_t::object:
-        case value_t::array:
-        case value_t::binary:
-        case value_t::discarded:
+        case node_kind::object:
+        case node_kind::array:
+        case node_kind::link: // (never: navigation resolves links)
         default:
             break;
     }
@@ -310,10 +309,10 @@ BasicJsonType materialize_sax(const document_data& d, const node* n)
 #endif
         // false positive: n comes from nav::value(), which never returns null for a valid index
         // @infer-ignore NULLPTR_DEREFERENCE
-        switch (static_cast<value_t>(n->kind))
+        switch (n->kind)
         {
-            case value_t::object:
-            case value_t::array:
+            case node_kind::object:
+            case node_kind::array:
             {
                 const bool object = n->kind == node_kind::object;
 #if JSON_DIAGNOSTIC_POSITIONS
@@ -356,27 +355,26 @@ BasicJsonType materialize_sax(const document_data& d, const node* n)
                                      };
                 break;
             }
-            case value_t::string:
+            case node_kind::string:
             {
                 string_t s(d.str(*n), n->len);
                 sax.string(s);
                 break;
             }
-            case value_t::number_integer:
+            case node_kind::number_integer:
                 sax.number_integer(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(*n))));
                 break;
-            case value_t::number_unsigned:
+            case node_kind::number_unsigned:
                 sax.number_unsigned(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(*n)));
                 break;
-            case value_t::number_float:
+            case node_kind::number_float:
                 sax.number_float(float_value<typename BasicJsonType::number_float_t>(d, *n), no_token);
                 break;
-            case value_t::boolean:
+            case node_kind::boolean:
                 sax.boolean((n->flags & node_flags::is_true) != 0);
                 break;
-            case value_t::null:
-            case value_t::binary:
-            case value_t::discarded:
+            case node_kind::null:
+            case node_kind::link: // (never: navigation resolves links)
             default:
                 // false positive: the parser's frame stack points into its own storage (never null)
                 // @infer-ignore NULLPTR_DEREFERENCE
@@ -446,7 +444,9 @@ BasicJsonType materialize_sax(const document_data& d, const node* n)
 
 #if !JSON_DIAGNOSTICS && !JSON_DIAGNOSTIC_POSITIONS
 /// whether materialize() builds the values itself: objects in a std::map with
-/// string_t keys (the default), no custom base class
+/// string_t keys (the default; objects in a vector need the key index of the
+/// SAX handler), no custom base class (materialize_direct() constructs each
+/// value over a null one, which would skip the destructor of a base class)
 template<typename ObjectType, typename StringType>
 struct is_std_map_of : std::false_type {};
 
@@ -454,83 +454,81 @@ template<typename K, typename V, typename C, typename A, typename StringType>
 struct is_std_map_of<std::map<K, V, C, A>, StringType> : std::is_same<K, StringType> {};
 
 template<typename BasicJsonType>
-struct builds_directly : std::integral_constant < bool,
-    is_std_map_of<typename BasicJsonType::object_t, typename BasicJsonType::string_t>::value
-    && std::is_same<typename BasicJsonType::json_base_class_t, json_default_base>::value >
-{};
+using has_std_map_objects = is_std_map_of<typename BasicJsonType::object_t, typename BasicJsonType::string_t>;
 
-/// construct the value of a node that is not a container over a null value
-/// (an empty container too)
 template<typename BasicJsonType>
-NLOHMANN_VIEW_ALWAYS_INLINE void construct_scalar(BasicJsonType* slot, const document_data& d, const node& e)
+using has_default_base = std::is_same<typename BasicJsonType::json_base_class_t, json_default_base>;
+
+template<typename BasicJsonType>
+struct builds_directly : conjunction<has_std_map_objects<BasicJsonType>, has_default_base<BasicJsonType>> {};
+
+/// construct the value of a leaf node (a scalar or an empty container) over the
+/// null value at slot
+template<typename BasicJsonType>
+NLOHMANN_VIEW_ALWAYS_INLINE void construct_leaf(BasicJsonType* slot, const document_data& d, const node& e)
 {
-    using string_t = typename BasicJsonType::string_t;
-    switch (static_cast<value_t>(e.kind))
+    switch (e.kind)
     {
-        case value_t::string:
+        case node_kind::string:
         {
-            BasicJsonType value(string_t(d.str(e), e.len));
+            BasicJsonType value(typename BasicJsonType::string_t(d.str(e), e.len));
             ::new (static_cast<void*>(slot)) BasicJsonType(std::move(value));
             break;
         }
-        case value_t::number_integer:
+        case node_kind::number_integer:
             ::new (static_cast<void*>(slot)) BasicJsonType(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(e))));
             break;
-        case value_t::number_unsigned:
+        case node_kind::number_unsigned:
             ::new (static_cast<void*>(slot)) BasicJsonType(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(e)));
             break;
-        case value_t::number_float:
+        case node_kind::number_float:
             ::new (static_cast<void*>(slot)) BasicJsonType(float_value<typename BasicJsonType::number_float_t>(d, e));
             break;
-        case value_t::boolean:
+        case node_kind::boolean:
             ::new (static_cast<void*>(slot)) BasicJsonType((e.flags & node_flags::is_true) != 0);
             break;
-        case value_t::object: // (an empty one: any other has a subtree)
+        case node_kind::object:
             ::new (static_cast<void*>(slot)) BasicJsonType(value_t::object);
             break;
-        case value_t::array:
+        case node_kind::array:
             ::new (static_cast<void*>(slot)) BasicJsonType(value_t::array);
             break;
-        case value_t::null:
-        case value_t::binary:
-        case value_t::discarded:
+        case node_kind::null:
+        case node_kind::link: // (never: navigation resolves links)
         default:
             break; // (the slot is null)
     }
 }
 
-/// append the value of a node that is not a container to an array (an empty
-/// container too)
+/// append the value of a leaf node (a scalar or an empty container) to an array
 template<typename BasicJsonType, typename ArrayType>
-NLOHMANN_VIEW_ALWAYS_INLINE void append_scalar(ArrayType& arr, const document_data& d, const node& e)
+NLOHMANN_VIEW_ALWAYS_INLINE void append_leaf(ArrayType& arr, const document_data& d, const node& e)
 {
-    using string_t = typename BasicJsonType::string_t;
-    switch (static_cast<value_t>(e.kind))
+    switch (e.kind)
     {
-        case value_t::string:
-            arr.emplace_back(string_t(d.str(e), e.len));
+        case node_kind::string:
+            arr.emplace_back(typename BasicJsonType::string_t(d.str(e), e.len));
             break;
-        case value_t::number_integer:
+        case node_kind::number_integer:
             arr.emplace_back(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(e))));
             break;
-        case value_t::number_unsigned:
+        case node_kind::number_unsigned:
             arr.emplace_back(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(e)));
             break;
-        case value_t::number_float:
+        case node_kind::number_float:
             arr.emplace_back(float_value<typename BasicJsonType::number_float_t>(d, e));
             break;
-        case value_t::boolean:
+        case node_kind::boolean:
             arr.emplace_back((e.flags & node_flags::is_true) != 0);
             break;
-        case value_t::object: // (an empty one: any other has a subtree)
+        case node_kind::object:
             arr.emplace_back(value_t::object);
             break;
-        case value_t::array:
+        case node_kind::array:
             arr.emplace_back(value_t::array);
             break;
-        case value_t::null:
-        case value_t::binary:
-        case value_t::discarded:
+        case node_kind::null:
+        case node_kind::link: // (never: navigation resolves links)
         default:
             arr.emplace_back();
             break;
@@ -548,6 +546,8 @@ value).
 template<typename BasicJsonType, bool Editable>
 BasicJsonType materialize_direct(const document_data& d, const node* n)
 {
+    static_assert(builds_directly<BasicJsonType>::value,
+                  "std::map objects keyed by string_t and no custom base class (values are constructed over null ones)");
     using string_t = typename BasicJsonType::string_t;
     using array_t = typename BasicJsonType::array_t;
     using object_t = typename BasicJsonType::object_t;
@@ -576,10 +576,10 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
     BasicJsonType* slot = &result; // the null value to construct the value at n over
     for (;;)
     {
-        switch (static_cast<value_t>(n->kind))
+        switch (n->kind)
         {
-            case value_t::object:
-            case value_t::array:
+            case node_kind::object:
+            case node_kind::array:
             {
                 const bool object = n->kind == node_kind::object;
                 void* container = nullptr;
@@ -599,7 +599,7 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
                             {
                                 *member = nullptr; // (a duplicate key: the last value wins)
                             }
-                            construct_scalar(member, d, k[1]);
+                            construct_leaf(member, d, k[1]);
                         }
                         break;
                     }
@@ -616,7 +616,7 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
                         const node* const last = n + n->len;
                         for (const node* e = n + 1; e <= last; ++e)
                         {
-                            append_scalar<BasicJsonType>(arr, d, *e);
+                            append_leaf<BasicJsonType>(arr, d, *e);
                         }
                         break; // (the enclosing container goes on after the array's nodes)
                     }
@@ -634,16 +634,15 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
                 open[depth++] = frame{nav::first(d, n), nav::end(d, n), container, object};
                 break;
             }
-            case value_t::string:
-            case value_t::number_integer:
-            case value_t::number_unsigned:
-            case value_t::number_float:
-            case value_t::boolean:
-            case value_t::null:
-            case value_t::binary:
-            case value_t::discarded:
+            case node_kind::string:
+            case node_kind::number_integer:
+            case node_kind::number_unsigned:
+            case node_kind::number_float:
+            case node_kind::boolean:
+            case node_kind::null:
+            case node_kind::link: // (never: navigation resolves links)
             default:
-                construct_scalar(slot, d, *n);
+                construct_leaf(slot, d, *n);
                 break;
         }
 

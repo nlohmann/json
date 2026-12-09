@@ -46,6 +46,38 @@ namespace
 using nlohmann::detail::view::document_data;
 using nlohmann::detail::view::node;
 
+// a base class whose destructor matters: counts the live instances, so a value
+// constructed over another without destroying it shows up
+std::int64_t& live_bases()
+{
+    static std::int64_t count = 0;
+    return count;
+}
+
+struct counted_base
+{
+    counted_base() noexcept
+    {
+        ++live_bases();
+    }
+    counted_base(const counted_base& /*unused*/) noexcept
+    {
+        ++live_bases();
+    }
+    counted_base(counted_base&& /*unused*/) noexcept
+    {
+        ++live_bases();
+    }
+    counted_base& operator=(const counted_base&) = default;
+    counted_base& operator=(counted_base&&) = default;
+    ~counted_base()
+    {
+        --live_bases();
+    }
+};
+
+using counted_json = json::with_base_class_t<counted_base>;
+
 // the node index of a text; a vector input has no terminating NUL, so that
 // AddressSanitizer catches any read past the last byte
 struct built
@@ -404,13 +436,13 @@ TEST_CASE("json_view builder")
         REQUIRE(shallow.ok);
         shallow.data->max_depth = 1;
         CHECK(nlohmann::detail::view::materialize<json, false>(*shallow.data, shallow.data->nodes) == json::parse(nested));
-        // a stack that is already on the heap grows too (the direct path for json, the SAX replay for ordered_json)
+        // a stack that is already on the heap grows too (the direct path for json, the SAX replay for a custom base class)
         const std::string forty = std::string(40, '[') + "1" + std::string(40, ']');
         const built stale = build(forty, false, false, false);
         REQUIRE(stale.ok);
         stale.data->max_depth = 17;
         CHECK(nlohmann::detail::view::materialize<json, false>(*stale.data, stale.data->nodes) == json::parse(forty));
-        CHECK(nlohmann::detail::view::materialize<nlohmann::ordered_json, false>(*stale.data, stale.data->nodes) == nlohmann::ordered_json::parse(forty));
+        CHECK(nlohmann::detail::view::materialize<counted_json, false>(*stale.data, stale.data->nodes) == counted_json::parse(forty));
 
         // the open containers beyond 64 levels live on the heap
         for (const std::size_t depth :
@@ -436,6 +468,20 @@ TEST_CASE("json_view builder")
             CHECK(o.data->max_depth == depth);
             CHECK(!build(std::string(depth, '[') + std::string(depth - 1, ']'), false, false, false).ok);
         }
+    }
+
+    SECTION("a custom base class")
+    {
+        // materialize() destroys every base it constructs
+        const std::string text = R"({"a":[1,{"b":null},[2,"x"]],"a":true,"c":{"d":1.5,"e":[]}})";
+        const built doc = build(text, false, false, false);
+        REQUIRE(doc.ok);
+        const std::int64_t before = live_bases();
+        {
+            const counted_json value = nlohmann::detail::view::materialize<counted_json, false>(*doc.data, doc.data->nodes);
+            CHECK(value == counted_json::parse(text));
+        }
+        CHECK(live_bases() == before);
     }
 
     SECTION("generated documents and damaged copies")
