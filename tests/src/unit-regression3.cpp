@@ -36,6 +36,8 @@
 
 #define JSON_TESTS_PRIVATE
 #include <nlohmann/json.hpp>
+#include <nlohmann/json_view.hpp>
+#include "json_view_test_helpers.hpp"
 using nlohmann::json;
 using nlohmann::ordered_json;
 #ifdef JSON_TEST_NO_GLOBAL_UDLS
@@ -43,7 +45,10 @@ using nlohmann::ordered_json;
 #endif
 
 #include <cstdio>
+#include <cstdint>
+#include <limits>
 #include <list>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -873,5 +878,47 @@ TEST_CASE("issue #5317 - nested indefinite-length CBOR string chunks are rejecte
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0x5F, 0x5F, 0x41, 0x61, 0xFF, 0xFF})), "[json.exception.parse_error.113] parse error at byte 2: syntax error while parsing CBOR binary: indefinite-length binary array is not allowed inside indefinite-length binary array; last byte: 0x5F", json::parse_error&);
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0xA1, 0x7F, 0x7F, 0xFF, 0xFF, 0x01})), "[json.exception.parse_error.113] parse error at byte 3: syntax error while parsing CBOR string: indefinite-length string is not allowed inside indefinite-length string; last byte: 0x7F", json::parse_error&);
 }
+
+#if !defined(JSON_NOEXCEPTION)
+namespace issue_6214
+{
+template<typename Document, typename Index>
+static void check_index(Index index)
+{
+    const char* const text = R"({"array":[10,20]})";
+    auto document = Document::parse(text);
+    const auto array = document.root()["array"];
+    const auto message = json_view_test::message("out_of_range.401", "/array", 9, 16,
+                         "array index " + std::to_string(index) + " is out of range");
+    CHECK_THROWS_WITH_AS(document.set(array, index, 99), message.c_str(), json::out_of_range&);
+    CHECK(document.root().dump() == text);
+    CHECK_THROWS_WITH_AS(document.insert(array, index, 99), message.c_str(), json::out_of_range&);
+    CHECK(document.root().dump() == text);
+    CHECK_THROWS_WITH_AS(document.erase(array, index), message.c_str(), json::out_of_range&);
+    CHECK(document.root().dump() == text);
+}
+} // namespace issue_6214
+
+TEST_CASE_TEMPLATE("issue #6214 - editing indices must not narrow to size_t", Document,
+                   nlohmann::json_editable_document, nlohmann::ordered_json_editable_document)
+{
+    for (const std::uint64_t index :
+            {
+                UINT64_C(4294967296), UINT64_C(4294967297), UINT64_C(9223372036854775807)
+            })
+    {
+        issue_6214::check_index<Document>(index);
+        issue_6214::check_index<Document>(static_cast<std::int64_t>(index));
+    }
+    issue_6214::check_index<Document>((std::numeric_limits<std::uint64_t>::max)());
+    issue_6214::check_index<Document>(std::int64_t{-1});
+
+    auto document = Document::parse("[10,20]");
+    document.set(document.root(), std::uint64_t{1}, 30);
+    document.insert(document.root(), std::int64_t{2}, 40);
+    document.erase(document.root(), std::uint64_t{0});
+    CHECK(document.root().dump() == "[30,40]");
+}
+#endif
 
 DOCTEST_CLANG_SUPPRESS_WARNING_POP

@@ -11652,11 +11652,16 @@ class basic_json_document
         return detail::view::editor<BasicJsonType, view_type>(*m_data);
     }
 
-    /// an index into @a array (out_of_range.401 if negative)
+    /// an index into @a array (out_of_range.401 if negative or too wide for size_t)
     template<typename I>
     static std::size_t index(const view_type& array, I idx)
     {
-        return index(array, idx, std::is_signed<I> {});
+        const auto result = index(array, idx, std::is_signed<I> {});
+        if (static_cast<I>(result) != idx)
+        {
+            detail::view::throw_array_index_out_of_range(detail::view::site_of(array), idx);
+        }
+        return result;
     }
 
     template<typename I>
