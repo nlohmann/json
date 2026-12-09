@@ -233,6 +233,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_fraction_digits(const unsi
         const __m128i in = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
         // a digit is '0' + 0..9: with 0x50 added (wrapping) '0'..'9' are -128..-119, below -118, and no other byte is
         // (a signed compare: one add and one compare instead of two compares and an and)
+        // NOLINTNEXTLINE(portability-simd-intrinsics)
         const __m128i digits = _mm_cmplt_epi8(_mm_add_epi8(in, _mm_set1_epi8(0x50)), _mm_set1_epi8(-118));
         const auto not_digit = static_cast<std::uint64_t>(~static_cast<unsigned>(_mm_movemask_epi8(digits)) & 0xFFFFu);
         if (not_digit != 0)
