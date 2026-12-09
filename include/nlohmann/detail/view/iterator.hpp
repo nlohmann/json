@@ -138,7 +138,8 @@ class view_iterator
 /*!
 @brief a (key, value) item of basic_json_view::items()
 
-The key of an array element is its index, as for basic_json::items().
+The key of an array element is its index; a primitive's key is empty, as for
+basic_json::items().
 Supports structured bindings: for (const auto [key, value] : view.items())
 */
 template<typename View>
@@ -154,8 +155,9 @@ class view_item
         , m_is_array(array)
     {}
 
-    /// the member key, or the element index for arrays (as text made on the
-    /// first call, so that iterating over the values pays nothing for it)
+    /// the member key, the element index for arrays (as text made on the
+    /// first call, so that iterating over the values pays nothing for it),
+    /// or an empty key for primitive values
     string_view_t key() const
     {
         if (m_it.is_object_iterator())
