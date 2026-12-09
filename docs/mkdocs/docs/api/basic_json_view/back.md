@@ -26,7 +26,7 @@ its bytes in the source text (when [`materialize()`](materialize.md) sets them).
 
 ## Complexity
 
-Constant for a primitive value, an unedited array whose elements are adjacent in the index (none has a subtree),
+Constant for a primitive value, an array that has not been edited whose elements are adjacent in the index (none has a subtree),
 or an editable array that uses a growable block of element links. Appending, inserting, or erasing an element
 puts an editable array into that layout, so `back()` remains constant even when its elements have subtrees.
 
@@ -43,7 +43,7 @@ Unlike [`BasicJsonType::back()`](../basic_json/back.md), which has undefined beh
 
 ??? example
 
-    The example below reads only the final status of a build log with `back()`. Even though `back()` is linear in
+    The example below reads only the final status of a build log with `back()`. Even though `back()` can be linear in
     the number of events (unlike [`front()`](front.md), which is constant), it still avoids building a
     `BasicJsonType` value for the events that are not needed.
 
