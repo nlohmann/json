@@ -14,6 +14,7 @@
 #include <map> // map
 #include <type_traits> // integral_constant, is_same
 #include <string> // string
+#include <utility> // move
 #include <vector> // vector
 
 #include <nlohmann/json.hpp>
@@ -587,7 +588,7 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
                     ::new (static_cast<void*>(slot)) BasicJsonType(value_t::object);
                     auto& members = slot->template get_ref<object_t&>();
                     container = &members;
-                    if (!Editable && n->next == (2 * n->len) + 1u && n->len != 0)
+                    if (!nav::editable() && n->next == (2 * n->len) + 1u && n->len != 0)
                     {
                         // (a read-only document) the members are the nodes after the object, and no value has members of its own
                         const node* const last = n + (2 * std::size_t{n->len});
@@ -609,7 +610,7 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
                     auto& arr = slot->template get_ref<array_t&>();
                     arr.reserve(n->len);
                     container = &arr;
-                    if (!Editable && n->next == n->len + 1u && n->len != 0)
+                    if (!nav::editable() && n->next == n->len + 1u && n->len != 0)
                     {
                         // (a read-only document) the elements are the nodes after the array, and none has elements of its own
                         const node* const last = n + n->len;
