@@ -13174,6 +13174,60 @@ inline std::size_t validate_one_utf8(const unsigned char* data, std::size_t avai
     return 0; // invalid, incomplete, or must be diagnosed by the byte path
 }
 
+// A 256-entry lookup table whose entry c is Entry::at(c), built at compile
+// time from the rule in Entry, so that only the bytes that matter are spelled
+// out (after serializer::make_ascii_copyable()).
+template<typename T, typename Entry, std::size_t... Is>
+constexpr std::array<T, 256> make_byte_table(index_sequence<Is...> /*unused*/) noexcept
+{
+    return {{ Entry::at(static_cast<unsigned char>(Is))... }};
+}
+
+// The rule of utf8_dfa_table(); the states are described there.
+struct utf8_dfa_entry
+{
+    static constexpr bool in(const unsigned char c, const unsigned lo, const unsigned hi) noexcept
+    {
+        return c >= lo && c <= hi;
+    }
+
+    // the state after byte c between sequences (state 6)
+    static constexpr std::uint64_t first(const unsigned char c) noexcept
+    {
+        return c < 0x80 ? 6u
+               : in(c, 0xC2, 0xDF) ? 12u
+               : c == 0xE0 ? 30u
+               : c == 0xED ? 36u
+               : in(c, 0xE1, 0xEF) ? 18u
+               : c == 0xF0 ? 42u
+               : in(c, 0xF1, 0xF3) ? 24u
+               : c == 0xF4 ? 48u
+               : 0u; // 0x80-0xC1 and 0xF5-0xFF
+    }
+
+    // the state after byte c in state s
+    static constexpr std::uint64_t next(const unsigned s, const unsigned char c) noexcept
+    {
+        return s == 6 ? first(c)
+               : s == 12 ? (in(c, 0x80, 0xBF) ? 6u : 0u)
+               : s == 18 ? (in(c, 0x80, 0xBF) ? 12u : 0u)
+               : s == 24 ? (in(c, 0x80, 0xBF) ? 18u : 0u)
+               : s == 30 ? (in(c, 0xA0, 0xBF) ? 12u : 0u)
+               : s == 36 ? (in(c, 0x80, 0x9F) ? 12u : 0u)
+               : s == 42 ? (in(c, 0x90, 0xBF) ? 18u : 0u)
+               : s == 48 ? (in(c, 0x80, 0x8F) ? 18u : 0u)
+               : 0u;
+    }
+
+    // the next state of every state s on byte c, at bit offset s (the error
+    // state 0 is absorbing, so its bits stay 0)
+    static constexpr std::uint64_t at(const unsigned char c) noexcept
+    {
+        return (next(6, c) << 6) | (next(12, c) << 12) | (next(18, c) << 18) | (next(24, c) << 24)
+               | (next(30, c) << 30) | (next(36, c) << 36) | (next(42, c) << 42) | (next(48, c) << 48);
+    }
+};
+
 /*!
 @brief the transition table of the UTF-8 DFA of utf8_dfa_run() and utf8_dfa_prefix()
 
@@ -13188,80 +13242,14 @@ faster and the BON8 reader 15% faster than a loop over validate_one_utf8()
 The states are 0 (error, absorbing), 6 (between sequences), 12/18/24 (1/2/3
 continuation bytes of 0x80-0xBF missing), and the states after the lead bytes
 that restrict the second byte: 30 (0xE0: 0xA0-0xBF), 36 (0xED: 0x80-0x9F), 42
-(0xF0: 0x90-0xBF), and 48 (0xF4: 0x80-0x8F). The test "UTF-8 DFA" in
-unit-class_lexer.cpp checks every entry of the table.
+(0xF0: 0x90-0xBF), and 48 (0xF4: 0x80-0x8F). The table is built at compile
+time from utf8_dfa_entry. The test "UTF-8 DFA" in unit-class_lexer.cpp checks
+every entry of the table.
 */
 inline const std::uint64_t* utf8_dfa_table() noexcept
 {
-    static const std::array<std::uint64_t, 256> table =
-    {
-        {
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull, 0x0000000000000180ull,
-            0x001200C012306000ull, 0x001200C012306000ull, 0x001200C012306000ull, 0x001200C012306000ull,
-            0x001200C012306000ull, 0x001200C012306000ull, 0x001200C012306000ull, 0x001200C012306000ull,
-            0x001200C012306000ull, 0x001200C012306000ull, 0x001200C012306000ull, 0x001200C012306000ull,
-            0x001200C012306000ull, 0x001200C012306000ull, 0x001200C012306000ull, 0x001200C012306000ull,
-            0x000048C012306000ull, 0x000048C012306000ull, 0x000048C012306000ull, 0x000048C012306000ull,
-            0x000048C012306000ull, 0x000048C012306000ull, 0x000048C012306000ull, 0x000048C012306000ull,
-            0x000048C012306000ull, 0x000048C012306000ull, 0x000048C012306000ull, 0x000048C012306000ull,
-            0x000048C012306000ull, 0x000048C012306000ull, 0x000048C012306000ull, 0x000048C012306000ull,
-            0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull,
-            0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull,
-            0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull,
-            0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull,
-            0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull,
-            0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull,
-            0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull,
-            0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull, 0x0000480312306000ull,
-            0x0000000000000000ull, 0x0000000000000000ull, 0x0000000000000300ull, 0x0000000000000300ull,
-            0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull,
-            0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull,
-            0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull,
-            0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull,
-            0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull,
-            0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull,
-            0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull, 0x0000000000000300ull,
-            0x0000000000000780ull, 0x0000000000000480ull, 0x0000000000000480ull, 0x0000000000000480ull,
-            0x0000000000000480ull, 0x0000000000000480ull, 0x0000000000000480ull, 0x0000000000000480ull,
-            0x0000000000000480ull, 0x0000000000000480ull, 0x0000000000000480ull, 0x0000000000000480ull,
-            0x0000000000000480ull, 0x0000000000000900ull, 0x0000000000000480ull, 0x0000000000000480ull,
-            0x0000000000000A80ull, 0x0000000000000600ull, 0x0000000000000600ull, 0x0000000000000600ull,
-            0x0000000000000C00ull, 0x0000000000000000ull, 0x0000000000000000ull, 0x0000000000000000ull,
-            0x0000000000000000ull, 0x0000000000000000ull, 0x0000000000000000ull, 0x0000000000000000ull,
-            0x0000000000000000ull, 0x0000000000000000ull, 0x0000000000000000ull, 0x0000000000000000ull,
-        }
-    };
+    // constant-initialized from the rule: no runtime loop, no guard
+    static constexpr std::array<std::uint64_t, 256> table = make_byte_table<std::uint64_t, utf8_dfa_entry>(make_index_sequence<256> {});
     return table.data();
 }
 
@@ -13644,15 +13632,6 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t lexer_string_bulk_run(const unsigned char*
 #endif
 }
 
-// A 256-entry lookup table whose entry c is Entry::at(c), built at compile
-// time from the rule in Entry, so that only the bytes that matter are spelled
-// out (after serializer::make_ascii_copyable()).
-template<typename Entry, std::size_t... Is>
-constexpr std::array<std::uint8_t, 256> make_byte_table(index_sequence<Is...> /*unused*/) noexcept
-{
-    return {{ Entry::at(static_cast<unsigned char>(Is))... }};
-}
-
 struct simple_escape_entry
 {
     // at most one term is nonzero
@@ -13677,7 +13656,7 @@ struct simple_escape_entry
 inline unsigned char simple_escape(const unsigned char c) noexcept
 {
     // constant-initialized from the rule: no runtime loop, no guard
-    static constexpr std::array<std::uint8_t, 256> simple_escape_table = make_byte_table<simple_escape_entry>(make_index_sequence<256> {});
+    static constexpr std::array<std::uint8_t, 256> simple_escape_table = make_byte_table<std::uint8_t, simple_escape_entry>(make_index_sequence<256> {});
     return simple_escape_table[c];
 }
 
@@ -13712,7 +13691,7 @@ struct hex_digit_entry
 inline int hex_codepoint(const unsigned char* data) noexcept
 {
     // constant-initialized from the rule: no runtime loop, no guard
-    static constexpr std::array<std::uint8_t, 256> hex_digit_table = make_byte_table<hex_digit_entry>(make_index_sequence<256> {});
+    static constexpr std::array<std::uint8_t, 256> hex_digit_table = make_byte_table<std::uint8_t, hex_digit_entry>(make_index_sequence<256> {});
 
     const std::uint8_t d0 = hex_digit_table[data[0]];
     const std::uint8_t d1 = hex_digit_table[data[1]];
