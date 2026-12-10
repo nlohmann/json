@@ -13642,6 +13642,36 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t lexer_string_bulk_run(const unsigned char*
 #endif
 }
 
+// The character that the simple escape backslash-@a c stands for ('"', the
+// backslash, '/', 'b', 'f', 'n', 'r', 't'), or 0 for any other @a c ('u'
+// included). One table lookup instead of a switch: in text made of escapes,
+// the switch's jump mispredicts on most escapes (simdjson's escape_map).
+inline unsigned char simple_escape(const unsigned char c) noexcept
+{
+    static const std::array<std::uint8_t, 256> simple_escape_table =
+    {
+        {
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // 00..0F
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // 10..1F
+            0x00, 0x00, 0x22, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2F, // 20..2F
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // 30..3F
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // 40..4F
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5C, 0x00, 0x00, 0x00, // 50..5F
+            0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x0C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, // 60..6F
+            0x00, 0x00, 0x0D, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // 70..7F
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // 80..8F
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // 90..9F
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // A0..AF
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // B0..BF
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // C0..CF
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // D0..DF
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // E0..EF
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // F0..FF
+        }
+    };
+    return simple_escape_table[c];
+}
+
 // Decode the 4 hex digits at [data, data+4) - the digits following a `\u`
 // escape - into a codepoint 0x0000..0xFFFF via one table lookup per byte
 // (after yyjson's read_hex_u16), or return -1 if any of the 4 bytes is not a
@@ -14226,86 +14256,57 @@ class lexer : public lexer_base<BasicJsonType>
                 // escapes
                 case '\\':
                 {
-                    switch (get())
+                    // one table lookup for the simple escapes instead of a
+                    // switch, whose jump mispredicts in text made of escapes
+                    const char_int_type escape = get();
+                    unsigned char simple = 0;
+                    if (JSON_HEDLEY_LIKELY(escape != char_traits<char_type>::eof()))
                     {
-                        // quotation mark
-                        case '\"':
-                            add_string_char(keep, '\"');
-                            break;
-                        // reverse solidus
-                        case '\\':
-                            add_string_char(keep, '\\');
-                            break;
-                        // solidus
-                        case '/':
-                            add_string_char(keep, '/');
-                            break;
-                        // backspace
-                        case 'b':
-                            add_string_char(keep, '\b');
-                            break;
-                        // form feed
-                        case 'f':
-                            add_string_char(keep, '\f');
-                            break;
-                        // line feed
-                        case 'n':
-                            add_string_char(keep, '\n');
-                            break;
-                        // carriage return
-                        case 'r':
-                            add_string_char(keep, '\r');
-                            break;
-                        // tab
-                        case 't':
-                            add_string_char(keep, '\t');
-                            break;
+                        // a byte: the adapters deliver UTF-8 code units
+                        simple = simple_escape(static_cast<unsigned char>(escape));
+                    }
+                    if (simple != 0)
+                    {
+                        add_string_char(keep, simple);
+                    }
+                    else if (JSON_HEDLEY_LIKELY(escape == 'u'))
+                    {
+                        const int codepoint1 = get_codepoint();
+                        int codepoint = codepoint1; // start with codepoint1
 
-                        // unicode escapes
-                        case 'u':
+                        if (JSON_HEDLEY_UNLIKELY(codepoint1 == -1))
                         {
-                            const int codepoint1 = get_codepoint();
-                            int codepoint = codepoint1; // start with codepoint1
+                            error_message = "invalid string: '\\u' must be followed by 4 hex digits";
+                            return token_type::parse_error;
+                        }
 
-                            if (JSON_HEDLEY_UNLIKELY(codepoint1 == -1))
+                        // check if code point is a high surrogate
+                        if (0xD800 <= codepoint1 && codepoint1 <= 0xDBFF)
+                        {
+                            // expect next \uxxxx entry
+                            if (JSON_HEDLEY_LIKELY(get() == '\\' && get() == 'u'))
                             {
-                                error_message = "invalid string: '\\u' must be followed by 4 hex digits";
-                                return token_type::parse_error;
-                            }
+                                const int codepoint2 = get_codepoint();
 
-                            // check if code point is a high surrogate
-                            if (0xD800 <= codepoint1 && codepoint1 <= 0xDBFF)
-                            {
-                                // expect next \uxxxx entry
-                                if (JSON_HEDLEY_LIKELY(get() == '\\' && get() == 'u'))
+                                if (JSON_HEDLEY_UNLIKELY(codepoint2 == -1))
                                 {
-                                    const int codepoint2 = get_codepoint();
+                                    error_message = "invalid string: '\\u' must be followed by 4 hex digits";
+                                    return token_type::parse_error;
+                                }
 
-                                    if (JSON_HEDLEY_UNLIKELY(codepoint2 == -1))
-                                    {
-                                        error_message = "invalid string: '\\u' must be followed by 4 hex digits";
-                                        return token_type::parse_error;
-                                    }
-
-                                    // check if codepoint2 is a low surrogate
-                                    if (JSON_HEDLEY_LIKELY(0xDC00 <= codepoint2 && codepoint2 <= 0xDFFF))
-                                    {
-                                        // overwrite codepoint
-                                        codepoint = static_cast<int>(
-                                                        // high surrogate occupies the most significant 22 bits
-                                                        (static_cast<unsigned int>(codepoint1) << 10u)
-                                                        // low surrogate occupies the least significant 15 bits
-                                                        + static_cast<unsigned int>(codepoint2)
-                                                        // there is still the 0xD800, 0xDC00, and 0x10000 noise
-                                                        // in the result, so we have to subtract with:
-                                                        // (0xD800 << 10) + DC00 - 0x10000 = 0x35FDC00
-                                                        - 0x35FDC00u);
-                                    }
-                                    else
-                                    {
-                                        error_message = "invalid string: surrogate U+D800..U+DBFF must be followed by U+DC00..U+DFFF";
-                                        return token_type::parse_error;
-                                    }
+                                // check if codepoint2 is a low surrogate
+                                if (JSON_HEDLEY_LIKELY(0xDC00 <= codepoint2 && codepoint2 <= 0xDFFF))
+                                {
+                                    // overwrite codepoint
+                                    codepoint = static_cast<int>(
+                                                    // high surrogate occupies the most significant 22 bits
+                                                    (static_cast<unsigned int>(codepoint1) << 10u)
+                                                    // low surrogate occupies the least significant 15 bits
+                                                    + static_cast<unsigned int>(codepoint2)
+                                                    // there is still the 0xD800, 0xDC00, and 0x10000 noise
+                                                    // in the result, so we have to subtract with:
+                                                    // (0xD800 << 10) + DC00 - 0x10000 = 0x35FDC00
+                                                    - 0x35FDC00u);
                                 }
                                 else
                                 {
@@ -14315,26 +14316,29 @@ class lexer : public lexer_base<BasicJsonType>
                             }
                             else
                             {
-                                if (JSON_HEDLEY_UNLIKELY(0xDC00 <= codepoint1 && codepoint1 <= 0xDFFF))
-                                {
-                                    error_message = "invalid string: surrogate U+DC00..U+DFFF must follow U+D800..U+DBFF";
-                                    return token_type::parse_error;
-                                }
+                                error_message = "invalid string: surrogate U+D800..U+DBFF must be followed by U+DC00..U+DFFF";
+                                return token_type::parse_error;
                             }
-
-                            // the result of the above calculation yields a proper codepoint
-                            JSON_ASSERT(0x00 <= codepoint && codepoint <= 0x10FFFF);
-
-                            // translate codepoint into bytes
-                            add_codepoint(keep, codepoint);
-
-                            break;
+                        }
+                        else
+                        {
+                            if (JSON_HEDLEY_UNLIKELY(0xDC00 <= codepoint1 && codepoint1 <= 0xDFFF))
+                            {
+                                error_message = "invalid string: surrogate U+DC00..U+DFFF must follow U+D800..U+DBFF";
+                                return token_type::parse_error;
+                            }
                         }
 
-                        // other characters after escape
-                        default:
-                            error_message = "invalid string: forbidden character after backslash";
-                            return token_type::parse_error;
+                        // the result of the above calculation yields a proper codepoint
+                        JSON_ASSERT(0x00 <= codepoint && codepoint <= 0x10FFFF);
+
+                        // translate codepoint into bytes
+                        add_codepoint(keep, codepoint);
+                    }
+                    else
+                    {
+                        error_message = "invalid string: forbidden character after backslash";
+                        return token_type::parse_error;
                     }
 
                     break;
@@ -25538,60 +25542,50 @@ done:
             }
             const uchar escape = p[1];
             p += 2;
-            switch (escape)
+            const uchar simple = simple_escape(escape);
+            if (simple != 0)
             {
-                case '"':
-                case '\\':
-                case '/':
-                    add(static_cast<char_t>(escape));
-                    break;
-                case 'b':
-                    add('\b');
-                    break;
-                case 'f':
-                    add('\f');
-                    break;
-                case 'n':
-                    add('\n');
-                    break;
-                case 'r':
-                    add('\r');
-                    break;
-                case 't':
-                    add('\t');
-                    break;
-                case 'u':
+                add(static_cast<char_t>(simple));
+            }
+            else
+            {
+                if (JSON_HEDLEY_UNLIKELY(escape != 'u'))
                 {
-                    if (JSON_HEDLEY_UNLIKELY(end - p < 4))
-                    {
-                        return false;
-                    }
-                    int codepoint = hex_codepoint(p);
-                    if (JSON_HEDLEY_UNLIKELY(codepoint < 0))
-                    {
-                        return false;
-                    }
-                    p += 4;
-                    if (JSON_HEDLEY_UNLIKELY((codepoint & 0xF800) == 0xD800))
-                    {
-                        // a high surrogate must be followed by \u and a low surrogate
-                        if (codepoint >= 0xDC00 || end - p < 6 || p[0] != '\\' || p[1] != 'u')
-                        {
-                            return false;
-                        }
-                        const int low = hex_codepoint(p + 2);
-                        if (low < 0xDC00 || low > 0xDFFF)
-                        {
-                            return false;
-                        }
-                        p += 6;
-                        codepoint = 0x10000 + ((codepoint - 0xD800) << 10) + (low - 0xDC00);
-                    }
-                    add_utf8(codepoint);
-                    break;
-                }
-                default:
                     return false;
+                }
+                if (JSON_HEDLEY_UNLIKELY(end - p < 4))
+                {
+                    return false;
+                }
+                int codepoint = hex_codepoint(p);
+                if (JSON_HEDLEY_UNLIKELY(codepoint < 0))
+                {
+                    return false;
+                }
+                p += 4;
+                if (JSON_HEDLEY_UNLIKELY((codepoint & 0xF800) == 0xD800))
+                {
+                    // a high surrogate must be followed by \u and a low surrogate
+                    if (codepoint >= 0xDC00 || end - p < 6 || p[0] != '\\' || p[1] != 'u')
+                    {
+                        return false;
+                    }
+                    const int low = hex_codepoint(p + 2);
+                    if (low < 0xDC00 || low > 0xDFFF)
+                    {
+                        return false;
+                    }
+                    p += 6;
+                    codepoint = 0x10000 + ((codepoint - 0xD800) << 10) + (low - 0xDC00);
+                }
+                add_utf8(codepoint);
+            }
+            // an escape that directly follows is decoded without scanning for
+            // a run first: the scan would stop at once, and in text made of
+            // escapes (e.g. "\"\\\n") every escape would wait for its loads
+            if (p != end && *p == '\\')
+            {
+                continue;
             }
             const uchar* const run = p;
             p = run + lexer_string_bulk_run(run, static_cast<std::size_t>(end - run));
