@@ -421,7 +421,9 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND NOT MSVC)
         NAME test-class_lexer_ssse3
         MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
     )
-    # Some compilers accept -mno-ssse3 but leave SSSE3 enabled.
+    # NVHPC may ignore -mno-ssse3 and keep __SSSE3__ defined.
+    # CMAKE_CXX_FLAGS also applies here, so warnings promoted to errors can
+    # make this check fail.
     include(CheckCXXSourceCompiles)
     include(CMakePushCheckState)
     cmake_push_check_state(RESET)
@@ -430,8 +432,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND NOT MSVC)
         #ifdef __SSSE3__
         #error SSSE3 is still enabled
         #endif
-        int main() { return 0; }
-    " JSON_TEST_CAN_DISABLE_SSSE3)
+        int main() { return 0; }\n" JSON_TEST_CAN_DISABLE_SSSE3)
     cmake_pop_check_state()
 
     if(JSON_TEST_CAN_DISABLE_SSSE3)
@@ -444,6 +445,9 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND NOT MSVC)
             NAME test-class_lexer_sse2_only
             MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
         )
+    else()
+        message(STATUS "Skipping SSE2-only test variants: the compiler probe with -mno-ssse3 failed. "
+                       "See CMake's configure log for diagnostics.")
     endif()
 endif()
 
