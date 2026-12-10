@@ -314,16 +314,20 @@ class unhashable_key
     std::string m_value{}; // NOLINT(readability-redundant-member-init): needed for GCC -Weffc++
 };
 
+// the allocator ordered_map uses for its entries, spelled once so astyle does
+// not trip over a trailing '>>>' in the base-class list
+template<typename Value, typename Allocator>
+using unhashable_alloc = typename std::allocator_traits<Allocator>::template rebind_alloc<std::pair<const unhashable_key, Value>>;
+
 // an object type that appends members without a key check, like ordered_map,
 // but whose keys cannot be hashed
 template<typename Key, typename Value, typename Compare, typename Allocator>
 struct unhashable_key_map : nlohmann::ordered_map<unhashable_key, Value, Compare,
-    typename std::allocator_traits<Allocator>::template rebind_alloc<std::pair<const unhashable_key, Value>>>
+    unhashable_alloc<Value, Allocator>>
 {
-    using base_type = nlohmann::ordered_map<unhashable_key, Value, Compare,
-                                            typename std::allocator_traits<Allocator>::template rebind_alloc<std::pair<const unhashable_key, Value>>>;
-                                            using base_type::base_type;
-                                            using base_type::operator=;
+    using base_type = nlohmann::ordered_map<unhashable_key, Value, Compare, unhashable_alloc<Value, Allocator>>;
+    using base_type::base_type;
+    using base_type::operator=;
 };
 
 using unhashable_key_json = nlohmann::basic_json<unhashable_key_map>;
