@@ -1476,6 +1476,27 @@ void from_json(const json& j, defaults& d)
 }
 } // namespace
 
+TEST_CASE("json_view mutable C-string defaults (#6196)")
+{
+    char buffer[] = "fallback"; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    // Keep the pointee mutable to exercise the char* default overload.
+    char* const fallback = buffer; // NOLINT(misc-const-correctness)
+    const auto d = json_document::parse(R"({"x":"value","n":42})");
+    const auto v = d.root();
+    CHECK(v.value("x", fallback) == "value");
+    CHECK(v.value("missing", fallback) == "fallback");
+    CHECK(v.value(json::json_pointer("/x"), fallback) == "value");
+    CHECK(v.value(json::json_pointer("/missing"), fallback) == "fallback");
+    CHECK(v.value("x", buffer) == "value");
+    CHECK(v.value("missing", static_cast<const char*>(fallback)) == "fallback");
+#if !defined(JSON_NOEXCEPTION)
+    CHECK_THROWS_WITH_AS(v.value("n", fallback),
+                         json_view_test::message("type_error.302", "/n", 17, 19, "type must be string, but is number").c_str(), json::type_error&);
+    CHECK_THROWS_WITH_AS(v.value(json::json_pointer("/n"), fallback),
+                         json_view_test::message("type_error.302", "/n", 17, 19, "type must be string, but is number").c_str(), json::type_error&);
+#endif
+}
+
 TEST_CASE("json_view values")
 {
     SECTION("generated documents")
