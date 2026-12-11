@@ -1728,6 +1728,33 @@ void check_boolean_get_parity()
 }
 } // namespace
 
+TEST_CASE("json_view cv-qualified conversions (#6193)")
+{
+    const auto number = json_document::parse("42");
+    const auto boolean = json_document::parse("true");
+    CHECK(boolean.root().get<const bool>());
+    CHECK(number.root().get<const int>() == 42);
+    CHECK(number.root().get<volatile int>() == 42);
+    CHECK(number.root().get<const json_view>().get<int>() == 42);
+#if !defined(JSON_NOEXCEPTION)
+    const auto number_error = json_view_test::exception_of_call([&] { number.root().get<bool>(); });
+    const auto boolean_error = json_view_test::exception_of_call([&] { boolean.root().get<json::number_integer_t>(); });
+    CHECK_THROWS_WITH_AS(number.root().get<const bool>(),
+                         number_error.c_str(), json::type_error&);
+    CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_integer_t>(),
+                         boolean_error.c_str(), json::type_error&);
+    CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_unsigned_t>(),
+                         boolean_error.c_str(), json::type_error&);
+    CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_float_t>(),
+                         boolean_error.c_str(), json::type_error&);
+#endif
+    const auto text = json_document::parse("\"a string longer than small string storage\"");
+    const auto view = text.root().get<const json_view::string_view_t>();
+    CHECK(view.data() == text.root().get_string().data());
+    CHECK(view == text.root().get_string());
+    CHECK(text.root().get<const std::string>() == std::string(view.data(), view.size()));
+}
+
 TEST_CASE("json_view get_to() of a string (#6027)")
 {
     std::string target(1024, 'x');
