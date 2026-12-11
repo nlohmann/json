@@ -102,6 +102,9 @@
 
 
 
+#if defined(__linux__)
+    #include <sys/mman.h>
+#endif
 #include <array> // array
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint32_t
@@ -112,6 +115,8 @@
 #include <memory> // unique_ptr
 #include <new> // bad_alloc, operator new, placement new
 #include <string> // string
+#include <type_traits> // is_nothrow_constructible, is_nothrow_default_constructible
+#include <utility> // forward
 #include <vector> // vector
 
 // #include <nlohmann/json.hpp>
@@ -374,6 +379,36 @@ namespace detail
 namespace view
 {
 
+/// An allocator that leaves the elements it is asked to make by default uninitialized instead of zeroing them
+/// (vector::resize() of the decode arena, which the parser writes before it reads it, would otherwise fill what it
+/// is about to overwrite)
+template<typename T>
+struct default_init_allocator : std::allocator<T>
+{
+    template<typename U>
+    struct rebind
+    {
+        using other = default_init_allocator<U>;
+    };
+
+    default_init_allocator() noexcept = default;
+
+    template<typename U>
+    default_init_allocator(const default_init_allocator<U>& /*other*/) noexcept {} // NOLINT(google-explicit-constructor,hicpp-explicit-conversions)
+
+    template<typename U>
+    void construct(U* ptr) noexcept(std::is_nothrow_default_constructible<U>::value)
+    {
+        ::new (static_cast<void*>(ptr)) U;
+    }
+
+    template<typename U, typename... Args>
+    void construct(U* ptr, Args&& ... args) noexcept(std::is_nothrow_constructible<U, Args...>::value)
+    {
+        ::new (static_cast<void*>(ptr)) U(std::forward<Args>(args)...);
+    }
+};
+
 /// storage of a parsed document; heap-allocated (header and an initial node
 /// array in one block) so that views survive moves of the owning document
 struct document_data
@@ -386,7 +421,7 @@ struct document_data
     node* inline_nodes = nullptr; ///< node array allocated together with this header
     std::size_t inline_capacity = 0;
     std::size_t max_depth = 0; ///< deepest nesting of arrays and objects (the root container is depth 1)
-    std::vector<char> arena; ///< decoded strings that contained escapes (no terminator: they are handed out with their length)
+    std::vector<char, default_init_allocator<char>> arena; ///< decoded strings that contained escapes (no terminator: they are handed out with their length)
     std::size_t arena_size = 0; ///< bytes of decoded strings at base[1] (the arena, or those of a loaded image)
     std::string owned; ///< owned copy of the input, if any (a std::string, so that its NUL serves as the parser's sentinel)
     std::vector<std::uint8_t> owned_image; ///< a loaded image the document owns (the text and the decoded strings point into it)
@@ -521,6 +556,52 @@ struct document_data
     [[noreturn]] NLOHMANN_VIEW_NOINLINE static void throw_bad_alloc()
     {
         NLOHMANN_VIEW_THROW(std::bad_alloc());
+    }
+
+    /// a large block: transparent huge pages for its 2 MiB-aligned interior, so that writing it takes one page
+    /// fault per 2 MiB instead of one per 4 KiB (Linux with THP in "madvise" mode, the default of many
+    /// distributions; a no-op otherwise)
+    static NLOHMANN_VIEW_NOINLINE void advise_huge_now(const void* p, std::size_t size) noexcept
+    {
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+        const std::uintptr_t huge = std::uintptr_t {2} << 20u;
+        const auto first = (reinterpret_cast<std::uintptr_t>(p) + huge - 1) & ~(huge - 1); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto last = (reinterpret_cast<std::uintptr_t>(p) + size) & ~(huge - 1); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        if (last > first)
+        {
+            static_cast<void>(::madvise(reinterpret_cast<void*>(first), last - first, MADV_HUGEPAGE)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+        }
+#else
+        static_cast<void>(p);
+        static_cast<void>(size);
+#endif
+    }
+
+    /// the size from which advise_huge() asks for huge pages
+    static constexpr std::size_t huge_min_bytes() noexcept
+    {
+        return std::size_t{4} << 20u;
+    }
+
+    static NLOHMANN_VIEW_ALWAYS_INLINE void advise_huge(const void* p, std::size_t size) noexcept
+    {
+        if (NLOHMANN_VIEW_UNLIKELY(size >= huge_min_bytes()))
+        {
+            advise_huge_now(p, size);
+        }
+    }
+
+    /// reserve() for a large index, before the parse loop starts (which then finds the room it asks for): with
+    /// huge pages where advise_huge() gets them. Out of line and outside the parse loop, so that the loop's code
+    /// stays as it is.
+    NLOHMANN_VIEW_NOINLINE void reserve_huge(std::size_t n)
+    {
+        const node* const before = nodes;
+        reserve(n);
+        if (nodes != before)
+        {
+            advise_huge_now(nodes, node_capacity * sizeof(node));
+        }
     }
 
     /// make room for n nodes; keeps the first node_count nodes (throws
@@ -1294,8 +1375,10 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_fraction_digits(const unsi
     while (e - p >= 16)
     {
         const __m128i in = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
-        // a digit is above '/' and below ':' (signed compares: a byte with the top bit set is negative, and neither)
-        const __m128i digits = _mm_and_si128(_mm_cmpgt_epi8(in, _mm_set1_epi8('/')), _mm_cmplt_epi8(in, _mm_set1_epi8(':')));
+        // a digit is '0' + 0..9: with 0x50 added (wrapping) '0'..'9' are -128..-119, below -118, and no other byte is
+        // (a signed compare: one add and one compare instead of two compares and an and)
+        // NOLINTNEXTLINE(portability-simd-intrinsics)
+        const __m128i digits = _mm_cmplt_epi8(_mm_add_epi8(in, _mm_set1_epi8(0x50)), _mm_set1_epi8(-118));
         const auto not_digit = static_cast<std::uint64_t>(~static_cast<unsigned>(_mm_movemask_epi8(digits)) & 0xFFFFu);
         if (not_digit != 0)
         {
@@ -1964,7 +2047,11 @@ run_found:
             // covers the escapes of a typical document without regrowing it
             wanted = (std::max)(wanted, (std::min)((static_cast<std::size_t>(m_end - m_begin) / 4) + 16, std::size_t{4096}));
         }
-        m_doc.arena.resize((std::max)(m_doc.arena.size() * 2, wanted));
+        const std::size_t size = (std::max)(m_doc.arena.size() * 2, wanted);
+        // (reserved before the resize writes it, so that a large arena gets huge pages)
+        m_doc.arena.reserve(size);
+        document_data::advise_huge(m_doc.arena.data(), m_doc.arena.capacity());
+        m_doc.arena.resize(size);
         m_arena_write = m_doc.arena.data() + used;
         m_arena_end = m_doc.arena.data() + m_doc.arena.size();
     }
@@ -2659,6 +2746,17 @@ template<typename FloatType, bool NulIsEnd>
 inline bool build(document_data& d, const char* src, std::size_t size, bool comments, bool trailing_commas, bool sentinel, bool validate_only,
                   parse_failure& failure)
 {
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+    if (!(validate_only && !comments && !trailing_commas))
+    {
+        // a large index is reserved here, with huge pages (see document_data::reserve_huge())
+        const std::size_t n = estimate_nodes(src, size);
+        if (NLOHMANN_VIEW_UNLIKELY(n >= document_data::huge_min_bytes() / sizeof(node)))
+        {
+            d.reserve_huge(n);
+        }
+    }
+#endif
     if (validate_only && !comments && !trailing_commas)
     {
         // accept() of plain JSON: nothing is stored. The other option sets
@@ -8284,7 +8382,8 @@ class view_iterator
 /*!
 @brief a (key, value) item of basic_json_view::items()
 
-The key of an array element is its index, as for basic_json::items().
+The key of an array element is its index; a primitive's key is empty, as for
+basic_json::items().
 Supports structured bindings: for (const auto [key, value] : view.items())
 */
 template<typename View>
@@ -8294,18 +8393,24 @@ class view_item
     using string_view_t = typename View::string_view_t;
     using iterator = view_iterator<View>;
 
-    view_item(const iterator& it, std::size_t index)
+    view_item(const iterator& it, std::size_t index, bool array)
         : m_it(it)
         , m_position(index)
+        , m_is_array(array)
     {}
 
-    /// the member key, or the element index for arrays (as text made on the
-    /// first call, so that iterating over the values pays nothing for it)
+    /// the member key, the element index for arrays (as text made on the
+    /// first call, so that iterating over the values pays nothing for it),
+    /// or an empty key for primitive values
     string_view_t key() const
     {
         if (m_it.is_object_iterator())
         {
             return m_it.key();
+        }
+        if (!m_is_array)
+        {
+            return {};
         }
         if (m_index.empty())
         {
@@ -8334,6 +8439,7 @@ class view_item
   private:
     iterator m_it;
     std::size_t m_position; ///< the index of an array element
+    bool m_is_array; ///< whether the element belongs to an array
     mutable std::string m_index{}; ///< the text of m_position, once key() was called // NOLINT(readability-redundant-member-init)
 };
 
@@ -8353,13 +8459,14 @@ class view_items
         using pointer = void;
         using reference = item;
 
-        explicit iterator(const view_iterator<View>& it) noexcept
+        explicit iterator(const view_iterator<View>& it, bool array) noexcept
             : m_it(it)
+            , m_is_array(array)
         {}
 
         item operator*() const
         {
-            return item(m_it, m_index);
+            return item(m_it, m_index, m_is_array);
         }
 
         iterator& operator++() noexcept
@@ -8389,6 +8496,7 @@ class view_items
       private:
         view_iterator<View> m_it;
         std::size_t m_index = 0;
+        bool m_is_array = false;
     };
 
     explicit view_items(const View& v) noexcept
@@ -8397,12 +8505,12 @@ class view_items
 
     iterator begin() const noexcept
     {
-        return iterator(m_view.begin());
+        return iterator(m_view.begin(), m_view.is_array());
     }
 
     iterator end() const noexcept
     {
-        return iterator(m_view.end());
+        return iterator(m_view.end(), m_view.is_array());
     }
 
   private:
@@ -8739,14 +8847,9 @@ inline std::size_t plain_output_run(const unsigned char* s, std::size_t n) noexc
     }
     // NOLINTEND(portability-simd-intrinsics)
 #endif
-    constexpr std::uint64_t ones = 0x0101010101010101ull;
-    constexpr std::uint64_t high = 0x8080808080808080ull;
     for (; i + 8 <= n; i += 8)
     {
-        const std::uint64_t v = read_eight_bytes(s + i);
-        const std::uint64_t q = v ^ 0x2222222222222222ull; // '"'
-        const std::uint64_t b = v ^ 0x5C5C5C5C5C5C5C5Cull; // '\\'
-        const std::uint64_t stop = (((q - ones) & ~q) | ((b - ones) & ~b) | ((v - 0x2020202020202020ull) & ~v)) & high;
+        const std::uint64_t stop = swar_string_delimiter(read_eight_bytes(s + i));
         if (stop != 0)
         {
             // the lowest flagged byte is the first stop: borrows only flag bytes above a true one
@@ -9439,7 +9542,9 @@ class view_serializer
         char* lim = m_out.limit();
         // (indented output) a line break and 63 indentation characters, from
         // which the line break of a level of up to 63 characters is a copy
-        std::array<char, 64> ruler; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): filled below if used
+        constexpr std::size_t ruler_size = 64;
+        static_assert(ruler_size >= 32, "newline() copies 32 bytes of the ruler");
+        std::array<char, ruler_size> ruler; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): filled below if used
         if (Pretty)
         {
             ruler.fill(m_style.indent_char);
@@ -9483,7 +9588,11 @@ class view_serializer
         {
             const std::size_t count = 1 + (depth * indent);
             room(count);
-            if (count <= ruler.size())
+            if (count <= 32)
+            {
+                std::memcpy(w, ruler.data(), 32); // (the line break and up to 31 indentation characters)
+            }
+            else if (count <= ruler.size())
             {
                 std::memcpy(w, ruler.data(), ruler.size());
             }
@@ -9509,6 +9618,7 @@ class view_serializer
             }
             w = m_out.cursor();
             lim = m_out.limit();
+            room(0); // (the writers above leave no slack, which the comma after a value relies on)
         };
 
         // Read-only documents: the elements of a container follow it in the
@@ -9672,7 +9782,8 @@ class view_serializer
                     cur = stack.back();
                     stack.pop_back();
                 }
-                room(1);
+                // (no room(1): every write is preceded by a check that leaves
+                // the 64 bytes of slack, which hold the comma)
                 *w++ = ',';
             }
             if (Pretty)
@@ -10269,7 +10380,7 @@ struct is_non_bool_arithmetic : conjunction<std::is_arithmetic<T>, negation<std:
 /// the default values of value() other than C strings, which have their own
 /// overload (returning string_t)
 template<typename T>
-struct is_non_c_string_default : negation<std::is_same<typename std::decay<T>::type, const char*>> {};
+struct is_non_c_string_default : negation<is_c_string<typename std::decay<T>::type>> {};
 
 /// the integral types accepted as an array index by the edits of a document
 template<typename T>
@@ -11196,6 +11307,14 @@ class basic_json_view
 
     // --- get_to() dispatch ---
 
+    /// reuse the destination string's storage
+    template<typename Traits, typename Alloc>
+    void get_to_impl(std::basic_string<char, Traits, Alloc>& v, std::integral_constant<int, 2> /*direct*/) const
+    {
+        const string_view_t s = get_string();
+        v.assign(s.data(), s.size());
+    }
+
     template<typename T>
     void get_to_impl(T& v, std::integral_constant<int, 2> /*direct*/) const
     {
@@ -11410,7 +11529,7 @@ class basic_json_document
         // (the decoded strings of a loaded image stay in the image)
         const bool arena_in_use = d.base[1] == d.arena.data();
         const bool shrink_arena = d.arena.capacity() > d.arena.size();
-        std::vector<char> arena(shrink_arena && arena_in_use ? d.arena : std::vector<char>());
+        decltype(d.arena) arena(shrink_arena && arena_in_use ? d.arena : decltype(d.arena)());
         // (edits link to the nodes of the index, which then stays in place)
         const bool shrink_nodes = d.nodes != d.inline_nodes && d.node_count != d.node_capacity && d.edits == nullptr;
         const bool into_header = d.node_count <= d.inline_capacity;

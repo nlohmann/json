@@ -166,14 +166,9 @@ inline std::size_t plain_output_run(const unsigned char* s, std::size_t n) noexc
     }
     // NOLINTEND(portability-simd-intrinsics)
 #endif
-    constexpr std::uint64_t ones = 0x0101010101010101ull;
-    constexpr std::uint64_t high = 0x8080808080808080ull;
     for (; i + 8 <= n; i += 8)
     {
-        const std::uint64_t v = read_eight_bytes(s + i);
-        const std::uint64_t q = v ^ 0x2222222222222222ull; // '"'
-        const std::uint64_t b = v ^ 0x5C5C5C5C5C5C5C5Cull; // '\\'
-        const std::uint64_t stop = (((q - ones) & ~q) | ((b - ones) & ~b) | ((v - 0x2020202020202020ull) & ~v)) & high;
+        const std::uint64_t stop = swar_string_delimiter(read_eight_bytes(s + i));
         if (stop != 0)
         {
             // the lowest flagged byte is the first stop: borrows only flag bytes above a true one
@@ -866,7 +861,9 @@ class view_serializer
         char* lim = m_out.limit();
         // (indented output) a line break and 63 indentation characters, from
         // which the line break of a level of up to 63 characters is a copy
-        std::array<char, 64> ruler; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): filled below if used
+        constexpr std::size_t ruler_size = 64;
+        static_assert(ruler_size >= 32, "newline() copies 32 bytes of the ruler");
+        std::array<char, ruler_size> ruler; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): filled below if used
         if (Pretty)
         {
             ruler.fill(m_style.indent_char);
@@ -910,7 +907,11 @@ class view_serializer
         {
             const std::size_t count = 1 + (depth * indent);
             room(count);
-            if (count <= ruler.size())
+            if (count <= 32)
+            {
+                std::memcpy(w, ruler.data(), 32); // (the line break and up to 31 indentation characters)
+            }
+            else if (count <= ruler.size())
             {
                 std::memcpy(w, ruler.data(), ruler.size());
             }
@@ -936,6 +937,7 @@ class view_serializer
             }
             w = m_out.cursor();
             lim = m_out.limit();
+            room(0); // (the writers above leave no slack, which the comma after a value relies on)
         };
 
         // Read-only documents: the elements of a container follow it in the
@@ -1099,7 +1101,8 @@ class view_serializer
                     cur = stack.back();
                     stack.pop_back();
                 }
-                room(1);
+                // (no room(1): every write is preceded by a check that leaves
+                // the 64 bytes of slack, which hold the comma)
                 *w++ = ',';
             }
             if (Pretty)

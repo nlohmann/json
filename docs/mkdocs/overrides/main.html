@@ -1,0 +1,30 @@
+{#- Open Graph and Twitter Card tags so that links to the site show a title, a description and a share image -#}
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {{ super() }}
+  {%- set og_title = (page.meta and page.meta.title) or (page.title and page.title | striptags) -%}
+  {%- if og_title and og_title != config.site_name and not page.is_homepage -%}
+    {%- set og_title = og_title ~ " - " ~ config.site_name -%}
+  {%- else -%}
+    {%- set og_title = config.site_name -%}
+  {%- endif -%}
+  {%- set og_description = (page.meta and page.meta.description) or config.site_description -%}
+  {%- set og_image = config.site_url ~ "images/social-card.png" %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ config.site_name | e }}">
+  <meta property="og:title" content="{{ og_title | e }}">
+  <meta property="og:description" content="{{ og_description | e }}">
+  {%- if page.canonical_url %}
+  <meta property="og:url" content="{{ page.canonical_url | e }}">
+  {%- endif %}
+  <meta property="og:image" content="{{ og_image }}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="nlohmann/json - JSON for Modern C++">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ og_title | e }}">
+  <meta name="twitter:description" content="{{ og_description | e }}">
+  <meta name="twitter:image" content="{{ og_image }}">
+{% endblock %}
