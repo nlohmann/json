@@ -2368,6 +2368,40 @@ TEST_CASE("UTF-8 DFA")
     check_buf(non_ascii_tail);
     non_ascii_tail.push_back(0xC3);
     check_buf(non_ascii_tail);
+    // short non-ASCII strings with 0xFF inside the first 16 bytes of a >= 32B
+    // buffer (BON8 reader pattern) and single ASCII separators between words
+    for (std::size_t k = 2; k <= 14; k += 2)
+    {
+        std::vector<unsigned char> bon8_short(40, static_cast<unsigned char>('a'));
+        for (std::size_t i = 0; i < k; i += 2)
+        {
+            bon8_short[i] = 0xD0;
+            bon8_short[i + 1] = 0x90;
+        }
+        bon8_short[k] = 0xFF;
+        check_buf(bon8_short);
+    }
+    const std::vector<unsigned char> cyr_with_space =
+    {
+        0xD0, 0x98, 0xD0, 0xB2, 0xD0, 0xB0, 0xD0, 0xBD,
+        static_cast<unsigned char>(' '),
+        0xD0, 0x9F, 0xD0, 0xBE, 0xD0, 0xBF, 0xD0, 0xBE, 0xD0, 0xB2
+    };
+    check_buf(cyr_with_space);
+    // < 32B string with non-ASCII -> short ASCII run -> non-ASCII (hits 8B SWAR
+    // break in valid_utf8_prefix_non_ascii() without entering the vector path)
+    const std::vector<unsigned char> short_mixed =
+    {
+        0xC3, 0xA9,
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('a'),
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('a'),
+        static_cast<unsigned char>('a'),
+        0xC3, 0xA9,
+        static_cast<unsigned char>('z'), static_cast<unsigned char>('z'),
+        static_cast<unsigned char>('z'), static_cast<unsigned char>('z'),
+        static_cast<unsigned char>('z')
+    };
+    check_buf(short_mixed);
 }
 
 TEST_CASE("float_bigint")
