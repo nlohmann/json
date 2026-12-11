@@ -927,6 +927,32 @@ void check_access(const ordered_json_view& v, const ordered_json& j)
 }
 } // namespace
 
+TEST_CASE("json_view primitive item keys (#6194)")
+{
+    for (const char* text :
+            {"42", "-1", "1.5", "true", "false", "\"hello\"", "null", "[]", "{}", "[1,2]", "{\"a\":1}"
+            })
+    {
+        CAPTURE(text)
+        const auto d = json_document::parse(text);
+        const auto j = json::parse(text);
+        auto expected = j.items().begin();
+        std::size_t count = 0;
+        for (const auto item : d.root().items())
+        {
+            CHECK(item.key() == expected.key());
+            CHECK(item.value().materialize() == expected.value());
+            ++expected;
+            ++count;
+        }
+        CHECK(count == j.size());
+        CHECK(expected == j.items().end());
+    }
+    auto d = nlohmann::json_editable_document::parse("null");
+    d.set(d.root(), 42);
+    CHECK((*d.root().items().begin()).key().empty());
+}
+
 TEST_CASE("json_view element access and iteration")
 {
     SECTION("generated documents")
