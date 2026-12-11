@@ -617,6 +617,24 @@ class object_key_index
     std::size_t mask = 0;
 };
 
+/// whether objects keep their elements in a vector and a key can be hashed,
+/// so that a big object can find the keys it has in a hash table instead of
+/// searching all of them
+template<typename ObjectType, typename StringType>
+using detect_emplace_new_key = decltype(std::declval<ObjectType&>().emplace_new_key(std::declval<const StringType&>(), std::declval<typename ObjectType::mapped_type>()));
+template<typename StringType>
+using detect_hash = decltype(std::hash<StringType>()(std::declval<const StringType&>()));
+// std::hash is only named once the object can hold the keys in a vector:
+// VS 2015 static-asserts on std::hash of a type without one instead of
+// reporting a substitution failure
+template<typename ObjectType, typename StringType, bool = is_detected<detect_emplace_new_key, ObjectType, StringType>::value>
+struct detect_indexable_keys : std::false_type {};
+template<typename ObjectType, typename StringType>
+struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_hash, StringType> {};
+
+/// the number of keys from which an object looks them up in a hash table
+JSON_INLINE_VARIABLE constexpr std::size_t key_index_threshold = 64;
+
 /*!
 @brief SAX implementation to create a JSON value from SAX events
 
@@ -627,7 +645,7 @@ an entry for each open array or object. The parser of the text formats, for
 which the size of a container is not known up front, collects the elements of
 an array and the members of an `ordered_json` object on a stack and moves them
 into a container of the exact size (with @a Collect, as basic_json's own parse
-functions use it); the binary readers use the plain
+functions use it); the binary readers use
 @ref json_sax_dom_binary_parser instead.
 
 After successful parsing, the value that is passed by reference to the
@@ -816,20 +834,6 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     using object_t = typename BasicJsonType::object_t;
     using array_t = typename BasicJsonType::array_t;
 
-    /// whether objects keep their elements in a vector and a key can be hashed,
-    /// so that a big object can find the keys it has in a hash table instead of
-    /// searching all of them
-    template<typename ObjectType, typename StringType>
-    using detect_emplace_new_key = decltype(std::declval<ObjectType&>().emplace_new_key(std::declval<const StringType&>(), std::declval<typename ObjectType::mapped_type>()));
-    template<typename StringType>
-    using detect_hash = decltype(std::hash<StringType>()(std::declval<const StringType&>()));
-    // std::hash is only named once the object can hold the keys in a vector:
-    // VS 2015 static-asserts on std::hash of a type without one instead of
-    // reporting a substitution failure
-    template<typename ObjectType, typename StringType, bool = is_detected<detect_emplace_new_key, ObjectType, StringType>::value>
-    struct detect_indexable_keys : std::false_type {};
-    template<typename ObjectType, typename StringType>
-    struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_hash, StringType> {};
     static constexpr bool indexed_keys = detect_indexable_keys<object_t, string_t>::value;
 
     /// what a frame holds for objects that are kept in a vector: the key index
@@ -1019,9 +1023,6 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     }
 
     static void release_key_index(const frame& /*f*/, std::false_type /*indexed*/) noexcept {}
-
-    /// the number of keys from which an object looks them up in a hash table
-    static constexpr std::size_t key_index_threshold = 64;
 
     /// add @a key to the object of @a f (or find it, if it is there), searching it in std::map
     static BasicJsonType* insert_key(frame& f, string_t&& key, std::false_type /*indexed*/)
@@ -1574,9 +1575,13 @@ number of elements up front. Binary formats announce the size of their
 containers (CBOR, MessagePack, BSON and BON8 do, and so do the optimized
 containers of UBJSON and BJData), so they store each value directly in its
 container, and the bookkeeping of the collecting parser would be pure
-overhead for them. This is the plain parser: the structure or hierarchy of the
-JSON value is managed by the stack `ref_stack` which contains a pointer to the
-respective array or object for each recursion depth.
+overhead for them. The structure or hierarchy of the JSON value is managed by
+the stack `ref_stack` which contains a pointer to the respective array or
+object for each recursion depth. An object type that keeps its members in a
+vector (ordered_map) would scan them for every key, so an object that reaches
+@ref key_index_threshold members gets a key index (@ref object_key_index); the
+indexes of the open objects are kept on a stack, one entry per open object.
+Objects of any other type pay nothing for it.
 
 After successful parsing, the value that is passed by reference to the
 constructor contains the parsed value.
@@ -1593,6 +1598,12 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
     using string_t = typename BasicJsonType::string_t;
     using binary_t = typename BasicJsonType::binary_t;
     using lexer_t = lexer<BasicJsonType, InputAdapterType>;
+
+    /// whether objects keep their members in a vector and look keys up in a hash table
+    static constexpr bool uses_key_index() noexcept
+    {
+        return indexed_keys;
+    }
 
     /*!
     @param[in,out] r  reference to a JSON value that is manipulated while
@@ -1659,6 +1670,7 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
     bool start_object(std::size_t len)
     {
         ref_stack.push_back(handle_value(BasicJsonType::value_t::object));
+        push_key_index(std::integral_constant<bool, indexed_keys> {});
 
 #if JSON_DIAGNOSTIC_POSITIONS
         // Ensure this is after the call to handle_value to ensure correct start position.
@@ -1675,7 +1687,7 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
 
         // add null at the given key and store the reference for later; the
         // key is moved, as the lexer starts the next token with reset()
-        object_element = &(ref_stack.back()->m_data.m_value.object->operator[](std::move(val)));
+        object_element = insert_key(*ref_stack.back()->m_data.m_value.object, std::move(val), std::integral_constant<bool, indexed_keys> {});
         return true;
     }
 
@@ -1689,6 +1701,7 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
 #endif
 
         ref_stack.back()->set_parents();
+        release_key_index(std::integral_constant<bool, indexed_keys> {});
         ref_stack.pop_back();
         return true;
     }
@@ -1730,6 +1743,9 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
     }
 
   private:
+    using object_t = typename BasicJsonType::object_t;
+
+    static constexpr bool indexed_keys = detect_indexable_keys<object_t, string_t>::value;
 
     /*!
     @invariant If the ref stack is empty, then the passed value will be the new
@@ -1776,10 +1792,87 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
         return object_element;
     }
 
+    /// open an entry of the key index stack for the object that starts
+    void push_key_index(std::true_type /*indexed*/)
+    {
+        ordered_data.key_indexes.emplace_back();
+    }
+
+    static void push_key_index(std::false_type /*indexed*/) noexcept {}
+
+    /// release the key index of the object that ends
+    void release_key_index(std::true_type /*indexed*/) noexcept
+    {
+        ordered_data.key_indexes.pop_back();
+    }
+
+    static void release_key_index(std::false_type /*indexed*/) noexcept {}
+
+    /// add @a key to @a obj (or find it, if it is there), searching it in std::map
+    static BasicJsonType* insert_key(object_t& obj, string_t&& key, std::false_type /*indexed*/)
+    {
+        return &obj[std::move(key)];
+    }
+
+    /// add @a key to @a obj (or find it, if it is there), searching it in a vector
+    BasicJsonType* insert_key(object_t& obj, string_t&& key, std::true_type /*indexed*/)
+    {
+        if (JSON_HEDLEY_LIKELY(obj.size() < key_index_threshold))
+        {
+            return &obj[std::move(key)];
+        }
+        return insert_key_with_index(obj, std::move(key));
+    }
+
+    /// add @a key to the big object @a obj (or find it, if it is there), using its key index
+    JSON_HEDLEY_NEVER_INLINE
+    BasicJsonType* insert_key_with_index(object_t& obj, string_t&& key)
+    {
+        const std::hash<string_t> hasher {};
+        const std::size_t hash = hasher(key);
+        std::unique_ptr<object_key_index>& index = ordered_data.key_indexes.back();
+        if (JSON_HEDLEY_UNLIKELY(index == nullptr))
+        {
+            // the object outgrew the threshold: hash the keys it has so far
+            // once, and find every key from here on in the index
+            std::vector<std::size_t> hashes;
+            hashes.reserve(obj.size());
+            for (const auto& element : obj)
+            {
+                hashes.push_back(hasher(element.first));
+            }
+            index.reset(new object_key_index(std::move(hashes))); // NOLINT(cppcoreguidelines-owning-memory,modernize-make-unique): std::make_unique is C++14
+        }
+
+        const std::size_t position = index->find(hash, [&obj, &key](std::size_t i)
+        {
+            return (obj.begin() + static_cast<std::ptrdiff_t>(i))->first == key;
+        });
+        if (position != object_key_index::npos)
+        {
+            return &(obj.begin() + static_cast<std::ptrdiff_t>(position))->second;
+        }
+
+        obj.emplace_new_key(key, BasicJsonType());
+        index->add(hash);
+        return &obj.back().second;
+    }
+
     /// the parsed JSON value
     BasicJsonType& root;
     /// stack to model hierarchy of values
     std::vector<BasicJsonType*> ref_stack {};
+    /// what objects in a vector need besides the reference stack (objects that
+    /// find their keys in the container itself need nothing, so they do not
+    /// carry it)
+    struct ordered_data_t
+    {
+        /// the key indexes of the open objects, one entry each: nullptr while
+        /// the object has fewer than key_index_threshold members
+        std::vector<std::unique_ptr<object_key_index>> key_indexes {}; // NOLINT(readability-redundant-member-init)
+    };
+    struct no_ordered_data_t {};
+    typename std::conditional<indexed_keys, ordered_data_t, no_ordered_data_t>::type ordered_data {};
     /// helper to hold the reference for the next object element
     BasicJsonType* object_element = nullptr;
     /// the lexer reference to obtain the current position
