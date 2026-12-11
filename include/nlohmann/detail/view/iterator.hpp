@@ -215,6 +215,8 @@ class view_items
         using pointer = void;
         using reference = item;
 
+        iterator() noexcept = default;
+
         explicit iterator(const view_iterator<View>& it, bool array) noexcept
             : m_it(it)
             , m_is_array(array)
@@ -250,7 +252,8 @@ class view_items
         }
 
       private:
-        view_iterator<View> m_it;
+        // Explicit initialization is required by GCC's -Weffc++.
+        view_iterator<View> m_it{}; // NOLINT(readability-redundant-member-init)
         std::size_t m_index = 0;
         bool m_is_array = false;
     };
