@@ -3589,7 +3589,7 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 #include <cstddef> // size_t
-#include <utility> // move
+#include <cstring> // memmove
 
 // #include <nlohmann/detail/abi_macros.hpp>
 
@@ -3656,7 +3656,7 @@ inline StringType escape(const StringType& s)
  *
  * Note the order of escaping "~1" to "/" and "~0" to "~" is important.
  *
- * Rebuilt in a single pass, see @ref escape. A "~" that is followed by
+ * Compacted in place in a single pass. A "~" that is followed by
  * neither "0" nor "1" is passed through unchanged; @ref json_pointer rejects
  * such input before it gets here.
  */
@@ -3664,30 +3664,41 @@ template<typename StringType>
 inline void unescape(StringType& s)
 {
     auto pos = s.find_first_of('~', 0);
-
-    StringType result;
-    result.reserve(s.size());
+    if (pos == StringType::npos)
+    {
+        return;
+    }
 
     std::size_t run = 0;
+    std::size_t output = 0;
     while (pos != StringType::npos)
     {
-        result.append(s.data() + run, pos - run);
+        const auto count = pos - run;
+        if (count != 0 && output != run)
+        {
+            std::memmove(&s[output], &s[run], count * sizeof(s[0]));
+        }
+        output += count;
 
         const auto next = pos + 1;
         if (next < s.size() && (s[next] == '0' || s[next] == '1'))
         {
-            result.append(s[next] == '0' ? "~" : "/", 1);
+            s[output++] = s[next] == '0' ? '~' : '/';
             run = pos + 2;
         }
         else
         {
-            result.append("~", 1);
+            s[output++] = '~';
             run = pos + 1;
         }
         pos = s.find_first_of('~', run);
     }
-    result.append(s.data() + run, s.size() - run);
-    s = std::move(result);
+    const auto count = s.size() - run;
+    if (count != 0 && output != run)
+    {
+        std::memmove(&s[output], &s[run], count * sizeof(s[0]));
+    }
+    s.resize(output + count);
 }
 
 }  // namespace detail
