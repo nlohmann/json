@@ -9612,6 +9612,7 @@ class view_serializer
             }
             w = m_out.cursor();
             lim = m_out.limit();
+            room(0); // (the writers above leave no slack, which the comma after a value relies on)
         };
 
         // Read-only documents: the elements of a container follow it in the
@@ -9775,7 +9776,8 @@ class view_serializer
                     cur = stack.back();
                     stack.pop_back();
                 }
-                room(1);
+                // (no room(1): every write is preceded by a check that leaves
+                // the 64 bytes of slack, which hold the comma)
                 *w++ = ',';
             }
             if (Pretty)
