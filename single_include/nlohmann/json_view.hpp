@@ -115,6 +115,8 @@
 #include <memory> // unique_ptr
 #include <new> // bad_alloc, operator new, placement new
 #include <string> // string
+#include <type_traits> // is_nothrow_constructible, is_nothrow_default_constructible
+#include <utility> // forward
 #include <vector> // vector
 
 // #include <nlohmann/json.hpp>
@@ -377,6 +379,36 @@ namespace detail
 namespace view
 {
 
+/// An allocator that leaves the elements it is asked to make by default uninitialized instead of zeroing them
+/// (vector::resize() of the decode arena, which the parser writes before it reads it, would otherwise fill what it
+/// is about to overwrite)
+template<typename T>
+struct default_init_allocator : std::allocator<T>
+{
+    template<typename U>
+    struct rebind
+    {
+        using other = default_init_allocator<U>;
+    };
+
+    default_init_allocator() noexcept = default;
+
+    template<typename U>
+    default_init_allocator(const default_init_allocator<U>& /*other*/) noexcept {} // NOLINT(google-explicit-constructor,hicpp-explicit-conversions)
+
+    template<typename U>
+    void construct(U* ptr) noexcept(std::is_nothrow_default_constructible<U>::value)
+    {
+        ::new (static_cast<void*>(ptr)) U;
+    }
+
+    template<typename U, typename... Args>
+    void construct(U* ptr, Args&& ... args) noexcept(std::is_nothrow_constructible<U, Args...>::value)
+    {
+        ::new (static_cast<void*>(ptr)) U(std::forward<Args>(args)...);
+    }
+};
+
 /// storage of a parsed document; heap-allocated (header and an initial node
 /// array in one block) so that views survive moves of the owning document
 struct document_data
@@ -389,7 +421,7 @@ struct document_data
     node* inline_nodes = nullptr; ///< node array allocated together with this header
     std::size_t inline_capacity = 0;
     std::size_t max_depth = 0; ///< deepest nesting of arrays and objects (the root container is depth 1)
-    std::vector<char> arena; ///< decoded strings that contained escapes (no terminator: they are handed out with their length)
+    std::vector<char, default_init_allocator<char>> arena; ///< decoded strings that contained escapes (no terminator: they are handed out with their length)
     std::size_t arena_size = 0; ///< bytes of decoded strings at base[1] (the arena, or those of a loaded image)
     std::string owned; ///< owned copy of the input, if any (a std::string, so that its NUL serves as the parser's sentinel)
     std::vector<std::uint8_t> owned_image; ///< a loaded image the document owns (the text and the decoded strings point into it)
@@ -11487,7 +11519,7 @@ class basic_json_document
         // (the decoded strings of a loaded image stay in the image)
         const bool arena_in_use = d.base[1] == d.arena.data();
         const bool shrink_arena = d.arena.capacity() > d.arena.size();
-        std::vector<char> arena(shrink_arena && arena_in_use ? d.arena : std::vector<char>());
+        decltype(d.arena) arena(shrink_arena && arena_in_use ? d.arena : decltype(d.arena)());
         // (edits link to the nodes of the index, which then stays in place)
         const bool shrink_nodes = d.nodes != d.inline_nodes && d.node_count != d.node_capacity && d.edits == nullptr;
         const bool into_header = d.node_count <= d.inline_capacity;
