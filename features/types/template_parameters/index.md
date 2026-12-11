@@ -935,7 +935,7 @@ The number types influence what the parser accepts: an integer literal that does
 - The [parser](https://json.nlohmann.me/features/parsing/index.md) converts number literals to `float`, `double`, and a `long double` that is IEEE 754 binary64 itself; other `long double` formats are converted with `std::from_chars` where available, or with `std::strtold`. The library provides overloads for exactly these three types.
 - [`dump`](https://json.nlohmann.me/api/basic_json/dump/index.md) falls back to `std::snprintf` with the `%g` and `%Lg` conversion specifiers, for which the library likewise provides only `double` and `long double` overloads (`float` is promoted to `double`).
 
-If `std::numeric_limits<NumberFloatType>` describes an IEEE 754 binary64 number, `dump` uses the algorithm of Żmij, which produces the shortest representation that round-trips. For IEEE 754 binary32 numbers, it uses Grisu2, which produces a short representation that round-trips. Otherwise the `snprintf` fallback with `max_digits10` digits is used.
+If `std::numeric_limits<NumberFloatType>` describes an IEEE 754 binary64 or binary32 number, `dump` uses the algorithm of Żmij, which produces the shortest representation that round-trips. Otherwise the `snprintf` fallback with `max_digits10` digits is used.
 
 ### Required for the binary formats
 
@@ -946,7 +946,7 @@ If `std::numeric_limits<NumberFloatType>` describes an IEEE 754 binary64 number,
 | Type               | Support                                                                                                               |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------- |
 | `double` (default) | full; shortest round-trip output through Żmij                                                                         |
-| `float`            | full; short round-trip output through Grisu2                                                                          |
+| `float`            | full; shortest round-trip output through Żmij                                                                         |
 | `long double`      | `dump` and `parse` only; the binary format writers do not compile, as they only handle IEEE 754 binary32 and binary64 |
 | any other type     | not usable                                                                                                            |
 

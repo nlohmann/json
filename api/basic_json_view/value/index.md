@@ -17,6 +17,8 @@ string_t value(const json_pointer& ptr, const char* default_value) const;
 
 Both overloads have a dedicated `const char*` overload, so `v.value(key, "default")` (and the JSON pointer equivalent) deduce `string_t`, not `const char*`, for their return type and for the comparison used to pick between `key` and `default_value`.
 
+A mutable `char*` default also selects this overload and returns `string_t`.
+
 ## Template parameters
 
 `T` : the type to convert the found value to; also the type of `default_value`

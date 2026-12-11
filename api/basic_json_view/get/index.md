@@ -2,10 +2,10 @@
 
 ```
 template<typename T>
-T get() const;
+typename std::remove_cv<T>::type get() const;
 ```
 
-Converts the value to `T`.
+Converts the value to `T`, ignoring top-level `const` and `volatile` qualifiers, as [`BasicJsonType::get<T>()`](https://json.nlohmann.me/api/basic_json/get/index.md) does.
 
 For the types below, the conversion works directly on the flat index — no `BasicJsonType` value is built for it:
 

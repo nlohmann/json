@@ -39,7 +39,7 @@ Some aspects of the library can be configured by defining preprocessor macros **
 - [**JSON_HAS_THREE_WAY_COMPARISON**](https://json.nlohmann.me/api/macros/json_has_three_way_comparison/index.md) - control 3-way comparison support
 - [**JSON_NO_AUTOMATIC_UDLS**](https://json.nlohmann.me/api/macros/json_no_automatic_udls/index.md) - do not include the user-defined string literals (UDLs) automatically
 - [**JSON_NO_IO**](https://json.nlohmann.me/api/macros/json_no_io/index.md) - switch off functions relying on certain C++ I/O headers
-- [**JSON_NO_SIMD**](https://json.nlohmann.me/api/macros/json_no_simd/index.md) - use only portable code instead of vector instructions (SSE2, SSSE3, NEON)
+- [**JSON_NO_SIMD**](https://json.nlohmann.me/api/macros/json_no_simd/index.md) - use only portable code instead of vector instructions (SSE2, SSSE3, AVX2, NEON)
 - [**JSON_NO_THREAD_LOCAL**](https://json.nlohmann.me/api/macros/json_no_thread_local/index.md) - switch off the use of `thread_local` storage
 - [**JSON_RECURSION_DEPTH_LIMIT**](https://json.nlohmann.me/api/macros/json_recursion_depth_limit/index.md) - set how many nesting levels the operations on a value recurse into on the call stack (default 128)
 - [**JSON_SKIP_UNSUPPORTED_COMPILER_CHECK**](https://json.nlohmann.me/api/macros/json_skip_unsupported_compiler_check/index.md) - do not warn about unsupported compilers
