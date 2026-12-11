@@ -364,10 +364,14 @@ struct external_constructor<value_t::object>
     /// through unchanged; any other key type is converted explicitly, so that
     /// keys that only convert explicitly to key_type still work (as they did
     /// with the object type's range constructor)
+    ///
+    /// the pass-through overload is only selected when the source key type is
+    /// the object type's key type, so the returned reference is the caller's
+    /// own key and never a temporary
     template<typename KeyType>
     static const KeyType& object_key(const KeyType& key)
     {
-        return key;
+        return key; // NOLINT(bugprone-return-const-ref-from-parameter)
     }
 
     template < typename KeyType, typename SourceKey, enable_if_t < !std::is_same<KeyType, SourceKey>::value, int > = 0 >
