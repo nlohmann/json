@@ -1000,7 +1000,7 @@ TEST_CASE("json_view edits: duplicate keys")
         {
             CAPTURE(count)
             std::string text = R"({"dup":{"nested":[1,2]},"":"empty","esc\nkey":10,"long_key_over_16_bytes":20,"nul\u0000key":30)";
-            for (std::size_t i = 5; i < count; ++i)
+            for (std::size_t i = 5; i + 1 < count; ++i)
             {
                 text += ",\"m" + std::to_string(i) + "\":" + std::to_string(i);
             }
@@ -1010,10 +1010,10 @@ TEST_CASE("json_view edits: duplicate keys")
             const ordered_json_editable_view root = d.root();
             const ordered_json_editable_document::string_view_t nul_key("nul\0key", 7);
 
-            // missing keys (including a default-constructed empty view) leave the object untouched
+            // missing keys (short and long) leave the object untouched
             CHECK(d.erase(root, "missing") == 0);
             CHECK(d.erase(root, "missing_long_key_over_16_bytes") == 0);
-            CHECK(root.size() == count + 1);
+            CHECK(root.size() == count);
 
             // updating existing scalars in place preserves the index for subsequent erases/sets
             d.set(root, "esc\nkey", 11);
@@ -1030,7 +1030,7 @@ TEST_CASE("json_view edits: duplicate keys")
             d.set(root, "dup", 99);
             CHECK(root["dup"].get<int>() == 99);
             CHECK(root.count("dup") == 1);
-            CHECK(root.size() == count);
+            CHECK(root.size() == count - 1);
             CHECK(d.erase(root, "dup") == 1);
             CHECK(!root.contains("dup"));
 

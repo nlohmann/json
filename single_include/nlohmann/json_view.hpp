@@ -6211,6 +6211,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/view/node.hpp>
 
+// #include <nlohmann/detail/view/object_index.hpp>
+
 // #include <nlohmann/detail/view/scan.hpp>
 
 // #include <nlohmann/detail/view/view_mode.hpp>
@@ -6408,17 +6410,31 @@ class editor
         // lookups, iteration, and materialize() agree)
         node* slot = nullptr;
         bool duplicates = false;
-        const node* const found = find_member<true>(m_doc, o, key.data(), key.size());
-        if (found != nullptr)
+        const node* cur = nav::first(m_doc, o);
+        const node* const end = nav::end(m_doc, o);
+        if (NLOHMANN_VIEW_UNLIKELY(o->extra != 0) && (o->flags & node_flags::moved) == 0)
         {
-            slot = const_cast<node*>(nav::value(found + 1)); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to this document
-            for (const node* k = document_data::after(found + 1), *end = nav::end(m_doc, o); k != end; k = document_data::after(k + 1))
+            const node* const found = find_indexed(m_doc, o, key.data(), key.size());
+            if (found == nullptr)
             {
-                if (key_equals(*k, key))
+                cur = end;
+            }
+            else
+            {
+                slot = const_cast<node*>(nav::value(found + 1)); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to this document
+                cur = document_data::after(found + 1);
+            }
+        }
+        for (; cur != end; cur = document_data::after(cur + 1))
+        {
+            if (key_equals(*cur, key))
+            {
+                if (slot != nullptr)
                 {
                     duplicates = true;
                     break;
                 }
+                slot = const_cast<node*>(nav::value(cur + 1)); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to this document
             }
         }
         if (slot != nullptr)
@@ -6504,14 +6520,25 @@ class editor
     }
 
     /// remove all members with this key; returns their number
-    NLOHMANN_VIEW_ALWAYS_INLINE std::size_t erase(const View& object, string_view_t key)
+    std::size_t erase(const View& object, string_view_t key)
     {
         node* const o = own(object);
         if (o->kind != node_kind::object)
         {
             throw_type_error(site_of(object), exception_id::erase_wrong_type, "cannot use erase() with ", object.type_name());
         }
-        return find_member<true>(m_doc, o, key.data(), key.size()) != nullptr ? erase_members(o, key, false) : 0;
+        if (NLOHMANN_VIEW_UNLIKELY(o->extra != 0) && (o->flags & node_flags::moved) == 0)
+        {
+            return find_indexed(m_doc, o, key.data(), key.size()) != nullptr ? erase_members(o, key, false) : 0;
+        }
+        for (const node* k = nav::first(m_doc, o), *end = nav::end(m_doc, o); k != end; k = document_data::after(k + 1))
+        {
+            if (key_equals(*k, key))
+            {
+                return erase_members(o, key, false);
+            }
+        }
+        return 0;
     }
 
     /// remove an array element
