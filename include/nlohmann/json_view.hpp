@@ -455,7 +455,8 @@ class basic_json_view
         return *it;
     }
 
-    /// the last element or member value (constant for arrays without subtrees and for growable edited arrays; otherwise linear); a primitive
+    /// the last element or member value (constant for unedited arrays without
+    /// subtrees and for growable edited arrays; otherwise linear); a primitive
     /// value itself. Throws invalid_iterator.214 for null, discarded views,
     /// and empty containers.
     basic_json_view back() const

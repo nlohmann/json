@@ -26,7 +26,7 @@ its bytes in the source text (when [`materialize()`](materialize.md) sets them).
 
 ## Complexity
 
-Constant for a primitive value, an array that has not been edited whose elements are adjacent in the index (none has a subtree),
+Constant for a primitive value, an unedited array without subtrees (its elements are adjacent in the index),
 or an editable array that uses a growable block of element links. Appending, inserting, or erasing an element
 puts an editable array into that layout, so `back()` remains constant even when its elements have subtrees.
 
