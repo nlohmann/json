@@ -31,8 +31,9 @@ A default-constructible `T` whose `from_json()` accepts views reads the view dir
 `#!cpp std::vector`s, `#!cpp std::map`/`#!cpp std::unordered_map` (also with other key types), `#!cpp std::list`,
 `#!cpp std::deque`, `#!cpp std::set`, `#!cpp std::forward_list`, `#!cpp std::valarray`, `#!cpp std::array`, C arrays,
 `#!cpp std::pair`, `#!cpp std::tuple`, `#!cpp std::optional`, enumerations, `#!cpp std::filesystem::path`, ... --
-which give the same values as `#!cpp materialize().get<T>()` (from an object, a repeated key keeps the *last* value,
-as [`BasicJsonType::parse()`](../basic_json/parse.md) does), as well as the types of the
+which give the same values as `#!cpp materialize().get<T>()`, except for the map conversions described under
+**Duplicate keys** below (a repeated key otherwise keeps the *last* value, as
+[`BasicJsonType::parse()`](../basic_json/parse.md) does), as well as the types of the
 [`NLOHMANN_DEFINE_TYPE_*`](../macros/nlohmann_define_type_intrusive.md) and
 [`NLOHMANN_DEFINE_DERIVED_TYPE_*`](../macros/nlohmann_define_derived_type.md) macros and the enumerations of
 [`NLOHMANN_JSON_SERIALIZE_ENUM`](../macros/nlohmann_json_serialize_enum.md), and any `from_json()` constrained to
@@ -120,8 +121,9 @@ instead: its path is relative to the root of the view's subtree, because `materi
 
 !!! info "Duplicate keys"
 
-    `#!cpp std::map`/`#!cpp std::unordered_map` conversions with assignable mapped values keep the *last* value of a repeated key, like
-    [`materialize()`](materialize.md) and [`BasicJsonType::parse()`](../basic_json/parse.md) do. This is the opposite
+    `#!cpp std::map`/`#!cpp std::unordered_map` conversions with assignable mapped values keep the *last* value of a
+    repeated key, like [`materialize()`](materialize.md) and [`BasicJsonType::parse()`](../basic_json/parse.md) do.
+    This is the opposite
     of [`operator[]`](operator[].md)/[`at`](at.md)/[`find`](find.md)/[`contains`](contains.md), which resolve to the
     *first* occurrence (see the [Notes on duplicate keys](operator[].md#notes)).
 

@@ -567,8 +567,6 @@ TEST_CASE("json_view from_json: string_view members borrow from the document")
 }
 #endif
 
-namespace
-{
 namespace issue_6212
 {
 struct value
@@ -589,9 +587,18 @@ using unordered_map = std::unordered_map<std::string, value>;
 using ordered_map = nlohmann::ordered_map<std::string, value>;
 
 enum class key { a, b, old };
+// NOLINTNEXTLINE(misc-use-internal-linkage): found by ADL
 NLOHMANN_JSON_SERIALIZE_ENUM(key, {{key::a, "a"}, {key::b, "b"}, {key::old, "old"}})
 using enum_map = std::map<key, value>;
-using enum_unordered_map = std::unordered_map<key, value>;
+// std::hash is only required for enums since C++14.
+struct enum_hash
+{
+    std::size_t operator()(key k) const noexcept
+    {
+        return static_cast<std::size_t>(k);
+    }
+};
+using enum_unordered_map = std::unordered_map<key, value, enum_hash>;
 
 struct nonassignable_value
 {
@@ -608,7 +615,6 @@ struct nonassignable_value
 using nonassignable_map = std::map<std::string, nonassignable_value>;
 using nonassignable_unordered_map = std::unordered_map<std::string, nonassignable_value>;
 } // namespace issue_6212
-} // namespace
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
 template<>

@@ -547,7 +547,7 @@ void from_json_object_emplace(ConstructibleObjectType& obj, Key&& key, Value&& v
 
 // a member of a view's object: a later member with the same key replaces an
 // earlier one, as parse() keeps the last value of a repeated key (containers
-// without operator[] keep the first)
+// without operator[] or with non-assignable mapped types keep the first)
 template<typename ConstructibleObjectType, typename Key, typename Value,
          enable_if_t<std::is_default_constructible<typename ConstructibleObjectType::mapped_type>::value, int> = 0>
 auto from_json_object_assign(ConstructibleObjectType& obj, Key && key, Value && value, priority_tag<2> /*unused*/)
