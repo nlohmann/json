@@ -72,30 +72,32 @@ TEST_CASE_TEMPLATE("issue #6214 - editing indices must not narrow to size_t", Do
 namespace issue_6214
 {
 template<typename unsigned_index, typename signed_index>
-void check_extended_indices(std::true_type /*unused*/)
+struct extended_indices
 {
-    auto document = json_editable_document::parse("[10,20]");
-    const auto array = document.root();
-    const unsigned_index too_wide = static_cast<unsigned_index>(1) << 64;
-    const auto message = json_view_test::message("out_of_range.401", "", 0, 7,
-                         "array index 18446744073709551616 is out of range");
-    CHECK_THROWS_WITH_AS(document.set(array, too_wide, 99), message.c_str(), json::out_of_range&);
-    CHECK_THROWS_WITH_AS(document.insert(array, too_wide, 99), message.c_str(), json::out_of_range&);
-    CHECK_THROWS_WITH_AS(document.erase(array, too_wide), message.c_str(), json::out_of_range&);
-    CHECK(array.dump() == "[10,20]");
-    const signed_index lowest = -(static_cast<signed_index>(1) << 126) * 2;
-    const auto negative = json_view_test::message("out_of_range.401", "", 0, 7,
-                          "array index -170141183460469231731687303715884105728 is out of range");
-    CHECK_THROWS_WITH_AS(document.erase(array, lowest), negative.c_str(), json::out_of_range&);
-    document.set(array, static_cast<unsigned_index>(0), 30);
-    document.insert(array, static_cast<unsigned_index>(2), 40);
-    document.erase(array, static_cast<unsigned_index>(1));
-    CHECK(array.dump() == "[30,40]");
-}
+    static void check(std::true_type /*unused*/)
+    {
+        auto document = json_editable_document::parse("[10,20]");
+        const auto array = document.root();
+        const unsigned_index too_wide = static_cast<unsigned_index>(1) << 64;
+        const auto message = json_view_test::message("out_of_range.401", "", 0, 7,
+                             "array index 18446744073709551616 is out of range");
+        CHECK_THROWS_WITH_AS(document.set(array, too_wide, 99), message.c_str(), json::out_of_range&);
+        CHECK_THROWS_WITH_AS(document.insert(array, too_wide, 99), message.c_str(), json::out_of_range&);
+        CHECK_THROWS_WITH_AS(document.erase(array, too_wide), message.c_str(), json::out_of_range&);
+        CHECK(array.dump() == "[10,20]");
+        const signed_index lowest = -(static_cast<signed_index>(1) << 126) * 2;
+        const auto negative = json_view_test::message("out_of_range.401", "", 0, 7,
+                              "array index -170141183460469231731687303715884105728 is out of range");
+        CHECK_THROWS_WITH_AS(document.erase(array, lowest), negative.c_str(), json::out_of_range&);
+        document.set(array, static_cast<unsigned_index>(0), 30);
+        document.insert(array, static_cast<unsigned_index>(2), 40);
+        document.erase(array, static_cast<unsigned_index>(1));
+        CHECK(array.dump() == "[30,40]");
+    }
 
-template<typename unsigned_index, typename signed_index>
-void check_extended_indices(std::false_type /*unused*/)
-{}
+    static void check(std::false_type /*unused*/)
+    {}
+};
 } // namespace issue_6214
 
 TEST_CASE("issue #6214 - extended integer edit indices remain supported in GNU mode")
@@ -104,6 +106,6 @@ TEST_CASE("issue #6214 - extended integer edit indices remain supported in GNU m
     __extension__ typedef __int128 signed_index; // NOLINT(modernize-use-using)
     using supported = std::integral_constant < bool, std::is_integral<unsigned_index>::value
                       && std::is_integral<signed_index>::value >;
-    issue_6214::check_extended_indices<unsigned_index, signed_index>(supported{});
+    issue_6214::extended_indices<unsigned_index, signed_index>::check(supported{});
 }
 #endif
