@@ -315,9 +315,23 @@ auto from_json_c_array_element(const BasicJsonType& j, T& e)
 template<typename BasicJsonType, typename T, std::size_t N>
 void from_json_c_array_element(const BasicJsonType& j, T (&arr)[N])  // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
 {
-    for (std::size_t i = 0; i < N; ++i)
+    if (JSON_HEDLEY_UNLIKELY(!j.is_array()))
     {
-        from_json_c_array_element(j.at(i), arr[i]);
+        // Preserve at()'s type_error.304 and diagnostic context for non-arrays.
+        static_cast<void>(j.at(std::size_t{0}));
+    }
+    // Traverse in order: indexing a view repeatedly would rescan its subtrees.
+    const auto& elements = array_elements(j);
+    std::size_t i = 0;
+    for (auto it = elements.begin(); i < N && it != elements.end(); ++it)
+    {
+        from_json_c_array_element(*it, arr[i++]);
+    }
+    if (JSON_HEDLEY_UNLIKELY(i < N))
+    {
+        // Report the first missing element with at()'s out_of_range.401,
+        // after converting the available elements as the indexed loop did.
+        static_cast<void>(j.at(i));
     }
 }
 
@@ -717,13 +731,29 @@ void from_json_pair_array_to_map(const BasicJsonType& j, MapType& m)
     }
 }
 
+// an enum-keyed map is read from an object or an array of [key, value] pairs;
+// return true if j is an object, false if an array (read by caller), throw otherwise
+template<typename JsonType>
+inline bool check_enum_keyed_object_or_array(const JsonType& j)
+{
+    if (j.is_array())
+    {
+        return false;
+    }
+    if (JSON_HEDLEY_UNLIKELY(!j.is_object()))
+    {
+        throw_type_must_be("array or object", j);
+    }
+    return true;
+}
+
 // read a map with enum keys from an object, using the enum's own from_json for
 // the keys (e.g., from NLOHMANN_JSON_SERIALIZE_ENUM); this is the form written
 // with JSON_USE_OBJECTS_FOR_ENUM_KEYED_MAPS
 template<typename BasicJsonType, typename Map, enable_if_not_view_t<BasicJsonType> = 0>
 inline bool from_json_enum_keyed_object(const BasicJsonType& j, Map& m, std::true_type /*key is enum*/)
 {
-    if (!j.is_object())
+    if (!check_enum_keyed_object_or_array(j))
     {
         return false;
     }
@@ -739,7 +769,7 @@ template<typename View, typename Map, enable_if_t<is_json_view<View>::value, int
 inline bool from_json_enum_keyed_object(const View& v, Map& m, std::true_type /*key is enum*/)
 {
     using json_t = typename View::basic_json_type;
-    if (!v.is_object())
+    if (!check_enum_keyed_object_or_array(v))
     {
         return false;
     }

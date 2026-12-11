@@ -979,6 +979,14 @@ class basic_json_view
 
     // --- get_to() dispatch ---
 
+    /// reuse the destination string's storage
+    template<typename Traits, typename Alloc>
+    void get_to_impl(std::basic_string<char, Traits, Alloc>& v, std::integral_constant<int, 2> /*direct*/) const
+    {
+        const string_view_t s = get_string();
+        v.assign(s.data(), s.size());
+    }
+
     template<typename T>
     void get_to_impl(T& v, std::integral_constant<int, 2> /*direct*/) const
     {
@@ -1193,7 +1201,7 @@ class basic_json_document
         // (the decoded strings of a loaded image stay in the image)
         const bool arena_in_use = d.base[1] == d.arena.data();
         const bool shrink_arena = d.arena.capacity() > d.arena.size();
-        std::vector<char> arena(shrink_arena && arena_in_use ? d.arena : std::vector<char>());
+        decltype(d.arena) arena(shrink_arena && arena_in_use ? d.arena : decltype(d.arena)());
         // (edits link to the nodes of the index, which then stays in place)
         const bool shrink_nodes = d.nodes != d.inline_nodes && d.node_count != d.node_capacity && d.edits == nullptr;
         const bool into_header = d.node_count <= d.inline_capacity;

@@ -247,8 +247,8 @@ TEST_CASE("regression test for issue #5673 - ordered_json::emplace with a non-rv
 namespace
 {
 // the sizes around which the DOM parser changes how it stores the elements of
-// an array (16) and the members of an object in a vector (32, and 64 for the
-// key index)
+// an array (16) and the members of an object in a vector (64, which is also
+// where the key index starts)
 const std::array<std::size_t, 17> container_sizes = {{0, 1, 2, 3, 15, 16, 17, 18, 31, 32, 33, 34, 63, 64, 65, 66, 200}};
 
 template<typename Json>
@@ -575,6 +575,108 @@ TEST_CASE("object_key_index")
             return position == initial;
         }) == initial);
     }
+}
+
+TEST_CASE("ordered_json from binary formats with many keys")
+{
+    // more keys than key_index_threshold (64) of the DOM parser
+    ordered_json j = ordered_json::object();
+    for (int i = 0; i < 200; ++i)
+    {
+        j["k" + std::to_string(199 - i)] = i;
+    }
+    CHECK(ordered_json::from_cbor(ordered_json::to_cbor(j)) == j);
+    CHECK(ordered_json::from_msgpack(ordered_json::to_msgpack(j)) == j);
+    CHECK(ordered_json::from_ubjson(ordered_json::to_ubjson(j)) == j);
+    CHECK(ordered_json::from_bjdata(ordered_json::to_bjdata(j)) == j);
+    CHECK(ordered_json::from_bson(ordered_json::to_bson(j)) == j);
+    CHECK(ordered_json::from_bon8(ordered_json::to_bon8(j)) == j);
+    CHECK(ordered_json::from_cbor(ordered_json::to_cbor(j)).begin().key() == "k199");
+
+    // a map of 66 entries whose last key repeats the first
+    std::vector<std::uint8_t> cbor = {0xB8, 66};
+    for (int i = 0; i < 66; ++i)
+    {
+        const std::string key = "k" + std::to_string(i == 65 ? 0 : i);
+        cbor.push_back(static_cast<std::uint8_t>(0x60 + key.size()));
+        cbor.insert(cbor.end(), key.begin(), key.end());
+        cbor.push_back(static_cast<std::uint8_t>(i < 24 ? i : 0x17));
+    }
+    const ordered_json r = ordered_json::from_cbor(cbor);
+    CHECK(r.size() == 65);
+    CHECK(r.begin().key() == "k0");
+    CHECK(r["k0"] == 23);
+
+    // a large object nested in a large object: every open object gets its own
+    // key index, which is released when the object is closed
+    ordered_json nested = ordered_json::object();
+    for (int i = 0; i < 150; ++i)
+    {
+        ordered_json member = i + 1;
+        if (i == 10 || i == 120)
+        {
+            member = ordered_json::object();
+            for (int k = 0; k < 120; ++k)
+            {
+                member["i" + std::to_string(k)] = k;
+            }
+        }
+        nested["k" + std::to_string(i)] = member;
+    }
+    CHECK(ordered_json::from_cbor(ordered_json::to_cbor(nested)) == nested);
+    CHECK(ordered_json::from_msgpack(ordered_json::to_msgpack(nested)) == nested);
+    CHECK(ordered_json::from_ubjson(ordered_json::to_ubjson(nested)) == nested);
+    CHECK(ordered_json::from_bjdata(ordered_json::to_bjdata(nested)) == nested);
+    CHECK(ordered_json::from_bson(ordered_json::to_bson(nested)) == nested);
+    CHECK(ordered_json::from_bon8(ordered_json::to_bon8(nested)) == nested);
+
+    // an indefinite-length map (0xBF) with more than 64 keys, one repeated
+    std::vector<std::uint8_t> indefinite_cbor = {0xBF};
+    ordered_json expected = ordered_json::object();
+    for (int i = 0; i < 90; ++i)
+    {
+        const std::string key = "k" + std::to_string(i == 80 ? 0 : i);
+        indefinite_cbor.push_back(static_cast<std::uint8_t>(0x60 + key.size()));
+        indefinite_cbor.insert(indefinite_cbor.end(), key.begin(), key.end());
+        if (i < 24)
+        {
+            indefinite_cbor.push_back(static_cast<std::uint8_t>(i));
+        }
+        else
+        {
+            indefinite_cbor.push_back(0x18);
+            indefinite_cbor.push_back(static_cast<std::uint8_t>(i));
+        }
+        expected[key] = i;
+    }
+    indefinite_cbor.push_back(0xFF);
+    CHECK(ordered_json::from_cbor(indefinite_cbor) == expected);
+    CHECK(ordered_json::from_cbor(indefinite_cbor).size() == 89);
+
+    // a non-optimized UBJSON object (no $/# count and type) with more than 64
+    // keys, one repeated
+    std::vector<std::uint8_t> ubjson = {'{'};
+    ordered_json expected_ubjson = ordered_json::object();
+    for (int i = 0; i < 90; ++i)
+    {
+        const std::string key = "k" + std::to_string(i == 80 ? 0 : i);
+        ubjson.push_back('i');
+        ubjson.push_back(static_cast<std::uint8_t>(key.size()));
+        ubjson.insert(ubjson.end(), key.begin(), key.end());
+        ubjson.push_back('i');
+        ubjson.push_back(static_cast<std::uint8_t>(i));
+        expected_ubjson[key] = i;
+    }
+    ubjson.push_back('}');
+    CHECK(ordered_json::from_ubjson(ubjson) == expected_ubjson);
+
+    // the binary readers use the same DOM parser for all object types; it
+    // carries a key index only for objects kept in a vector
+    using cbor_adapter = decltype(nlohmann::detail::input_adapter(cbor));
+    static_assert(nlohmann::detail::json_sax_dom_binary_parser<ordered_json, cbor_adapter>::uses_key_index(),
+                  "ordered_json objects get a key index");
+    static_assert(!nlohmann::detail::json_sax_dom_binary_parser<json, cbor_adapter>::uses_key_index(),
+                  "json keeps the plain binary parser");
 }
 
 TEST_CASE("JSON pointers on ordered_json")
