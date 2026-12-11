@@ -46,6 +46,11 @@ using json_view_test::has_duplicate_keys;
 
 #ifdef JSON_HAS_CPP_17
     #include <string_view>
+    #if defined(__has_include)
+        #if __has_include(<memory_resource>)
+            #include <memory_resource>
+        #endif
+    #endif
 #endif
 
 namespace
@@ -1675,6 +1680,44 @@ void check_boolean_get_parity()
     }
 }
 } // namespace
+
+TEST_CASE("json_view get_to() of a string (#6027)")
+{
+    std::string target(1024, 'x');
+    const std::vector<std::string> values =
+    {
+        "", "short", std::string(512, 'a'), "line\nwith\t\"escapes\"",
+        std::string("embedded\0null", 13), "\xc3\xa9\xf0\x9f\x98\x80",
+        std::string(2048, 'b')
+    };
+    for (const auto& expected : values)
+    {
+        const auto document = json_document::parse(json(expected).dump());
+        CHECK(&document.root().get_to(target) == &target);
+        CHECK(target == expected);
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    const auto document = json_document::parse(R"({"x":false})");
+    target = "unchanged";
+    CHECK_THROWS_WITH_AS(document.root()["x"].get_to(target),
+                         json_view_test::message("type_error.302", "/x", 5, 10, "type must be string, but is boolean").c_str(), json::type_error&);
+    CHECK(target == "unchanged");
+#endif
+
+#if defined(__cpp_lib_memory_resource)
+    SECTION("polymorphic allocator")
+    {
+        const std::string expected(512, 'p');
+        const auto pmr_document = json_document::parse(json(expected).dump());
+        std::pmr::string pmr_target(1024, 'x');
+        const auto* storage = pmr_target.data();
+        CHECK(&pmr_document.root().get_to(pmr_target) == &pmr_target);
+        CHECK(pmr_target == expected.c_str());
+        CHECK(pmr_target.data() == storage);
+    }
+#endif
+}
 
 TEST_CASE("json_view get<T>() of a boolean (#5988)")
 {
