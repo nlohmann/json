@@ -51,6 +51,7 @@ using nlohmann::ordered_json;
 
 #ifdef JSON_HAS_CPP_17
     #include <any>
+    #include <string_view>
     #include <variant>
 #endif
 
@@ -597,6 +598,12 @@ TEST_CASE("regression tests 3")
         const issue_6106::unhashable_key_json uj(uhm);
         CHECK(uj.size() == 2);
         CHECK(uj.at("a") == 1);
+
+#ifdef JSON_HAS_CPP_17
+        // a key type that converts to string_t only explicitly
+        const std::multimap<std::string_view, int> svm{{"a", 1}, {"a", 2}};
+        CHECK(ordered_json(svm).dump() == R"({"a":1})");
+#endif
     }
 }
 

@@ -8122,6 +8122,22 @@ struct external_constructor<value_t::object>
         }
     };
 
+    /// a member key that is already of the object type's key type passes
+    /// through unchanged; any other key type is converted explicitly, so that
+    /// keys that only convert explicitly to key_type still work (as they did
+    /// with the object type's range constructor)
+    template<typename KeyType>
+    static const KeyType& object_key(const KeyType& key)
+    {
+        return key;
+    }
+
+    template < typename KeyType, typename SourceKey, enable_if_t < !std::is_same<KeyType, SourceKey>::value, int > = 0 >
+    static KeyType object_key(const SourceKey& key)
+    {
+        return KeyType(key);
+    }
+
     /// the object type's range constructor drops repeated keys, or the source
     /// cannot hold any
     template<typename BasicJsonType, typename Iterator>
@@ -8151,7 +8167,7 @@ struct external_constructor<value_t::object>
         for (; first != last; ++first)
         {
             auto&& member = *first;
-            members.emplace_new_key(member.first, static_cast<member_ref>(member).second);
+            members.emplace_new_key(object_key<typename object_t::key_type>(member.first), static_cast<member_ref>(member).second);
             if (!positions.insert(members.size() - 1).second)
             {
                 members.pop_back(); // a repeated key: keep the first
@@ -8173,7 +8189,7 @@ struct external_constructor<value_t::object>
         for (; first != last; ++first)
         {
             auto&& member = *first;
-            members.emplace(member.first, static_cast<member_ref>(member).second);
+            members.emplace(object_key<typename BasicJsonType::object_t::key_type>(member.first), static_cast<member_ref>(member).second);
         }
         const typename BasicJsonType::json_value value(std::move(members));
         j.replace_value(value_t::object, value);
