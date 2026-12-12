@@ -241,6 +241,7 @@ struct utf8_dfa_entry
         return c >= lo && c <= hi;
     }
 
+    // NOLINTBEGIN(readability-avoid-nested-conditional-operator): a constant expression of C++11
     // the state after byte c between sequences (state 6)
     static constexpr std::uint64_t first(const unsigned char c) noexcept
     {
@@ -268,6 +269,7 @@ struct utf8_dfa_entry
                : s == 48 ? (in(c, 0x80, 0x8F) ? 18u : 0u)
                : 0u;
     }
+    // NOLINTEND(readability-avoid-nested-conditional-operator)
 
     // the next state of every state s on byte c, at bit offset s (the error
     // state 0 is absorbing, so its bits stay 0)
