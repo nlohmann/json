@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -289,4 +290,127 @@ TEST_CASE("unflatten with an object type that does not sort the keys alphabetica
 
     CHECK(flat.unflatten().dump() == R"({"a":{"p":1,"pqr":3},"b":{"qq":2}})");
     CHECK(flat.unflatten().flatten() == flat);
+}
+
+namespace duplicate_key_test
+{
+// keys that differ only in their tag are different keys of the object, but
+// are written as the same text string
+class tagged_key
+{
+  public:
+    tagged_key() = default;
+
+    tagged_key(const char* name, int tag = 0)
+        : m_name(name), m_tag(tag)
+    {}
+
+    tagged_key(std::string name, int tag = 0)
+        : m_name(std::move(name)), m_tag(tag)
+    {}
+
+    operator std::string() const
+    {
+        return m_name;
+    }
+
+    // Required by JSON_DIAGNOSTICS, which reads object keys through data()
+    // when building the path of an exception.
+    const char* data() const noexcept
+    {
+        return m_name.data();
+    }
+
+    const std::string& name() const noexcept
+    {
+        return m_name;
+    }
+
+    friend bool operator<(const tagged_key& lhs, const tagged_key& rhs)
+    {
+        return std::tie(lhs.m_name, lhs.m_tag) < std::tie(rhs.m_name, rhs.m_tag);
+    }
+
+  private:
+    std::string m_name;
+    int m_tag = 0;
+};
+
+// like tagged_key, but without a conversion: written by a to_json overload
+class tagged_key_to_json
+{
+  public:
+    tagged_key_to_json() = default;
+
+    tagged_key_to_json(const char* name, int tag = 0)
+        : m_key(name, tag)
+    {}
+
+    tagged_key_to_json(std::string name, int tag = 0)
+        : m_key(std::move(name), tag)
+    {}
+
+    const char* data() const noexcept
+    {
+        return m_key.data();
+    }
+
+    const std::string& name() const noexcept
+    {
+        return m_key.name();
+    }
+
+    friend bool operator<(const tagged_key_to_json& lhs, const tagged_key_to_json& rhs)
+    {
+        return lhs.m_key < rhs.m_key;
+    }
+
+  private:
+    tagged_key m_key;
+};
+
+template<typename BasicJsonType>
+static void to_json(BasicJsonType& j, const tagged_key_to_json& k)
+{
+    j = k.name();
+}
+
+template<class K>
+struct object_for
+{
+    template<class Key, class Value, class Compare, class Allocator>
+    using type = std::map < K, Value, std::less<K>, // NOLINT(modernize-use-transparent-functors)
+                            typename std::allocator_traits<Allocator>::template rebind_alloc<std::pair<const K, Value>>>;
+};
+
+template<class J>
+static void check_duplicate_key()
+{
+    using key_t = typename J::object_t::key_type;
+    typename J::object_t object;
+    object.emplace(key_t("a", 1), J(1));
+    object.emplace(key_t("a", 2), J(2));
+    const J j(std::move(object));
+
+    // the standard serialization writes both
+    CHECK(J::to_cbor(j) == std::vector<std::uint8_t>({0xA2, 0x61, 0x61, 0x01, 0x61, 0x61, 0x02}));
+
+    J _;
+    CHECK_THROWS_WITH_AS(_ = J::to_cbor(j, J::error_handler_t::keep, J::cbor_serialization_t::deterministic),
+                         "[json.exception.other_error.504] deterministic CBOR cannot encode two keys with the same encoding",
+                         typename J::other_error&);
+}
+} // namespace duplicate_key_test
+
+TEST_CASE("deterministic CBOR rejects two keys with the same encoding")
+{
+    SECTION("keys converted to a string")
+    {
+        duplicate_key_test::check_duplicate_key<nlohmann::json::with_object_t<duplicate_key_test::object_for<duplicate_key_test::tagged_key>::type>>();
+    }
+
+    SECTION("keys written by to_json")
+    {
+        duplicate_key_test::check_duplicate_key<nlohmann::json::with_object_t<duplicate_key_test::object_for<duplicate_key_test::tagged_key_to_json>::type>>();
+    }
 }

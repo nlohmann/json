@@ -124,7 +124,9 @@ enum class exception_id : int
     // other_error
     internal_error = 500, ///< unreachable code was reached
     patch_test_failed = 501, ///< a JSON Patch 'test' operation failed
-    size_marker_required = 502  ///< UBJSON/BJData output with type markers requires size markers
+    size_marker_required = 502, ///< UBJSON/BJData output with type markers requires size markers
+    deterministic_requires_strict = 503, ///< deterministic CBOR output requires strict UTF-8 handling
+    duplicate_key = 504 ///< deterministic CBOR output of an object with two keys of the same encoding
 };
 
 /// @brief general exception of the @ref basic_json class

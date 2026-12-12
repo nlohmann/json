@@ -17,7 +17,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include "test_utils.hpp"
+
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <string>
@@ -512,4 +515,39 @@ TEST_CASE("custom number types: binary subtypes wider than the integer types")
     // unchanged for the default number types
     CHECK(nlohmann::json::binary({1}, 4294967301u).dump() == "{\"bytes\":[1],\"subtype\":4294967301}");
     CHECK(nlohmann::json::binary({1}, max_uint64).dump(1) == "{\n \"bytes\": [1],\n \"subtype\": 18446744073709551615\n}");
+}
+
+TEST_CASE("custom number types: a float NaN read from CBOR keeps its sign and payload")
+{
+    // see "CBOR NaN keeps its sign and payload when read" in unit-cbor.cpp; with a
+    // number_float_t of float, the NaN is built as a binary32 from its bits
+    using float_json = nlohmann::json::with_float_t<float>;
+    const auto read_bits = [](const std::vector<std::uint8_t>& v)
+    {
+        return utils::bits_of(float_json::from_cbor(v).get_ref<const float_json::number_float_t&>());
+    };
+    CHECK(read_bits({0xf9, 0xfe, 0x01}) == 0xFFC02000u);
+    CHECK(read_bits({0xfa, 0x7f, 0xc0, 0x00, 0x01}) == 0x7FC00001u);
+}
+
+TEST_CASE("custom number types: deterministic CBOR with a float number_float_t")
+{
+    // a float is encoded in the shortest of binary16 and binary32 that keeps
+    // its value; a NaN is widened from its bits, keeping its sign and payload
+    using float_json = nlohmann::json::with_float_t<float>;
+    const auto encode = [](const float f)
+    {
+        return float_json::to_cbor(float_json(f), float_json::error_handler_t::keep, float_json::cbor_serialization_t::deterministic);
+    };
+    const auto from_bits = [](const std::uint32_t bits)
+    {
+        float f = 0;
+        std::memcpy(&f, &bits, sizeof(f));
+        return f;
+    };
+    CHECK(encode(1.0f) == std::vector<std::uint8_t>({0xF9, 0x3C, 0x00}));
+    CHECK(encode(-0.0f) == std::vector<std::uint8_t>({0xF9, 0x80, 0x00}));
+    CHECK(encode(1.1f) == std::vector<std::uint8_t>({0xFA, 0x3F, 0x8C, 0xCC, 0xCD}));
+    CHECK(encode(from_bits(0x7FC02000u)) == std::vector<std::uint8_t>({0xF9, 0x7E, 0x01}));
+    CHECK(encode(from_bits(0xFFC00001u)) == std::vector<std::uint8_t>({0xFA, 0xFF, 0xC0, 0x00, 0x01}));
 }

@@ -46,7 +46,7 @@ enum class cbor_tag_handler_t
 {
     error,   ///< throw a parse_error exception in case of a tag
     ignore,  ///< ignore tags
-    store    ///< store tagged byte strings (for bytes 0xd8..0xdb) as binary values with the tag as subtype; other tagged values are read as if the tag were ignored
+    store    ///< store tagged byte strings as binary values with the tag as subtype; other tagged values are read as if the tag were ignored
 };
 
 /*!
@@ -1289,10 +1289,16 @@ class binary_reader
                     return unexpected_byte("invalid byte", "value");
                 }
 
-                // ignore and store: the tag value is already in the head, so
-                // there is nothing left to read here; the tagged value that
-                // follows is read by the loop in parse_cbor_internal() rather
-                // than by recursing here
+                if (tag_handler == cbor_tag_handler_t::store)
+                {
+                    // the tag number is in the head itself
+                    return store_cbor_tag(static_cast<std::uint64_t>(current) - 0xC0u, tag_pending, item_read);
+                }
+
+                // ignore: the tag value is already in the head, so there is
+                // nothing left to read here; the tagged value that follows is
+                // read by the loop in parse_cbor_internal() rather than by
+                // recursing here
                 tag_pending = true;
                 return true;
             }
@@ -1325,27 +1331,12 @@ class binary_reader
 
                     case cbor_tag_handler_t::store:
                     {
-                        // use binary subtype and store in a binary container
                         std::uint64_t subtype{};
                         if (!get_cbor_argument(subtype))
                         {
                             return false;
                         }
-                        binary_t b;
-                        b.set_subtype(detail::conditional_static_cast<typename binary_t::subtype_type>(subtype));
-
-                        get();
-                        // a byte string (the heads accepted by get_cbor_binary) keeps the tag as subtype
-                        if ((current >= 0x40 && current <= 0x5B) || current == 0x5F)
-                        {
-                            return get_cbor_binary(b) && sax->binary(b);
-                        }
-
-                        // not a byte string: the tagged value, whose first byte
-                        // was just read, is read by the caller like for ignore
-                        tag_pending = true;
-                        item_read = true;
-                        return true;
+                        return store_cbor_tag(subtype, tag_pending, item_read);
                     }
 
                     default:                 // LCOV_EXCL_LINE
@@ -1385,6 +1376,40 @@ class binary_reader
     {
         NumberType number{};
         return get_number(number) && emit_float(number);
+    }
+
+    /*!
+    @brief cbor_tag_handler_t::store: read the value tagged with @a tag,
+           keeping the tag as its subtype if it is a byte string
+
+    Both forms of a tag are handled alike: the tag number in the head
+    (0xC0..0xD7, tags 0..23) or in the bytes that follow (0xD8..0xDB).
+
+    @param[in] tag           the tag number
+    @param[out] tag_pending  set if the tagged value is not a byte string and
+                             is still to be read
+    @param[out] item_read    set with @a tag_pending, as the tagged value's
+                             initial byte is then already in current
+    @return whether a byte string was passed to the SAX parser, or the tagged
+            value is still to be read
+    */
+    bool store_cbor_tag(const std::uint64_t tag, bool& tag_pending, bool& item_read)
+    {
+        binary_t b;
+        b.set_subtype(detail::conditional_static_cast<typename binary_t::subtype_type>(tag));
+
+        get();
+        // a byte string (the heads accepted by get_cbor_binary) keeps the tag as subtype
+        if ((current >= 0x40 && current <= 0x5B) || current == 0x5F)
+        {
+            return get_cbor_binary(b) && sax->binary(b);
+        }
+
+        // not a byte string: the tagged value, whose first byte was just
+        // read, is read by the caller like for ignore
+        tag_pending = true;
+        item_read = true;
+        return true;
     }
 
     /*!
@@ -4917,8 +4942,9 @@ class binary_reader
 
     Like the lexer does for JSON text, a finite value that overflows
     number_float_t is rejected instead of silently becoming infinity. Infinity
-    and NaN in the input are passed on unchanged. Integers only overflow if
-    number_float_t cannot represent 2^64, e.g., a half-precision type.
+    and NaN in the input are passed on unchanged; a NaN keeps its sign and
+    payload (see @ref nan_from). Integers only overflow if number_float_t
+    cannot represent 2^64, e.g., a half-precision type.
 
     @tparam NumberType a floating-point type (emit_signed and emit_unsigned
                        convert integers to long double first)
@@ -4930,12 +4956,74 @@ class binary_reader
     template<typename NumberType>
     bool emit_float(const NumberType number)
     {
+        // checked before the conversion below, which could quiet a signaling NaN
+        if (JSON_HEDLEY_UNLIKELY(std::isnan(number)))
+        {
+            return sax->number_float(nan_from(number), no_source);
+        }
         const auto result = static_cast<number_float_t>(number);
         if (JSON_HEDLEY_UNLIKELY(std::isfinite(number) && !std::isfinite(result)))
         {
             return out_of_range_error(exception_id::number_overflow, "number overflow", "value");
         }
         return sax->number_float(result, no_source);
+    }
+
+    /*!
+    @brief a NaN of number_float_t with a given sign and payload
+
+    Places the trailing significand field of a NaN read in a narrower IEEE 754
+    format at the top of number_float_t's, as IEEE 754 widening does, but
+    without a floating-point conversion: a conversion may set the quiet bit of
+    a signaling NaN, or replace the NaN with a default one. Exact if
+    number_float_t is float or double.
+
+    @param[in] negative          whether the sign bit is set
+    @param[in] significand       the trailing significand field (not zero)
+    @param[in] significand_bits  its width: 10 (binary16) or 23 (binary32)
+    @return the NaN
+    */
+    static number_float_t make_nan(const bool negative, const std::uint32_t significand,
+                                   const unsigned significand_bits) noexcept
+    {
+        JSON_ASSERT(significand != 0);
+        JSON_ASSERT(significand_bits <= 23);
+        return make_nan(negative, significand, significand_bits, std::is_same<number_float_t, float>());
+    }
+
+    /// @ref make_nan for a number_float_t of float: binary32 from its bits
+    static number_float_t make_nan(const bool negative, const std::uint32_t significand,
+                                   const unsigned significand_bits, std::true_type /*is_float*/) noexcept
+    {
+        const std::uint32_t bits = (negative ? 0x80000000u : 0u) | 0x7F800000u
+                                   | (significand << (23u - significand_bits));
+        return bit_cast<number_float_t>(bits);
+    }
+
+    /// @ref make_nan for any other number_float_t: binary64 from its bits,
+    /// converted (exact for double)
+    static number_float_t make_nan(const bool negative, const std::uint32_t significand,
+                                   const unsigned significand_bits, std::false_type /*is_float*/) noexcept
+    {
+        const std::uint64_t bits = (negative ? 0x8000000000000000u : 0u) | 0x7FF0000000000000u
+                                   | (static_cast<std::uint64_t>(significand) << (52u - significand_bits));
+        return static_cast<number_float_t>(bit_cast<double>(bits));
+    }
+
+    /// the binary32 NaN @a number as number_float_t, widened bitwise by
+    /// @ref make_nan, so that its sign and payload are kept
+    static number_float_t nan_from(const float number) noexcept
+    {
+        const auto bits = bit_cast<std::uint32_t>(number);
+        return make_nan((bits & 0x80000000u) != 0, bits & 0x7FFFFFu, 23);
+    }
+
+    /// the NaN @a number as number_float_t, for a binary64 NaN: as it is for a
+    /// number_float_t of double, else converted
+    template<typename NumberType>
+    static number_float_t nan_from(const NumberType number) noexcept
+    {
+        return static_cast<number_float_t>(number);
     }
 
     /*!
@@ -4975,6 +5063,11 @@ class binary_reader
         const auto half = little_endian
                           ? static_cast<unsigned int>((byte2 << 8u) + byte1)
                           : static_cast<unsigned int>((byte1 << 8u) + byte2);
+        if (JSON_HEDLEY_UNLIKELY((half & 0x7C00u) == 0x7C00u && (half & 0x3FFu) != 0))
+        {
+            // a NaN keeps its sign and payload (the code below returns a default NaN)
+            return sax->number_float(make_nan((half & 0x8000u) != 0, half & 0x3FFu, 10), no_source);
+        }
         const double val = [&half]
         {
             const int exp = (half >> 10u) & 0x1Fu;
@@ -4986,9 +5079,8 @@ class binary_reader
                 case 0:
                     return std::ldexp(mant, -24);
                 case 31:
-                    return (mant == 0)
-                    ? std::numeric_limits<double>::infinity()
-                    : std::numeric_limits<double>::quiet_NaN();
+                    JSON_ASSERT(mant == 0); // NaN is handled above
+                    return std::numeric_limits<double>::infinity();
                 default:
                     return std::ldexp(mant + 1024, exp - 25);
             }
