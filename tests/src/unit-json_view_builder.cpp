@@ -495,7 +495,7 @@ TEST_CASE("json_view builder")
         REQUIRE(doc.ok);
         const std::int64_t before = live_bases();
         {
-            const counted_json value = nlohmann::detail::view::materialize<counted_json, false>(*doc.data, doc.data->nodes);
+            const auto value = nlohmann::detail::view::materialize<counted_json, false>(*doc.data, doc.data->nodes);
             CHECK(value == counted_json::parse(text));
         }
         CHECK(live_bases() == before);
