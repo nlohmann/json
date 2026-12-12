@@ -4566,7 +4566,10 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <array> // array
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint8_t
+#include <map> // map
+#include <type_traits> // false_type, is_same
 #include <string> // string
+#include <utility> // forward, move
 #include <vector> // vector
 
 // #include <nlohmann/json.hpp>
@@ -4780,7 +4783,7 @@ whose last element has none (the end of its closing bracket is found by
 scanning from the end of the last element).
 */
 template<typename BasicJsonType, bool Editable>
-BasicJsonType materialize(const document_data& d, const node* n)
+BasicJsonType materialize_sax(const document_data& d, const node* n)
 {
     using string_t = typename BasicJsonType::string_t;
     using input_t = iterator_input_adapter<const char*>;
@@ -4810,24 +4813,23 @@ BasicJsonType materialize(const document_data& d, const node* n)
 #if !JSON_DIAGNOSTIC_POSITIONS
     // a scalar needs neither the handler nor the stack of open containers
     // (with positions, it goes through the handler, which sets them)
-    switch (static_cast<value_t>(n->kind))
+    switch (n->kind)
     {
-        case value_t::string:
+        case node_kind::string:
             return BasicJsonType(string_t(d.str(*n), n->len));
-        case value_t::number_integer:
+        case node_kind::number_integer:
             return BasicJsonType(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(*n))));
-        case value_t::number_unsigned:
+        case node_kind::number_unsigned:
             return BasicJsonType(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(*n)));
-        case value_t::number_float:
+        case node_kind::number_float:
             return BasicJsonType(float_value<typename BasicJsonType::number_float_t>(d, *n));
-        case value_t::boolean:
+        case node_kind::boolean:
             return BasicJsonType((n->flags & node_flags::is_true) != 0);
-        case value_t::null:
+        case node_kind::null:
             return BasicJsonType(nullptr);
-        case value_t::object:
-        case value_t::array:
-        case value_t::binary:
-        case value_t::discarded:
+        case node_kind::object:
+        case node_kind::array:
+        case node_kind::link: // (never: navigation resolves links)
         default:
             break;
     }
@@ -4867,10 +4869,10 @@ BasicJsonType materialize(const document_data& d, const node* n)
 #endif
         // false positive: n comes from nav::value(), which never returns null for a valid index
         // @infer-ignore NULLPTR_DEREFERENCE
-        switch (static_cast<value_t>(n->kind))
+        switch (n->kind)
         {
-            case value_t::object:
-            case value_t::array:
+            case node_kind::object:
+            case node_kind::array:
             {
                 const bool object = n->kind == node_kind::object;
 #if JSON_DIAGNOSTIC_POSITIONS
@@ -4894,8 +4896,12 @@ BasicJsonType materialize(const document_data& d, const node* n)
                 }
                 if (NLOHMANN_VIEW_UNLIKELY(depth == capacity))
                 {
-                    // (deeper than the recorded nesting, e.g. after edits)
-                    deep.assign(open, open + depth);
+                    // (deeper than the recorded nesting, e.g. after edits; a
+                    // vector cannot be assigned from its own elements)
+                    if (open == shallow.data())
+                    {
+                        deep.assign(open, open + depth);
+                    }
                     deep.resize(depth * 2);
                     open = deep.data();
                     capacity = deep.size();
@@ -4909,27 +4915,26 @@ BasicJsonType materialize(const document_data& d, const node* n)
                                      };
                 break;
             }
-            case value_t::string:
+            case node_kind::string:
             {
                 string_t s(d.str(*n), n->len);
                 sax.string(s);
                 break;
             }
-            case value_t::number_integer:
+            case node_kind::number_integer:
                 sax.number_integer(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(*n))));
                 break;
-            case value_t::number_unsigned:
+            case node_kind::number_unsigned:
                 sax.number_unsigned(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(*n)));
                 break;
-            case value_t::number_float:
+            case node_kind::number_float:
                 sax.number_float(float_value<typename BasicJsonType::number_float_t>(d, *n), no_token);
                 break;
-            case value_t::boolean:
+            case node_kind::boolean:
                 sax.boolean((n->flags & node_flags::is_true) != 0);
                 break;
-            case value_t::null:
-            case value_t::binary:
-            case value_t::discarded:
+            case node_kind::null:
+            case node_kind::link: // (never: navigation resolves links)
             default:
                 // false positive: the parser's frame stack points into its own storage (never null)
                 // @infer-ignore NULLPTR_DEREFERENCE
@@ -4996,6 +5001,290 @@ BasicJsonType materialize(const document_data& d, const node* n)
         }
     }
 }
+
+#if !JSON_DIAGNOSTICS && !JSON_DIAGNOSTIC_POSITIONS
+/// whether materialize() builds the values itself: objects in a std::map with
+/// string_t keys (the default; objects in a vector need the key index of the
+/// SAX handler)
+template<typename ObjectType, typename StringType>
+struct is_std_map_of : std::false_type {};
+
+template<typename K, typename V, typename C, typename A, typename StringType>
+struct is_std_map_of<std::map<K, V, C, A>, StringType> : std::is_same<K, StringType> {};
+
+template<typename BasicJsonType>
+using has_std_map_objects = is_std_map_of<typename BasicJsonType::object_t, typename BasicJsonType::string_t>;
+
+template<typename BasicJsonType>
+struct builds_directly : has_std_map_objects<BasicJsonType> {};
+
+template<typename BasicJsonType>
+using has_default_base = std::is_same<typename BasicJsonType::json_base_class_t, json_default_base>;
+
+template<typename BasicJsonType>
+NLOHMANN_VIEW_ALWAYS_INLINE void destroy_null(BasicJsonType* /*slot*/, std::true_type /*default base*/) noexcept
+{
+}
+
+template<typename BasicJsonType>
+NLOHMANN_VIEW_ALWAYS_INLINE void destroy_null(BasicJsonType* slot, std::false_type /*default base*/) noexcept
+{
+    slot->~BasicJsonType();
+}
+
+/// construct a value over the null value at slot: a custom base class is
+/// destroyed first (the default one has nothing to destroy)
+template<typename BasicJsonType, typename... Args>
+NLOHMANN_VIEW_ALWAYS_INLINE void construct_over_null(BasicJsonType* slot, Args&& ... args)
+{
+    destroy_null(slot, has_default_base<BasicJsonType> {});
+    ::new (static_cast<void*>(slot)) BasicJsonType(std::forward<Args>(args)...);
+}
+
+/// construct the value of a leaf node (a scalar or an empty container) over the
+/// null value at slot
+template<typename BasicJsonType>
+NLOHMANN_VIEW_ALWAYS_INLINE void construct_leaf(BasicJsonType* slot, const document_data& d, const node& e)
+{
+    switch (e.kind)
+    {
+        case node_kind::string:
+        {
+            BasicJsonType value(typename BasicJsonType::string_t(d.str(e), e.len));
+            construct_over_null(slot, std::move(value));
+            break;
+        }
+        case node_kind::number_integer:
+            construct_over_null(slot, static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(e))));
+            break;
+        case node_kind::number_unsigned:
+            construct_over_null(slot, static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(e)));
+            break;
+        case node_kind::number_float:
+            construct_over_null(slot, float_value<typename BasicJsonType::number_float_t>(d, e));
+            break;
+        case node_kind::boolean:
+            construct_over_null(slot, (e.flags & node_flags::is_true) != 0);
+            break;
+        case node_kind::object:
+            construct_over_null(slot, value_t::object);
+            break;
+        case node_kind::array:
+            construct_over_null(slot, value_t::array);
+            break;
+        case node_kind::null:
+        case node_kind::link: // (never: navigation resolves links)
+        default:
+            break; // (the slot is null)
+    }
+}
+
+/// append the value of a leaf node (a scalar or an empty container) to an array
+template<typename BasicJsonType, typename ArrayType>
+NLOHMANN_VIEW_ALWAYS_INLINE void append_leaf(ArrayType& arr, const document_data& d, const node& e)
+{
+    switch (e.kind)
+    {
+        case node_kind::string:
+            arr.emplace_back(typename BasicJsonType::string_t(d.str(e), e.len));
+            break;
+        case node_kind::number_integer:
+            arr.emplace_back(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(e))));
+            break;
+        case node_kind::number_unsigned:
+            arr.emplace_back(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(e)));
+            break;
+        case node_kind::number_float:
+            arr.emplace_back(float_value<typename BasicJsonType::number_float_t>(d, e));
+            break;
+        case node_kind::boolean:
+            arr.emplace_back((e.flags & node_flags::is_true) != 0);
+            break;
+        case node_kind::object:
+            arr.emplace_back(value_t::object);
+            break;
+        case node_kind::array:
+            arr.emplace_back(value_t::array);
+            break;
+        case node_kind::null:
+        case node_kind::link: // (never: navigation resolves links)
+        default:
+            arr.emplace_back();
+            break;
+    }
+}
+
+/*!
+@brief materialize() without the SAX handler: the values are built in place
+
+Each container gets the place of its elements (the reserved array, the map)
+when it opens, and every element is constructed where it stays. The same
+value as the replay into json_sax_dom_parser (a duplicate key keeps its last
+value).
+*/
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize_direct(const document_data& d, const node* n)
+{
+    static_assert(builds_directly<BasicJsonType>::value, "objects in a std::map keyed by string_t");
+    using string_t = typename BasicJsonType::string_t;
+    using array_t = typename BasicJsonType::array_t;
+    using object_t = typename BasicJsonType::object_t;
+    using nav = navigation<Editable>;
+
+    struct frame
+    {
+        const node* pos;
+        const node* end;
+        void* container; ///< the array_t or object_t the elements go to
+        bool object;
+    };
+
+    BasicJsonType result;
+    std::array<frame, 16> shallow; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): filled as containers open
+    std::vector<frame> deep{};
+    frame* open = shallow.data();
+    std::size_t capacity = shallow.size();
+    if (d.max_depth > capacity)
+    {
+        deep.resize(d.max_depth);
+        open = deep.data();
+        capacity = deep.size();
+    }
+    std::size_t depth = 0;
+    BasicJsonType* slot = &result; // the null value to construct the value at n over
+    for (;;)
+    {
+        switch (n->kind)
+        {
+            case node_kind::object:
+            case node_kind::array:
+            {
+                const bool object = n->kind == node_kind::object;
+                void* container = nullptr;
+                if (object)
+                {
+                    construct_over_null(slot, value_t::object);
+                    auto& members = slot->template get_ref<object_t&>();
+                    container = &members;
+                    if (!nav::editable() && n->len != 0 && n->next == (2 * n->len) + 1u)
+                    {
+                        // (a read-only document) the members are the nodes after the object, and no value has members of its own
+                        const node* const last = n + (2 * std::size_t{n->len});
+                        for (const node* k = n + 1; k < last; k += 2)
+                        {
+                            BasicJsonType* member = &members[string_t(d.str(*k), k->len)];
+                            if (NLOHMANN_VIEW_UNLIKELY(!member->is_null()))
+                            {
+                                *member = nullptr; // (a duplicate key: the last value wins)
+                            }
+                            construct_leaf(member, d, k[1]);
+                        }
+                        break; // (the enclosing container goes on after the object's nodes)
+                    }
+                }
+                else
+                {
+                    construct_over_null(slot, value_t::array);
+                    auto& arr = slot->template get_ref<array_t&>();
+                    arr.reserve(n->len);
+                    container = &arr;
+                    if (!nav::editable() && n->len != 0 && n->next == n->len + 1u)
+                    {
+                        // (a read-only document) the elements are the nodes after the array, and none has elements of its own
+                        const node* const last = n + n->len;
+                        for (const node* e = n + 1; e <= last; ++e)
+                        {
+                            append_leaf<BasicJsonType>(arr, d, *e);
+                        }
+                        break; // (the enclosing container goes on after the array's nodes)
+                    }
+                }
+                if (NLOHMANN_VIEW_UNLIKELY(depth == capacity))
+                {
+                    if (open == shallow.data()) // (a vector cannot be assigned from its own elements)
+                    {
+                        deep.assign(open, open + depth);
+                    }
+                    deep.resize(depth * 2);
+                    open = deep.data();
+                    capacity = deep.size();
+                }
+                open[depth++] = frame{nav::first(d, n), nav::end(d, n), container, object};
+                break;
+            }
+            case node_kind::string:
+            case node_kind::number_integer:
+            case node_kind::number_unsigned:
+            case node_kind::number_float:
+            case node_kind::boolean:
+            case node_kind::null:
+            case node_kind::link: // (never: navigation resolves links)
+            default:
+                construct_leaf(slot, d, *n);
+                break;
+        }
+
+        for (;;)
+        {
+            if (depth == 0)
+            {
+                return result;
+            }
+            frame& f = open[depth - 1];
+            if (f.pos == f.end)
+            {
+                --depth;
+                continue;
+            }
+            const node* entry = f.pos;
+            if (f.object)
+            {
+                string_t key(d.str(*entry), entry->len);
+                auto& members = *static_cast<object_t*>(f.container);
+                slot = &members[std::move(key)];
+                if (NLOHMANN_VIEW_UNLIKELY(!slot->is_null()))
+                {
+                    *slot = nullptr; // (a duplicate key: the last value wins)
+                }
+                ++entry;
+            }
+            else
+            {
+                auto& elements = *static_cast<array_t*>(f.container);
+                elements.emplace_back();
+                slot = &elements.back();
+            }
+            n = nav::value(entry);
+            f.pos = document_data::after(entry);
+            break;
+        }
+    }
+}
+
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize_dispatch(const document_data& d, const node* n, std::true_type /*direct*/)
+{
+    return materialize_direct<BasicJsonType, Editable>(d, n);
+}
+
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize_dispatch(const document_data& d, const node* n, std::false_type /*direct*/)
+{
+    return materialize_sax<BasicJsonType, Editable>(d, n);
+}
+
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize(const document_data& d, const node* n)
+{
+    return materialize_dispatch<BasicJsonType, Editable>(d, n, builds_directly<BasicJsonType> {});
+}
+#else
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize(const document_data& d, const node* n)
+{
+    return materialize_sax<BasicJsonType, Editable>(d, n);
+}
+#endif
 
 }  // namespace view
 }  // namespace detail
