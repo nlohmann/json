@@ -6517,14 +6517,13 @@ const node* element_at(const document_data& d, const node* array, std::size_t id
 template<bool Editable>
 const node* last_child(const document_data& d, const node* container) noexcept
 {
-    const std::size_t value_offset = container->kind == node_kind::object ? 1 : 0;
+    if (container->kind == node_kind::array)
+    {
+        return element_at<Editable>(d, container, container->len - 1u);
+    }
     const node* const end = navigation<Editable>::end(d, container);
     const node* last = navigation<Editable>::first(d, container);
-    if (value_offset == 0 && container->next == container->len + 1u && (!navigation<Editable>::editable() || (container->flags & node_flags::moved) == 0))
-    {
-        return last + (container->len - 1u); // an array without subtrees: the elements are the nodes after it
-    }
-    for (const node* c = document_data::after(last + value_offset); c != end; c = document_data::after(c + value_offset))
+    for (const node* c = document_data::after(last + 1); c != end; c = document_data::after(c + 1))
     {
         last = c;
     }
@@ -11171,7 +11170,8 @@ class basic_json_view
         return *it;
     }
 
-    /// the last element or member value (linear in the size); a primitive
+    /// the last element or member value (constant for unedited arrays without
+    /// subtrees and for growable edited arrays; otherwise linear); a primitive
     /// value itself. Throws invalid_iterator.214 for null, discarded views,
     /// and empty containers.
     basic_json_view back() const
