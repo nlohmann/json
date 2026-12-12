@@ -166,8 +166,8 @@ Enable [extended diagnostic messages](../home/exceptions.md#extended-diagnostic-
     exported target still carries a fixed `$<$<BOOL:OFF>:JSON_DIAGNOSTICS=1>`, regardless of any
     variable set in the consuming project).
 
-    If the installed package leaves `JSON_DIAGNOSTICS` undefined, append the definition to the
-    imported target after `find_package()` to preserve its other compile definitions:
+    Append the definition to the imported target after `find_package()` so its other compile
+    definitions are kept:
 
     ```cmake
     find_package(nlohmann_json REQUIRED)
@@ -175,9 +175,9 @@ Enable [extended diagnostic messages](../home/exceptions.md#extended-diagnostic-
         INTERFACE_COMPILE_DEFINITIONS JSON_DIAGNOSTICS=1)
     ```
 
-    This adds the definition for all consumers of that imported target. If dependencies pass
-    conflicting `JSON_DIAGNOSTICS` values to the same target, the compiler may report
-    `"JSON_DIAGNOSTICS" redefined`.
+    This adds the definition for all consumers of that imported target. If another target or
+    dependency adds `-DJSON_DIAGNOSTICS=0` to the same compile command, GCC and Clang warn that
+    the macro is redefined (an error with `-Werror`).
 
 ### `JSON_Diagnostic_Positions`
 
