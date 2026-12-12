@@ -107,6 +107,8 @@ instead: its path is relative to the root of the view's subtree, because `materi
 
 ## Notes
 
+Conversions to `#!cpp std::unordered_map` of views reserve space for the object members before inserting them.
+
 !!! info "Floating-point values"
 
     A floating-point `T` is converted from the same digits the lexer would see during `#!cpp BasicJsonType::parse()`,
