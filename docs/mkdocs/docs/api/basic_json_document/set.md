@@ -135,8 +135,12 @@ document") if `target`/`object`/`array` is a [discarded](../basic_json_view/is_d
    [`root()`](root.md), and then switches to links) — see [Notes](#notes). Once the parent has links, `target` is
    replaced in constant time: setting every element of a large array one after the other is linear overall. To avoid
    the lookup altogether, use 3. (or 2. for an object), which know the parent.
-2. Linear in the number of members of `object`, to find an existing member with `key`, plus the complexity of 1. for
-   `value`.
+2. Linear in the number of members of `object`, to find an existing member with `key` and check for later duplicates,
+   plus the complexity of 1. for `value`. Objects with 128 or more members get a hash index of their keys while
+   parsing (see [`at`](../basic_json_view/at.md#complexity)): while `object` still uses its parsed layout, looking up
+   `key` takes constant time on average, so a missing `key` is found in constant time on average and an existing `key`
+   scans only the members after the first match for duplicates (note that appending a member switches `object` to links,
+   see [Notes](#notes)).
 3. Constant, plus the complexity of 1. for `value`.
 4. Linear in the number of reference tokens of `ptr` and, for each token, in the number of members of the object at
    that level or the index into the array (as [`at`](../basic_json_view/at.md)), plus the complexity of 2. or 3. for

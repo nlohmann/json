@@ -991,6 +991,58 @@ TEST_CASE("json_view edits: duplicate keys")
         CHECK(d.root()["a"]["x"].get<int>() == 1);
     }
 
+    SECTION("indexed set and erase at the 128-member boundary and across key shapes")
+    {
+        for (const std::size_t count :
+                {
+                    std::size_t{127}, std::size_t{128}, std::size_t{129}
+                })
+        {
+            CAPTURE(count)
+            std::string text = R"({"dup":{"nested":[1,2]},"":"empty","esc\nkey":10,"long_key_over_16_bytes":20,"nul\u0000key":30)";
+            for (std::size_t i = 5; i + 1 < count; ++i)
+            {
+                text += ",\"m" + std::to_string(i) + "\":" + std::to_string(i);
+            }
+            text += R"(,"dup":"tail"})";
+
+            ordered_json_editable_document d = ordered_json_editable_document::parse(text);
+            const ordered_json_editable_view root = d.root();
+            const ordered_json_editable_document::string_view_t nul_key("nul\0key", 7);
+
+            // missing keys (short and long) leave the object untouched
+            CHECK(d.erase(root, "missing") == 0);
+            CHECK(d.erase(root, "missing_long_key_over_16_bytes") == 0);
+            CHECK(root.size() == count);
+
+            // updating existing scalars in place preserves the index for subsequent erases/sets
+            d.set(root, "esc\nkey", 11);
+            d.set(root, "long_key_over_16_bytes", 21);
+            d.set(root, nul_key, 31);
+            d.set(root, ordered_json_editable_document::string_view_t{}, "empty_updated");
+            CHECK(root["esc\nkey"].get<int>() == 11);
+            CHECK(root["long_key_over_16_bytes"].get<int>() == 21);
+            CHECK(root[nul_key].get<int>() == 31);
+            CHECK(root[""].get_string() == "empty_updated");
+            CHECK(d.erase(root, "still_missing") == 0);
+
+            // replacing a duplicate key whose first occurrence is a nested container drops the tail duplicate
+            d.set(root, "dup", 99);
+            CHECK(root["dup"].get<int>() == 99);
+            CHECK(root.count("dup") == 1);
+            CHECK(root.size() == count - 1);
+            CHECK(d.erase(root, "dup") == 1);
+            CHECK(!root.contains("dup"));
+
+            // appending a missing key and erasing an existing key on the moved object
+            d.set(root, "added_after_move", 777);
+            CHECK(root["added_after_move"].get<int>() == 777);
+            CHECK(d.erase(root, nul_key) == 1);
+            CHECK(d.erase(root, ordered_json_editable_document::string_view_t{}) == 1);
+            CHECK(d.erase(root, ordered_json_editable_document::string_view_t{}) == 0);
+        }
+    }
+
     SECTION("objects in moved arrays and in new values")
     {
         json_editable_document d = json_editable_document::parse(R"([{"a": 1, "a": 2}, {"a": 3, "b": 0, "a": 4}])");
