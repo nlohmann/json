@@ -6742,12 +6742,34 @@ void from_json_object_emplace(ConstructibleObjectType& obj, Key&& key, Value&& v
 
 // a member of a view's object: a later member with the same key replaces an
 // earlier one, as parse() keeps the last value of a repeated key (containers
-// without operator[] keep the first)
-template<typename ConstructibleObjectType, typename Key, typename Value>
-auto from_json_object_assign(ConstructibleObjectType& obj, Key&& key, Value&& value, priority_tag<1> /*unused*/)
+// without operator[] or with non-assignable mapped types keep the first)
+template<typename ConstructibleObjectType, typename Key, typename Value,
+         enable_if_t<std::is_default_constructible<typename ConstructibleObjectType::mapped_type>::value, int> = 0>
+auto from_json_object_assign(ConstructibleObjectType& obj, Key && key, Value && value, priority_tag<2> /*unused*/)
 -> decltype(obj[std::forward<Key>(key)] = std::forward<Value>(value), void())
 {
     obj[std::forward<Key>(key)] = std::forward<Value>(value);
+}
+
+// operator[] requires a default-constructible mapped type even when the
+// assignment expression is well-formed. Look up the key before emplacing so
+// a failed insertion cannot consume a move-only value needed for replacement.
+// The decltype is unevaluated: operator[] only detects a unique-key map; its
+// default-construction requirement is not instantiated here.
+template<typename ConstructibleObjectType, typename Key, typename Value>
+auto from_json_object_assign(ConstructibleObjectType& obj, Key&& key, Value&& value, priority_tag<1> /*unused*/)
+-> decltype(obj[std::forward<Key>(key)] = std::forward<Value>(value),
+            obj.find(key)->second = std::forward<Value>(value), void())
+{
+    const auto it = obj.find(key);
+    if (it == obj.end())
+    {
+        obj.emplace(std::forward<Key>(key), std::forward<Value>(value));
+    }
+    else
+    {
+        it->second = std::forward<Value>(value);
+    }
 }
 
 template<typename ConstructibleObjectType, typename Key, typename Value>
@@ -6775,7 +6797,7 @@ void from_json_object_impl(const View& v, ConstructibleObjectType& ret)
     for (const auto item : v.items())
     {
         const auto key = item.key();
-        from_json_object_assign(ret, string_t(key.data(), key.size()), item.value().template get<typename ConstructibleObjectType::mapped_type>(), priority_tag<1> {});
+        from_json_object_assign(ret, string_t(key.data(), key.size()), item.value().template get<typename ConstructibleObjectType::mapped_type>(), priority_tag<2> {});
     }
 }
 
@@ -6959,7 +6981,7 @@ inline bool from_json_enum_keyed_object(const View& v, Map& m, std::true_type /*
     {
         const auto key = item.key();
         from_json_object_assign(m, json_t(typename json_t::string_t(key.data(), key.size())).template get<typename Map::key_type>(),
-                                item.value().template get<typename Map::mapped_type>(), priority_tag<1> {});
+                                item.value().template get<typename Map::mapped_type>(), priority_tag<2> {});
     }
     return true;
 }
