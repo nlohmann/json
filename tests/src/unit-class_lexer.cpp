@@ -2402,6 +2402,26 @@ TEST_CASE("UTF-8 DFA")
         static_cast<unsigned char>('z')
     };
     check_buf(short_mixed);
+    // invalid bytes 0xF5..0xFF inside first 16B of >= 32B buffer (symmetric SSE2/NEON gate)
+    for (unsigned int bad = 0xF5u; bad <= 0xFFu; ++bad)
+    {
+        std::vector<unsigned char> gate_buf(40, static_cast<unsigned char>('a'));
+        gate_buf[0] = 0xD0;
+        gate_buf[1] = 0x90;
+        gate_buf[2] = static_cast<unsigned char>(bad);
+        check_buf(gate_buf);
+    }
+    // non-ASCII + single ASCII separator ending at buffer end, and ending at 0xFF
+    const std::vector<unsigned char> non_ascii_space_end = {0xD0, 0x90, static_cast<unsigned char>(' ')};
+    check_buf(non_ascii_space_end);
+    const std::vector<unsigned char> non_ascii_space_ff = {0xD0, 0x90, static_cast<unsigned char>(' '), 0xFF};
+    check_buf(non_ascii_space_ff);
+    // >= 32B buffer with valid lead byte followed by invalid continuation (no byte > 0xF4 -> block == p)
+    std::vector<unsigned char> bad_first_block(40, static_cast<unsigned char>('a'));
+    bad_first_block[0] = 0xE0;
+    bad_first_block[1] = 0x80;
+    bad_first_block[2] = 0x80;
+    check_buf(bad_first_block);
 }
 
 TEST_CASE("float_bigint")
