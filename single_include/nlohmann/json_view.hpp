@@ -6494,9 +6494,15 @@ template<bool Editable>
 std::size_t count_members(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
 {
     using nav = navigation<Editable>;
-    std::size_t result = 0;
+    const node* const first = find_member<Editable>(d, object, key, n);
+    if (first == nullptr)
+    {
+        return 0;
+    }
+    // Even with the index, find_member returns the first occurrence.
+    std::size_t result = 1;
     const node* const end = nav::end(d, object);
-    for (const node* m = nav::first(d, object); m != end; m = document_data::after(m + 1))
+    for (const node* m = document_data::after(first + 1); m != end; m = document_data::after(m + 1))
     {
         if (d.key_equals(*m, key, n))
         {
