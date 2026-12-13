@@ -153,15 +153,15 @@ Does not apply to a pre-installed package
 
 This option only takes effect when building nlohmann/json from source as part of your own CMake project (e.g. via [`FetchContent`](#fetchcontent) or [`add_subdirectory`](#embedded)). It has **no effect** on a package that was already built and installed elsewhere (Homebrew, vcpkg, a system package, etc.) — the resulting compile definition is baked into the exported `nlohmann_jsonTargets.cmake` at install time, and `set(JSON_Diagnostics ON)` before `find_package()` does not change it (verified against the Homebrew-installed package: the exported target still carries a fixed `$<$<BOOL:OFF>:JSON_DIAGNOSTICS=1>`, regardless of any variable set in the consuming project).
 
-To enable extended diagnostics for a pre-installed package, override the imported target's property directly after `find_package()`:
+Append the definition to the imported target after `find_package()` so its other compile definitions are kept:
 
 ```
 find_package(nlohmann_json REQUIRED)
-set_target_properties(nlohmann_json::nlohmann_json PROPERTIES
-    INTERFACE_COMPILE_DEFINITIONS "JSON_DIAGNOSTICS=1")
+set_property(TARGET nlohmann_json::nlohmann_json APPEND PROPERTY
+    INTERFACE_COMPILE_DEFINITIONS JSON_DIAGNOSTICS=1)
 ```
 
-This only works cleanly when your project is the sole consumer of that imported target. If nlohmann_json is pulled in from more than one place in your dependency graph with different `JSON_DIAGNOSTICS` values, you may see a `"JSON_DIAGNOSTICS" redefined` compiler error, since conflicting `-D` flags can end up on the same compile command line.
+This adds the definition for all consumers of that imported target. If another target or dependency adds `-DJSON_DIAGNOSTICS=0` to the same compile command, GCC and Clang warn that the macro is redefined (an error with `-Werror`).
 
 ### `JSON_Diagnostic_Positions`
 
