@@ -60,6 +60,10 @@ When the storage grows, the keys are copied and the mapped values are moved to t
 - **find**
 - **insert**
 
+The range and initializer-list constructors do not check for repeated keys
+
+The range and initializer-list constructors append the elements as given: the caller must pass unique keys, as for `emplace_new_key`. A source that can hold repeated keys, such as `std::multimap` or `std::unordered_multimap`, produces a container with duplicate keys, which violates the one-member-per-key invariant the other members rely on. Building an [`ordered_json`](https://json.nlohmann.me/api/ordered_json/index.md) from a `std::multimap` or `std::unordered_multimap` is safe: the conversion keeps the first of repeated keys, as `std::map` does.
+
 ## Exception safety
 
 **emplace**, **operator[]**, and **insert(value)** have the strong exception guarantee: if an exception is thrown (for instance, because copying a key or allocating memory fails), the contents of the container are unchanged.

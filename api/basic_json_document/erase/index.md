@@ -50,7 +50,7 @@ Overloads 1. and 2. also throw [`invalid_iterator.202`](https://json.nlohmann.me
 
 ## Complexity
 
-1. Linear in the number of members of `object`.
+1. Linear in the number of members of `object` (they are copied and compacted when removed). Objects with 128 or more members get a hash index of their keys while parsing (see [`at`](https://json.nlohmann.me/api/basic_json_view/at/#complexity)), so while `object` still uses its parsed layout, erasing a missing `key` takes constant time on average (without switching `object` to links).
 1. Linear in the number of elements of `array` at or after `idx` (they move one slot over).
 1. Linear in the number of reference tokens of `ptr` and, for each token, in the number of members of the object at that level or the index into the array (as [`at`](https://json.nlohmann.me/api/basic_json_view/at/index.md)), plus the complexity of 1. or 2. for the last token.
 
