@@ -99,7 +99,7 @@ TEST_CASE_TEMPLATE("issue #6220 - counts after edits and subtree copies", Docume
     CHECK(copy.root().count("missing") == 0);
 }
 
-#if NLOHMANN_VIEW_LITTLE_ENDIAN
+#if (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) || defined(_MSC_VER)
 TEST_CASE("issue #6220 - counts in loaded documents")
 {
     const std::string text = indexed_count_text(256);
