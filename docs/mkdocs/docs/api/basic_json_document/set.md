@@ -104,7 +104,8 @@ index beyond 0 already filled with the null values before the index.
    Also throws what 1. throws for `value`.
 3. Throws `type_error.305` if `array` is not an array — the same message `operator[]` throws for a numeric argument
    on such a value. Throws [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) if `idx` is
-   negative, or if `#!cpp idx >= array.size()`. Also throws what 1. throws for `value`.
+   negative, cannot be represented as `#!cpp std::size_t`, or if `#!cpp idx >= array.size()`. Also throws what 1.
+   throws for `value`.
 4. Throws what [`at`](../basic_json_view/at.md) throws (overload 3) for resolving `ptr`'s parent, except that a
    missing object member or an array index equal to the array's size at the very last reference token is not an
    error there (it becomes a new member or an appended element) instead of
