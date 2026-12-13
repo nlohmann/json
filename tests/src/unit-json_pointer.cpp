@@ -33,6 +33,7 @@ using nlohmann::json;
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -1161,6 +1162,31 @@ TEST_CASE("unescaping keeps a '~' that does not start an escape sequence")
     s = "~0~1~";
     nlohmann::detail::unescape(s);
     CHECK(s == "~/~");
+}
+
+TEST_CASE("unescaping compacts overlapping runs")
+{
+    const std::vector<std::pair<std::string, std::string>> cases =
+    {
+        {"", ""},
+        {"plain", "plain"},
+        {"~01~10~00", "~1/0~0"},
+        {"~1abcdefgh~0ijklmnop~1", "/abcdefgh~ijklmnop/"},
+        {"~2~1~", "~2/~"},
+        {std::string("~0a\0b~1c", 8), std::string("~a\0b/c", 6)},
+        {"~1" + std::string(256, 'x') + "~0", "/" + std::string(256, 'x') + "~"}
+    };
+    for (const auto& item : cases)
+    {
+        CAPTURE(item.first)
+        auto value = item.first;
+        nlohmann::detail::unescape(value);
+        CHECK(value == item.second);
+    }
+
+    std::wstring wide = L"~1abcdef~0ghijkl";
+    nlohmann::detail::unescape(wide);
+    CHECK(wide == L"/abcdef~ghijkl");
 }
 
 TEST_CASE("flatten of structured values")

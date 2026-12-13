@@ -27,6 +27,7 @@
 #include <nlohmann/detail/input/string_scan.hpp>
 #include <nlohmann/detail/macro_scope.hpp>
 #include <nlohmann/detail/meta/detected.hpp>
+#include <nlohmann/detail/meta/type_traits.hpp>
 #include <nlohmann/detail/value_t.hpp>
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
@@ -479,16 +480,32 @@ done:
         p = s + lexer_string_bulk_run(s, static_cast<std::size_t>(end - s));
         if (JSON_HEDLEY_LIKELY(p != end && *p == '"'))
         {
-            if (keep_values())
-            {
-                buffer.clear();
-                buffer.append(reinterpret_cast<const char_t*>(s), static_cast<std::size_t>(p - s));
-            }
+            const auto length = static_cast<std::size_t>(p - s);
             ++p;
+            return plain_string(s, length, is_key, conjunction<bool_constant<KeepValues>, sax_takes_string_chars<SAX>> {});
         }
-        else if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
+        if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
         {
             return false;
+        }
+        return is_key ? report(sax->key(buffer)) : report(sax->string(buffer));
+    }
+
+    /// a string without escapes at [s, s + length): the handler constructs
+    /// the string from the characters
+    JSON_HEDLEY_ALWAYS_INLINE bool plain_string(const uchar* s, const std::size_t length, const bool is_key, std::true_type /*direct*/)
+    {
+        const auto* const chars = reinterpret_cast<const char*>(s);
+        return is_key ? report(sax->key_chars(chars, length)) : report(sax->string_chars(chars, length));
+    }
+
+    /// a string without escapes at [s, s + length): collected in buffer
+    JSON_HEDLEY_ALWAYS_INLINE bool plain_string(const uchar* s, const std::size_t length, const bool is_key, std::false_type /*direct*/)
+    {
+        if (keep_values())
+        {
+            buffer.clear();
+            buffer.append(reinterpret_cast<const char_t*>(s), length);
         }
         return is_key ? report(sax->key(buffer)) : report(sax->string(buffer));
     }
@@ -521,60 +538,50 @@ done:
             }
             const uchar escape = p[1];
             p += 2;
-            switch (escape)
+            const uchar simple = simple_escape(escape);
+            if (simple != 0)
             {
-                case '"':
-                case '\\':
-                case '/':
-                    add(static_cast<char_t>(escape));
-                    break;
-                case 'b':
-                    add('\b');
-                    break;
-                case 'f':
-                    add('\f');
-                    break;
-                case 'n':
-                    add('\n');
-                    break;
-                case 'r':
-                    add('\r');
-                    break;
-                case 't':
-                    add('\t');
-                    break;
-                case 'u':
+                add(static_cast<char_t>(simple));
+            }
+            else
+            {
+                if (JSON_HEDLEY_UNLIKELY(escape != 'u'))
                 {
-                    if (JSON_HEDLEY_UNLIKELY(end - p < 4))
-                    {
-                        return false;
-                    }
-                    int codepoint = hex_codepoint(p);
-                    if (JSON_HEDLEY_UNLIKELY(codepoint < 0))
-                    {
-                        return false;
-                    }
-                    p += 4;
-                    if (JSON_HEDLEY_UNLIKELY((codepoint & 0xF800) == 0xD800))
-                    {
-                        // a high surrogate must be followed by \u and a low surrogate
-                        if (codepoint >= 0xDC00 || end - p < 6 || p[0] != '\\' || p[1] != 'u')
-                        {
-                            return false;
-                        }
-                        const int low = hex_codepoint(p + 2);
-                        if (low < 0xDC00 || low > 0xDFFF)
-                        {
-                            return false;
-                        }
-                        p += 6;
-                        codepoint = 0x10000 + ((codepoint - 0xD800) << 10) + (low - 0xDC00);
-                    }
-                    add_utf8(codepoint);
-                    break;
-                }
-                default:
                     return false;
+                }
+                if (JSON_HEDLEY_UNLIKELY(end - p < 4))
+                {
+                    return false;
+                }
+                int codepoint = hex_codepoint(p);
+                if (JSON_HEDLEY_UNLIKELY(codepoint < 0))
+                {
+                    return false;
+                }
+                p += 4;
+                if (JSON_HEDLEY_UNLIKELY((codepoint & 0xF800) == 0xD800))
+                {
+                    // a high surrogate must be followed by \u and a low surrogate
+                    if (codepoint >= 0xDC00 || end - p < 6 || p[0] != '\\' || p[1] != 'u')
+                    {
+                        return false;
+                    }
+                    const int low = hex_codepoint(p + 2);
+                    if (low < 0xDC00 || low > 0xDFFF)
+                    {
+                        return false;
+                    }
+                    p += 6;
+                    codepoint = 0x10000 + ((codepoint - 0xD800) << 10) + (low - 0xDC00);
+                }
+                add_utf8(codepoint);
+            }
+            // an escape that directly follows is decoded without scanning for
+            // a run first: the scan would stop at once, and in text made of
+            // escapes (e.g. "\"\\\n") every escape would wait for its loads
+            if (p != end && *p == '\\')
+            {
+                continue;
             }
             const uchar* const run = p;
             p = run + lexer_string_bulk_run(run, static_cast<std::size_t>(end - run));

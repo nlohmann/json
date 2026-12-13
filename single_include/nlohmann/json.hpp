@@ -3589,7 +3589,7 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 #include <cstddef> // size_t
-#include <utility> // move
+#include <cstring> // memmove
 
 // #include <nlohmann/detail/abi_macros.hpp>
 
@@ -3656,7 +3656,7 @@ inline StringType escape(const StringType& s)
  *
  * Note the order of escaping "~1" to "/" and "~0" to "~" is important.
  *
- * Rebuilt in a single pass, see @ref escape. A "~" that is followed by
+ * Compacted in place in a single pass. A "~" that is followed by
  * neither "0" nor "1" is passed through unchanged; @ref json_pointer rejects
  * such input before it gets here.
  */
@@ -3664,30 +3664,41 @@ template<typename StringType>
 inline void unescape(StringType& s)
 {
     auto pos = s.find_first_of('~', 0);
-
-    StringType result;
-    result.reserve(s.size());
+    if (pos == StringType::npos)
+    {
+        return;
+    }
 
     std::size_t run = 0;
+    std::size_t output = 0;
     while (pos != StringType::npos)
     {
-        result.append(s.data() + run, pos - run);
+        const auto count = pos - run;
+        if (count != 0 && output != run)
+        {
+            std::memmove(&s[output], &s[run], count * sizeof(s[0]));
+        }
+        output += count;
 
         const auto next = pos + 1;
         if (next < s.size() && (s[next] == '0' || s[next] == '1'))
         {
-            result.append(s[next] == '0' ? "~" : "/", 1);
+            s[output++] = s[next] == '0' ? '~' : '/';
             run = pos + 2;
         }
         else
         {
-            result.append("~", 1);
+            s[output++] = '~';
             run = pos + 1;
         }
         pos = s.find_first_of('~', run);
     }
-    result.append(s.data() + run, s.size() - run);
-    s = std::move(result);
+    const auto count = s.size() - run;
+    if (count != 0 && output != run)
+    {
+        std::memmove(&s[output], &s[run], count * sizeof(s[0]));
+    }
+    s.resize(output + count);
 }
 
 }  // namespace detail
@@ -6485,9 +6496,23 @@ auto from_json_c_array_element(const BasicJsonType& j, T& e)
 template<typename BasicJsonType, typename T, std::size_t N>
 void from_json_c_array_element(const BasicJsonType& j, T (&arr)[N])  // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
 {
-    for (std::size_t i = 0; i < N; ++i)
+    if (JSON_HEDLEY_UNLIKELY(!j.is_array()))
     {
-        from_json_c_array_element(j.at(i), arr[i]);
+        // Preserve at()'s type_error.304 and diagnostic context for non-arrays.
+        static_cast<void>(j.at(std::size_t{0}));
+    }
+    // Traverse in order: indexing a view repeatedly would rescan its subtrees.
+    const auto& elements = array_elements(j);
+    std::size_t i = 0;
+    for (auto it = elements.begin(); i < N && it != elements.end(); ++it)
+    {
+        from_json_c_array_element(*it, arr[i++]);
+    }
+    if (JSON_HEDLEY_UNLIKELY(i < N))
+    {
+        // Report the first missing element with at()'s out_of_range.401,
+        // after converting the available elements as the indexed loop did.
+        static_cast<void>(j.at(i));
     }
 }
 
@@ -6887,13 +6912,29 @@ void from_json_pair_array_to_map(const BasicJsonType& j, MapType& m)
     }
 }
 
+// an enum-keyed map is read from an object or an array of [key, value] pairs;
+// return true if j is an object, false if an array (read by caller), throw otherwise
+template<typename JsonType>
+inline bool check_enum_keyed_object_or_array(const JsonType& j)
+{
+    if (j.is_array())
+    {
+        return false;
+    }
+    if (JSON_HEDLEY_UNLIKELY(!j.is_object()))
+    {
+        throw_type_must_be("array or object", j);
+    }
+    return true;
+}
+
 // read a map with enum keys from an object, using the enum's own from_json for
 // the keys (e.g., from NLOHMANN_JSON_SERIALIZE_ENUM); this is the form written
 // with JSON_USE_OBJECTS_FOR_ENUM_KEYED_MAPS
 template<typename BasicJsonType, typename Map, enable_if_not_view_t<BasicJsonType> = 0>
 inline bool from_json_enum_keyed_object(const BasicJsonType& j, Map& m, std::true_type /*key is enum*/)
 {
-    if (!j.is_object())
+    if (!check_enum_keyed_object_or_array(j))
     {
         return false;
     }
@@ -6909,7 +6950,7 @@ template<typename View, typename Map, enable_if_t<is_json_view<View>::value, int
 inline bool from_json_enum_keyed_object(const View& v, Map& m, std::true_type /*key is enum*/)
 {
     using json_t = typename View::basic_json_type;
-    if (!v.is_object())
+    if (!check_enum_keyed_object_or_array(v))
     {
         return false;
     }
@@ -7139,11 +7180,14 @@ NLOHMANN_JSON_NAMESPACE_END
     #include <optional> // optional
 #endif
 
-#include <iterator> // begin, end, make_move_iterator, move_iterator
+#include <cstddef> // ptrdiff_t
+#include <functional> // hash
+#include <iterator> // begin, end, distance, make_move_iterator, move_iterator
 #include <memory> // allocator_traits
 #include <string> //  basic_string, char_traits
 #include <tuple> // tuple, get
-#include <type_traits> // is_same, is_constructible, is_floating_point, is_enum, underlying_type
+#include <type_traits> // false_type, is_same, is_constructible, is_floating_point, is_enum, underlying_type
+#include <unordered_set> // unordered_set
 #include <utility> // move, forward, declval, pair
 #include <valarray> // valarray
 #include <vector> // vector
@@ -7388,9 +7432,10 @@ places, which differ in speed, diagnostics, and how they read the input:
   the bytes as is and leave the check to dump() and the binary writers.
 - the per-lead-byte switch in lexer::scan_string(): JSON text, with a
   diagnostic for each kind of error.
-- validate_one_utf8() and valid_utf8_prefix() in string_scan.hpp: the lexer's
-  bulk string scan, the bulk path of the BON8 reader, and the BON8 writer.
-  They must accept exactly what the lexer's switch accepts.
+- validate_one_utf8(), utf8_dfa_prefix() and valid_utf8_prefix() in
+  string_scan.hpp: the lexer's bulk string scan, the bulk path of the BON8
+  reader, and the BON8 writer. They must accept exactly what the lexer's
+  switch accepts.
 - the byte path of binary_reader::get_bon8_string(): BON8 input without bulk
   access, and the bytes the bulk path leaves to it. It keeps its own ranges:
   taking them from utf8_shape() made BON8 decoding 2-3% slower (#5891).
@@ -8016,6 +8061,47 @@ struct external_constructor<value_t::array>
 #endif
 };
 
+/// an object type that appends members without checking whether the key is
+/// new (e.g., ordered_map::emplace_new_key)
+template<typename ObjectType>
+using detect_emplace_new_key_t = decltype(std::declval<ObjectType&>().emplace_new_key(
+                                     std::declval<const typename ObjectType::key_type&>(),
+                                     std::declval<typename ObjectType::mapped_type>()));
+
+/// whether std::hash can hash a key
+template<typename Key>
+using detect_std_hash_t = decltype(std::hash<Key>()(std::declval<const Key&>()));
+
+// std::hash is only named once the object type appends by key: VS 2015
+// static-asserts on std::hash of a type without one instead of reporting a
+// substitution failure, so it cannot be named even in a detection idiom and
+// the primary template alone reports not hashable on that compiler
+template<typename ObjectType, bool = is_detected<detect_emplace_new_key_t, ObjectType>::value>
+struct detect_hashable_object_key : std::false_type {};
+
+#if !defined(_MSC_VER) || _MSC_VER != 1900
+template<typename ObjectType>
+struct detect_hashable_object_key<ObjectType, true>
+    : is_detected<detect_std_hash_t, typename ObjectType::key_type> {};
+#endif
+
+/// how to build an object from an element range:
+/// 0: the range constructor is enough: the object type drops repeated keys
+///    itself (std::map), or the source cannot hold any (insert() reports
+///    whether it inserted, as for std::map and std::unordered_map)
+/// 1: the object type appends without a key check (ordered_map) and the
+///    source can hold repeated keys (std::multimap, std::unordered_multimap):
+///    append, and drop a repeated key found with a hash table
+/// 2: like 1, but the key type has no std::hash: emplace one by one, so that
+///    the object type's own (linear) key check drops repeated keys
+template < typename ObjectType, typename Source,
+           bool = is_detected<detect_emplace_new_key_t, ObjectType>::value &&
+           !is_detected<insert_result_second_t, Source>::value >
+struct object_range_kind : std::integral_constant < int, 0> {};
+template<typename ObjectType, typename Source>
+struct object_range_kind<ObjectType, Source, true>
+    : std::integral_constant < int, detect_hashable_object_key<ObjectType>::value ? 1 : 2 > {};
+
 template<>
 struct external_constructor<value_t::object>
 {
@@ -8040,8 +8126,8 @@ struct external_constructor<value_t::object>
         using std::begin;
         using std::end;
 
-        const typename BasicJsonType::json_value value(j.template create<typename BasicJsonType::object_t>(make_move_iterator_if_owned<CompatibleObjectType>(begin(obj)), make_move_iterator_if_owned<CompatibleObjectType>(end(obj))));
-        j.replace_value(value_t::object, value);
+        construct_range(j, make_move_iterator_if_owned<CompatibleObjectType>(begin(obj)), make_move_iterator_if_owned<CompatibleObjectType>(end(obj)),
+                        object_range_kind<typename BasicJsonType::object_t, CompatibleObjectType> {});
     }
 
     template < typename BasicJsonType, typename CompatibleObjectType,
@@ -8051,7 +8137,107 @@ struct external_constructor<value_t::object>
         using std::begin;
         using std::end;
 
-        const typename BasicJsonType::json_value value(j.template create<typename BasicJsonType::object_t>(begin(obj), end(obj)));
+        construct_range(j, begin(obj), end(obj),
+                        object_range_kind<typename BasicJsonType::object_t, CompatibleObjectType> {});
+    }
+
+  private:
+    /// hash of a member's position in an ordered object type's members
+    template<typename ObjectType>
+    struct member_position_hash
+    {
+        const ObjectType* container;
+        std::size_t operator()(const std::size_t position) const noexcept
+        {
+            return std::hash<typename ObjectType::key_type> {}((container->begin() + static_cast<std::ptrdiff_t>(position))->first);
+        }
+    };
+
+    /// equality of two member positions in an ordered object type's members
+    template<typename ObjectType>
+    struct member_position_equal
+    {
+        const ObjectType* container;
+        bool operator()(const std::size_t a, const std::size_t b) const noexcept
+        {
+            return typename ObjectType::key_compare {}((container->begin() + static_cast<std::ptrdiff_t>(a))->first, (container->begin() + static_cast<std::ptrdiff_t>(b))->first);
+        }
+    };
+
+    /// a member key that is already of the object type's key type passes
+    /// through unchanged; any other key type is converted explicitly, so that
+    /// keys that only convert explicitly to key_type still work (as they did
+    /// with the object type's range constructor)
+    ///
+    /// the pass-through overload is only selected when the source key type is
+    /// the object type's key type, so the returned reference is the caller's
+    /// own key and never a temporary
+    template<typename KeyType>
+    static const KeyType& object_key(const KeyType& key)
+    {
+        return key; // NOLINT(bugprone-return-const-ref-from-parameter)
+    }
+
+    template < typename KeyType, typename SourceKey, enable_if_t < !std::is_same<KeyType, SourceKey>::value, int > = 0 >
+    static KeyType object_key(const SourceKey& key)
+    {
+        return KeyType(key);
+    }
+
+    /// the object type's range constructor drops repeated keys, or the source
+    /// cannot hold any
+    template<typename BasicJsonType, typename Iterator>
+    static void construct_range(BasicJsonType& j, Iterator first, Iterator last, std::integral_constant<int, 0> /*kind*/)
+    {
+        const typename BasicJsonType::json_value value(j.template create<typename BasicJsonType::object_t>(first, last));
+        j.replace_value(value_t::object, value);
+    }
+
+    /// the source can hold repeated keys and the object type appends them all:
+    /// append, and drop a repeated key to keep the first (as std::map does).
+    /// Repeated keys are found with a hash table over the element positions in
+    /// members, so that the keys are neither copied nor moved into it
+    template<typename BasicJsonType, typename Iterator>
+    static void construct_range(BasicJsonType& j, Iterator first, Iterator last, std::integral_constant<int, 1> /*kind*/)
+    {
+        using object_t = typename BasicJsonType::object_t;
+
+        object_t members;
+        const auto size = static_cast<std::size_t>(std::distance(first, last));
+        std::unordered_set<std::size_t, member_position_hash<object_t>, member_position_equal<object_t>>
+        positions(0, member_position_hash<object_t> {&members}, member_position_equal<object_t> {&members});
+        positions.reserve(size);
+        members.reserve(size);
+        // a named reference type keeps astyle from spacing the cast's angle brackets
+        using member_ref = decltype(*first) &&;
+        for (; first != last; ++first)
+        {
+            auto&& member = *first;
+            members.emplace_new_key(object_key<typename object_t::key_type>(member.first), static_cast<member_ref>(member).second);
+            if (!positions.insert(members.size() - 1).second)
+            {
+                members.pop_back(); // a repeated key: keep the first
+            }
+        }
+        const typename BasicJsonType::json_value value(std::move(members));
+        j.replace_value(value_t::object, value);
+    }
+
+    /// like kind 1, but the key type has no std::hash: emplace one by one, so
+    /// that the object type's own (linear) key check drops repeated keys
+    template<typename BasicJsonType, typename Iterator>
+    static void construct_range(BasicJsonType& j, Iterator first, Iterator last, std::integral_constant<int, 2> /*kind*/)
+    {
+        typename BasicJsonType::object_t members;
+        members.reserve(static_cast<std::size_t>(std::distance(first, last)));
+        // a named reference type keeps astyle from spacing the cast's angle brackets
+        using member_ref = decltype(*first) &&;
+        for (; first != last; ++first)
+        {
+            auto&& member = *first;
+            members.emplace(object_key<typename BasicJsonType::object_t::key_type>(member.first), static_cast<member_ref>(member).second);
+        }
+        const typename BasicJsonType::json_value value(std::move(members));
         j.replace_value(value_t::object, value);
     }
 };
@@ -12586,6 +12772,8 @@ NLOHMANN_JSON_NAMESPACE_END
 // NLOHMANN_JSON_NO_TARGET_ATTRIBUTE (for compilers that ignore the target
 // attribute and then reject the SSSE3 intrinsics) keeps the check portable
 // without disabling the SSE2 code.
+// JSON_TEST_ASSUME_NO_SSSE3 is a test-only override that makes the CPU check
+// return false to exercise SSE2 scanning with scalar UTF-8 validation.
 //
 // The vector UTF-8 check (utf8_lookup4) is adapted from simdjson
 // (https://github.com/simdjson/simdjson, Daniel Lemire, Geoff Langdale, John
@@ -12634,6 +12822,26 @@ NLOHMANN_JSON_NAMESPACE_END
 #else
     #define JSON_SCAN_SSSE3_DISPATCH 0 // NOLINT(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
     #define JSON_SCAN_SSSE3_TARGET
+#endif
+// The UTF-8 check of string runs (vector_utf8_run) also has a 32-byte variant
+// for CPUs with AVX2 (most x86-64 CPUs since about 2015), compiled with a
+// function attribute and chosen at run time inside the out-of-line 16-byte
+// check, whatever the flags of the translation unit: the CPU check adds no code
+// to the lexer's string loop, and every translation unit has the same
+// definitions. Not with MSVC (not measured), and not with GCC for Windows,
+// which does not align the stack for spilled AVX registers (GCC bug 54412).
+// Not with NVIDIA HPC (nvc++ defines __GNUC__ but declares the AVX2 intrinsics
+// only when the translation unit is compiled for AVX2).
+#if JSON_SCAN_SSE2 && !defined(NLOHMANN_JSON_NO_TARGET_ATTRIBUTE) && !defined(__NVCOMPILER) && !(defined(_WIN32) && !defined(__clang__)) && ((defined(__clang__) && __clang_major__ >= 4) || (defined(__GNUC__) && !defined(__clang__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9)) && !defined(__cpp_modules)))
+    #ifndef NLOHMANN_JSON_CPUID_INCLUDED
+        #define NLOHMANN_JSON_CPUID_INCLUDED
+        #include <cpuid.h>
+    #endif
+    #include <immintrin.h>
+    #define JSON_SCAN_AVX2_DISPATCH 1 // NOLINT(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
+    #define JSON_SCAN_AVX2_TARGET __attribute__((target("avx2")))
+#else
+    #define JSON_SCAN_AVX2_DISPATCH 0 // NOLINT(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
 #endif
 #define JSON_SCAN_VECTOR (JSON_SCAN_NEON || JSON_SCAN_SSE2)
 #define JSON_SCAN_VECTOR_UTF8 (JSON_SCAN_NEON || JSON_SCAN_SSSE3 || JSON_SCAN_SSSE3_DISPATCH)
@@ -12705,7 +12913,10 @@ const unsigned char* vector_plain_run_long(const unsigned char* p, const unsigne
 /// whether the CPU has SSSE3 (CPUID leaf 1, ECX bit 9)
 inline bool cpu_ssse3() noexcept
 {
-#if defined(_MSC_VER) && !defined(__clang__)
+#if defined(JSON_TEST_ASSUME_NO_SSSE3)
+    // Exercise SSE2 string scanning with scalar UTF-8 checks on newer CPUs.
+    return false;
+#elif defined(_MSC_VER) && !defined(__clang__)
     std::array<int, 4> regs {{}};
     __cpuid(regs.data(), 1);
     return (static_cast<unsigned>(regs[2]) & (1u << 9u)) != 0;
@@ -12734,6 +12945,55 @@ JSON_HEDLEY_ALWAYS_INLINE bool cpu_has_ssse3() noexcept
     return state == 2;
 }
 #endif
+
+/// whether the CPU has AVX2 (CPUID leaf 7, EBX bit 5) and the OS saves the
+/// YMM registers (CPUID leaf 1, ECX bits 27 and 28; XCR0 bits 1 and 2); false
+/// where the library has no AVX2 code
+inline bool cpu_avx2() noexcept
+{
+#if JSON_SCAN_AVX2_DISPATCH
+    unsigned eax = 0;
+    unsigned ebx = 0;
+    unsigned ecx = 0;
+    unsigned edx = 0;
+    if (__get_cpuid_max(0, nullptr) < 7 || __get_cpuid(1, &eax, &ebx, &ecx, &edx) == 0 || (ecx & (3u << 27u)) != (3u << 27u))
+    {
+        return false;
+    }
+    unsigned xcr0 = 0; // NOLINT(misc-const-correctness): written by the assembly
+    unsigned xcr0_high = 0; // NOLINT(misc-const-correctness)
+    __asm__ __volatile__("xgetbv" : "=a"(xcr0), "=d"(xcr0_high) : "c"(0)); // NOLINT(hicpp-no-assembler)
+    if ((xcr0 & 6u) != 6u)
+    {
+        return false;
+    }
+    __cpuid_count(7, 0, eax, ebx, ecx, edx);
+    return (ebx & (1u << 5u)) != 0;
+#else
+    return false;
+#endif
+}
+
+/// the answer of cpu_avx2(), asked once (0: not asked yet, 1: no, 2: yes; see
+/// cpu_has_ssse3()); the tests store 1 to check the 16-byte code on CPUs with
+/// AVX2, and 0 to ask again
+inline std::atomic<int>& cpu_avx2_state() noexcept
+{
+    static std::atomic<int> known{0};
+    return known;
+}
+
+/// whether the CPU has AVX2
+JSON_HEDLEY_ALWAYS_INLINE bool cpu_has_avx2() noexcept
+{
+    int state = cpu_avx2_state().load(std::memory_order_relaxed);
+    if (JSON_HEDLEY_UNLIKELY(state == 0))
+    {
+        state = cpu_avx2() ? 2 : 1;
+        cpu_avx2_state().store(state, std::memory_order_relaxed);
+    }
+    return state == 2;
+}
 
 #if JSON_SCAN_VECTOR_UTF8
 /// Tables of the UTF-8 check of J. Keiser and D. Lemire, "Validating UTF-8 In
@@ -12786,6 +13046,112 @@ const std::array<std::uint8_t, 16> utf8_lookup4<Dummy>::byte_2_high =
     }
 };
 
+#if JSON_SCAN_AVX2_DISPATCH
+/// the errors of the UTF-8 check in 16 bytes @a in after @a prev (see
+/// vector_utf8_run()), for the 32-byte functions
+JSON_SCAN_AVX2_TARGET JSON_HEDLEY_ALWAYS_INLINE __m128i utf8_errors_avx2_16(const __m128i in, const __m128i prev, const __m128i t1h, const __m128i t1l, const __m128i t2h) noexcept
+{
+    const __m128i nibble = _mm_set1_epi8(0x0F);
+    const __m128i prev1 = _mm_alignr_epi8(in, prev, 15);
+    const __m128i sc = _mm_and_si128(_mm_and_si128(_mm_shuffle_epi8(t1h, _mm_and_si128(_mm_srli_epi16(prev1, 4), nibble)),
+                                     _mm_shuffle_epi8(t1l, _mm_and_si128(prev1, nibble))),
+                                     _mm_shuffle_epi8(t2h, _mm_and_si128(_mm_srli_epi16(in, 4), nibble)));
+    const __m128i must23 = _mm_or_si128(_mm_subs_epu8(_mm_alignr_epi8(in, prev, 14), _mm_set1_epi8(0xE0 - 0x80)),
+                                        _mm_subs_epu8(_mm_alignr_epi8(in, prev, 13), _mm_set1_epi8(0xF0 - 0x80)));
+    return _mm_xor_si128(_mm_and_si128(must23, _mm_set1_epi8(static_cast<char>(-128))), sc);
+}
+
+/// the errors of the UTF-8 check in 32 bytes @a in after @a prev: as with 16
+/// bytes, but the byte shifts work within each 16-byte lane, so the bytes
+/// before each lane are put together first
+JSON_SCAN_AVX2_TARGET JSON_HEDLEY_ALWAYS_INLINE __m256i utf8_errors_avx2_32(const __m256i in, const __m256i prev, const __m256i t1h, const __m256i t1l, const __m256i t2h) noexcept
+{
+    const __m256i nibble = _mm256_set1_epi8(0x0F);
+    const __m256i before = _mm256_permute2x128_si256(prev, in, 0x21); // the upper half of prev, the lower half of in
+    const __m256i prev1 = _mm256_alignr_epi8(in, before, 15);
+    const __m256i sc = _mm256_and_si256(_mm256_and_si256(_mm256_shuffle_epi8(t1h, _mm256_and_si256(_mm256_srli_epi16(prev1, 4), nibble)),
+                                        _mm256_shuffle_epi8(t1l, _mm256_and_si256(prev1, nibble))),
+                                        _mm256_shuffle_epi8(t2h, _mm256_and_si256(_mm256_srli_epi16(in, 4), nibble)));
+    const __m256i must23 = _mm256_or_si256(_mm256_subs_epu8(_mm256_alignr_epi8(in, before, 14), _mm256_set1_epi8(0xE0 - 0x80)),
+                                           _mm256_subs_epu8(_mm256_alignr_epi8(in, before, 13), _mm256_set1_epi8(0xF0 - 0x80)));
+    return _mm256_xor_si256(_mm256_and_si256(must23, _mm256_set1_epi8(static_cast<char>(-128))), sc);
+}
+
+/// the quotes, backslashes, and control characters in 16 bytes (see vector_utf8_run())
+JSON_SCAN_AVX2_TARGET JSON_HEDLEY_ALWAYS_INLINE __m128i string_specials_avx2_16(const __m128i in) noexcept
+{
+    return _mm_or_si128(_mm_cmpeq_epi8(in, _mm_set1_epi8('\\')),
+                        _mm_cmpeq_epi8(_mm_subs_epu8(_mm_xor_si128(in, _mm_set1_epi8(2)), _mm_set1_epi8(32)), _mm_setzero_si128()));
+}
+
+/// vector_utf8_run() with AVX2: 32 bytes per step, then one 16-byte step
+JSON_SCAN_AVX2_TARGET JSON_HEDLEY_NEVER_INLINE inline bool vector_utf8_run_avx2(const unsigned char* p, const unsigned char* e, const unsigned char*& block_out) noexcept
+{
+    using lookup = utf8_lookup4<>;
+    const unsigned char* block = p;
+    const __m128i t1h_16 = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(lookup::byte_1_high.data()))); // NOLINT(bugprone-casting-through-void)
+    const __m128i t1l_16 = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(lookup::byte_1_low.data()))); // NOLINT(bugprone-casting-through-void)
+    const __m128i t2h_16 = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(lookup::byte_2_high.data()))); // NOLINT(bugprone-casting-through-void)
+    const __m256i t1h = _mm256_broadcastsi128_si256(t1h_16);
+    const __m256i t1l = _mm256_broadcastsi128_si256(t1l_16);
+    const __m256i t2h = _mm256_broadcastsi128_si256(t2h_16);
+    const __m256i zero = _mm256_setzero_si256();
+    __m256i prev = zero;
+    while (e - block >= 32)
+    {
+        const __m256i in = _mm256_loadu_si256(static_cast<const __m256i*>(static_cast<const void*>(block))); // NOLINT(bugprone-casting-through-void)
+        const __m256i special = _mm256_or_si256(_mm256_cmpeq_epi8(in, _mm256_set1_epi8('\\')),
+                                                _mm256_cmpeq_epi8(_mm256_subs_epu8(_mm256_xor_si256(in, _mm256_set1_epi8(2)), _mm256_set1_epi8(32)), zero));
+        const __m256i err = utf8_errors_avx2_32(in, prev, t1h, t1l, t2h);
+        const auto special_bits = static_cast<unsigned>(_mm256_movemask_epi8(special));
+        const auto err_bits = ~static_cast<unsigned>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(err, zero)));
+        if (special_bits != 0)
+        {
+            // errors up to the special byte count (see vector_utf8_run()); for
+            // k = 31, 2u << k is 0 and the mask has all bits set
+            const auto k = static_cast<unsigned>(count_trailing_zeros(static_cast<std::uint64_t>(special_bits)));
+            if ((err_bits & ((2u << k) - 1u)) == 0)
+            {
+                block_out = block + k;
+                return true;
+            }
+            block_out = block;
+            return false;
+        }
+        if (err_bits != 0)
+        {
+            block_out = block;
+            return false;
+        }
+        prev = in;
+        block += 32;
+    }
+    if (e - block >= 16)
+    {
+        const __m128i in = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(block))); // NOLINT(bugprone-casting-through-void)
+        const __m128i err = utf8_errors_avx2_16(in, _mm256_extracti128_si256(prev, 1), t1h_16, t1l_16, t2h_16);
+        const auto special_bits = static_cast<unsigned>(_mm_movemask_epi8(string_specials_avx2_16(in)));
+        const auto err_bits = ~static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(err, _mm_setzero_si128()))) & 0xFFFFu;
+        if (special_bits != 0)
+        {
+            const auto k = static_cast<unsigned>(count_trailing_zeros(static_cast<std::uint64_t>(special_bits)));
+            if ((err_bits & ((2u << k) - 1u)) == 0)
+            {
+                block_out = block + k;
+                return true;
+            }
+        }
+        else if (err_bits == 0)
+        {
+            block += 16;
+        }
+    }
+    block_out = block;
+    return false;
+}
+
+#endif
+
 /*!
 @brief the run of plain string bytes and well-formed UTF-8 at p (a character
        boundary), 16 bytes per step
@@ -12796,10 +13162,17 @@ to it. Returns true with @a block at that byte; returns false with @a block at
 the start of the 16 bytes where the check found ill-formed UTF-8 or where
 fewer than 16 bytes are left, for the caller to finish one sequence at a time.
 Out of line, so that no constants of the check occupy registers in the
-caller's loop. On x86-64, it is compiled for SSSE3 (see cpu_has_ssse3()).
+caller's loop. On x86-64, it is compiled for SSSE3 (see cpu_has_ssse3()), and
+hands runs of 32 bytes or more to vector_utf8_run_avx2() where the CPU has AVX2.
 */
 JSON_SCAN_SSSE3_TARGET JSON_HEDLEY_NEVER_INLINE inline bool vector_utf8_run(const unsigned char* p, const unsigned char* e, const unsigned char*& block_out) noexcept
 {
+#if JSON_SCAN_AVX2_DISPATCH
+    if (e - p >= 32 && cpu_has_avx2())
+    {
+        return vector_utf8_run_avx2(p, e, block_out);
+    }
+#endif
     using lookup = utf8_lookup4<>;
     const unsigned char* block = p;
 #if JSON_SCAN_NEON
@@ -12964,6 +13337,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/macro_scope.hpp>
 
+// #include <nlohmann/detail/meta/cpp_future.hpp>
+
 
 // Optional SIMD backend for bulk UTF-8 validation. This is an opt-in external
 // dependency: nlohmann/json itself stays header-only and the C++11 scalar
@@ -13010,6 +13385,19 @@ inline std::uint64_t swar_string_special(std::uint64_t v) noexcept
     // only removes bytes from 0x80, and `v & high` flags those anyway, so it
     // can be dropped. Clang finds this reduction itself; GCC does not.
     return ((q - ones) | (b - ones) | (v - 0x2020202020202020ull) | v) & high;
+}
+
+// SWAR helper: return a word whose high bit is set in every byte of @a v that
+// is a string delimiter ('"', '\\', or control char < 0x20); zero if the 8 bytes
+// can be accepted as part of a string without processing. Non-ASCII bytes
+// (>= 0x80) are let through.
+inline std::uint64_t swar_string_delimiter(std::uint64_t v) noexcept
+{
+    constexpr std::uint64_t ones = 0x0101010101010101ull;
+    constexpr std::uint64_t high = 0x8080808080808080ull;
+    const std::uint64_t q = v ^ 0x2222222222222222ull; // '"'  (0x22)
+    const std::uint64_t b = v ^ 0x5C5C5C5C5C5C5C5Cull; // '\\' (0x5C)
+    return ((q - ones) | (b - ones) | (v - 0x2020202020202020ull)) & ~v & high;
 }
 
 // return the index of the first is_string_special() byte in [data, data+n), or
@@ -13171,6 +13559,147 @@ inline std::size_t validate_one_utf8(const unsigned char* data, std::size_t avai
     return 0; // invalid, incomplete, or must be diagnosed by the byte path
 }
 
+// A 256-entry lookup table whose entry c is Entry::at(c), built at compile
+// time from the rule in Entry, so that only the bytes that matter are spelled
+// out (after serializer::make_ascii_copyable()).
+template<typename T, typename Entry, std::size_t... Is>
+constexpr std::array<T, 256> make_byte_table(index_sequence<Is...> /*unused*/) noexcept
+{
+    return {{ Entry::at(static_cast<unsigned char>(Is))... }};
+}
+
+// The rule of utf8_dfa_table(); the states are described there.
+struct utf8_dfa_entry
+{
+    static constexpr bool in(const unsigned char c, const unsigned lo, const unsigned hi) noexcept
+    {
+        return c >= lo && c <= hi;
+    }
+
+    // NOLINTBEGIN(readability-avoid-nested-conditional-operator): a constant expression of C++11
+    // the state after byte c between sequences (state 6)
+    static constexpr std::uint64_t first(const unsigned char c) noexcept
+    {
+        return c < 0x80 ? 6u
+               : in(c, 0xC2, 0xDF) ? 12u
+               : c == 0xE0 ? 30u
+               : c == 0xED ? 36u
+               : in(c, 0xE1, 0xEF) ? 18u
+               : c == 0xF0 ? 42u
+               : in(c, 0xF1, 0xF3) ? 24u
+               : c == 0xF4 ? 48u
+               : 0u; // 0x80-0xC1 and 0xF5-0xFF
+    }
+
+    // the state after byte c in state s
+    static constexpr std::uint64_t next(const unsigned s, const unsigned char c) noexcept
+    {
+        return s == 6 ? first(c)
+               : s == 12 ? (in(c, 0x80, 0xBF) ? 6u : 0u)
+               : s == 18 ? (in(c, 0x80, 0xBF) ? 12u : 0u)
+               : s == 24 ? (in(c, 0x80, 0xBF) ? 18u : 0u)
+               : s == 30 ? (in(c, 0xA0, 0xBF) ? 12u : 0u)
+               : s == 36 ? (in(c, 0x80, 0x9F) ? 12u : 0u)
+               : s == 42 ? (in(c, 0x90, 0xBF) ? 18u : 0u)
+               : s == 48 ? (in(c, 0x80, 0x8F) ? 18u : 0u)
+               : 0u;
+    }
+    // NOLINTEND(readability-avoid-nested-conditional-operator)
+
+    // the next state of every state s on byte c, at bit offset s (the error
+    // state 0 is absorbing, so its bits stay 0)
+    static constexpr std::uint64_t at(const unsigned char c) noexcept
+    {
+        return (next(6, c) << 6) | (next(12, c) << 12) | (next(18, c) << 18) | (next(24, c) << 24)
+               | (next(30, c) << 30) | (next(36, c) << 36) | (next(42, c) << 42) | (next(48, c) << 48);
+    }
+};
+
+/*!
+@brief the transition table of the UTF-8 DFA of utf8_dfa_run() and utf8_dfa_prefix()
+
+They accept exactly what validate_one_utf8() accepts. This is a shift-based
+DFA (after Per Vognsen; see also https://orlp.net/blog/utf8-dfa/): a state is
+6 times its number, and table[b] holds, for every state s, the next state on
+byte b at bit offset s. One step is a load and a shift without a branch on the
+byte. On CJK text, it made the lexer and the serializer without SSE2/NEON 30%
+faster and the BON8 reader 15% faster than a loop over validate_one_utf8()
+(Apple M, Apple Clang).
+
+The states are 0 (error, absorbing), 6 (between sequences), 12/18/24 (1/2/3
+continuation bytes of 0x80-0xBF missing), and the states after the lead bytes
+that restrict the second byte: 30 (0xE0: 0xA0-0xBF), 36 (0xED: 0x80-0x9F), 42
+(0xF0: 0x90-0xBF), and 48 (0xF4: 0x80-0x8F). The table is built at compile
+time from utf8_dfa_entry. The test "UTF-8 DFA" in unit-class_lexer.cpp checks
+every entry of the table.
+*/
+inline const std::uint64_t* utf8_dfa_table() noexcept
+{
+    // constant-initialized from the rule: no runtime loop, no guard
+    static constexpr std::array<std::uint64_t, 256> table = make_byte_table<std::uint64_t, utf8_dfa_entry>(make_index_sequence<256> {});
+    return table.data();
+}
+
+/*!
+@brief validate a run of non-ASCII bytes as UTF-8
+
+Validates [p, e) up to the first byte below 0x80 (see utf8_dfa_table()).
+@return the end of the run (@a e or a byte below 0x80) if it consists of
+        complete well-formed UTF-8 sequences, otherwise nullptr
+
+It stops at the first ill-formed byte: the serializer's error handlers scan
+again after every ill-formed byte, and scanning on to the end of the run would
+make them quadratic. Without the position of the error, it is faster than
+utf8_dfa_prefix(), which made the lexer 15% slower on CJK text.
+*/
+JSON_HEDLEY_NEVER_INLINE inline const unsigned char* utf8_dfa_run(const unsigned char* p, const unsigned char* e) noexcept
+{
+    const std::uint64_t* const table = utf8_dfa_table();
+    std::uint64_t state = 6;
+    while (p != e && *p >= 0x80u)
+    {
+        // a shift uses only the low 6 bits of its count on x86-64 and ARM64, so
+        // the mask is free there
+        state = table[*p] >> (state & 63u);
+        ++p;
+        if (JSON_HEDLEY_UNLIKELY((state & 63u) == 0))
+        {
+            return nullptr;
+        }
+    }
+    return (state & 63u) == 6 ? p : nullptr;
+}
+
+/*!
+@brief the end of the longest well-formed UTF-8 prefix of a run of non-ASCII bytes
+
+Validates [p, e) up to the first byte below 0x80 (see utf8_dfa_table()) and
+returns the end of the longest prefix that consists of complete well-formed
+UTF-8 sequences. The whole run was valid if the result is @a e or points to a
+byte below 0x80; otherwise it points to the lead byte of the first ill-formed or
+incomplete sequence. Like utf8_dfa_run(), it stops at the first ill-formed byte.
+*/
+JSON_HEDLEY_NEVER_INLINE inline const unsigned char* utf8_dfa_prefix(const unsigned char* p, const unsigned char* e) noexcept
+{
+    const std::uint64_t* const table = utf8_dfa_table();
+    std::uint64_t state = 6;
+    const unsigned char* last = p; // the end of the last complete sequence
+    while (p != e && *p >= 0x80u)
+    {
+        // a shift uses only the low 6 bits of its count on x86-64 and ARM64, so
+        // the mask is free there
+        state = table[*p] >> (state & 63u);
+        ++p;
+        const std::uint64_t current = state & 63u;
+        if (JSON_HEDLEY_UNLIKELY(current == 0))
+        {
+            break;
+        }
+        last = (current == 6) ? p : last;
+    }
+    return last;
+}
+
 // Return the length of the longest prefix of [data, data+n) that consists of
 // ASCII characters and complete well-formed UTF-8 sequences; n if all of it is
 // valid UTF-8. Unlike scalar_string_bulk_run(), quotes, escapes, and control
@@ -13198,12 +13727,12 @@ inline std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) n
             continue;
         }
 
-        const std::size_t seq = validate_one_utf8(data + pos, n - pos);
-        if (seq == 0)
+        const unsigned char* const last = utf8_dfa_prefix(data + pos, data + n);
+        pos = static_cast<std::size_t>(last - data);
+        if (pos != n && *last >= 0x80u)
         {
             break; // ill-formed or truncated
         }
-        pos += seq;
     }
     return pos;
 }
@@ -13388,18 +13917,14 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t scalar_string_bulk_run(const unsigned char
         }
 #endif
 #if !JSON_SCAN_VECTOR_UTF8 || JSON_SCAN_SSSE3_DISPATCH
-        // a run of multi-byte sequences (e.g. CJK text) is validated sequence
-        // by sequence without searching for the next special byte in between
-        do
+        // a run of multi-byte sequences (e.g. CJK text) is validated as a whole
+        const unsigned char* const run_end = utf8_dfa_run(p, e);
+        if (JSON_HEDLEY_UNLIKELY(run_end == nullptr))
         {
-            const std::size_t seq = validate_one_utf8(p, static_cast<std::size_t>(e - p));
-            if (seq == 0)
-            {
-                return static_cast<std::size_t>(p - data); // ill-formed or truncated: let the byte path diagnose it
-            }
-            p += seq;
+            // ill-formed or truncated: let the byte path diagnose it
+            return static_cast<std::size_t>(utf8_dfa_prefix(p, e) - data);
         }
-        while (p != e && *p >= 0x80u);
+        p = run_end;
 #endif
     }
     return static_cast<std::size_t>(p - data);
@@ -13410,17 +13935,10 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t scalar_string_bulk_run(const unsigned char
 // bytes are *not* stops here - the whole run is handed to simdutf), or n.
 inline std::size_t find_string_delimiter(const unsigned char* data, std::size_t n) noexcept
 {
-    constexpr std::uint64_t ones = 0x0101010101010101ull;
-    constexpr std::uint64_t high = 0x8080808080808080ull;
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8)
     {
-        const std::uint64_t v = read_eight_bytes(data + i);
-        const std::uint64_t q = v ^ 0x2222222222222222ull;
-        const std::uint64_t b = v ^ 0x5C5C5C5C5C5C5C5Cull;
-        const std::uint64_t hit = ((q - ones) & ~q & high)
-                                  | ((b - ones) & ~b & high)
-                                  | ((v - 0x2020202020202020ull) & ~v & high);
+        const std::uint64_t hit = swar_string_delimiter(read_eight_bytes(data + i));
         if (hit != 0)
         {
             // the lowest flagged byte is the first delimiter (see find_string_special())
@@ -13494,6 +14012,54 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t lexer_string_bulk_run(const unsigned char*
 #endif
 }
 
+struct simple_escape_entry
+{
+    // at most one term is nonzero
+    static constexpr std::uint8_t at(const unsigned char c) noexcept
+    {
+        return static_cast<std::uint8_t>(
+                   (c == '"' ? '"' : 0)
+                   | (c == '\\' ? '\\' : 0)
+                   | (c == '/' ? '/' : 0)
+                   | (c == 'b' ? '\b' : 0)
+                   | (c == 'f' ? '\f' : 0)
+                   | (c == 'n' ? '\n' : 0)
+                   | (c == 'r' ? '\r' : 0)
+                   | (c == 't' ? '\t' : 0));
+    }
+};
+
+// The character that the simple escape backslash-@a c stands for ('"', the
+// backslash, '/', 'b', 'f', 'n', 'r', 't'), or 0 for any other @a c ('u'
+// included). One table lookup instead of a switch: in text made of escapes,
+// the switch's jump mispredicts on most escapes (simdjson's escape_map).
+inline unsigned char simple_escape(const unsigned char c) noexcept
+{
+    // constant-initialized from the rule: no runtime loop, no guard
+    static constexpr std::array<std::uint8_t, 256> simple_escape_table = make_byte_table<std::uint8_t, simple_escape_entry>(make_index_sequence<256> {});
+    return simple_escape_table[c];
+}
+
+// The value of the hex digit @a c ('0'..'9', 'A'..'F', 'a'..'f'), or 0xFF for
+// any other byte.
+struct hex_digit_entry
+{
+    static constexpr std::uint8_t at(const unsigned char c) noexcept
+    {
+        return (c >= '0' && c <= '9') ? static_cast<std::uint8_t>(c - '0') : upper(c);
+    }
+
+    static constexpr std::uint8_t upper(const unsigned char c) noexcept
+    {
+        return (c >= 'A' && c <= 'F') ? static_cast<std::uint8_t>(c - 'A' + 10) : lower(c);
+    }
+
+    static constexpr std::uint8_t lower(const unsigned char c) noexcept
+    {
+        return (c >= 'a' && c <= 'f') ? static_cast<std::uint8_t>(c - 'a' + 10) : 0xFF;
+    }
+};
+
 // Decode the 4 hex digits at [data, data+4) - the digits following a `\u`
 // escape - into a codepoint 0x0000..0xFFFF via one table lookup per byte
 // (after yyjson's read_hex_u16), or return -1 if any of the 4 bytes is not a
@@ -13504,27 +14070,8 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t lexer_string_bulk_run(const unsigned char*
 // unaffected by this fast path.
 inline int hex_codepoint(const unsigned char* data) noexcept
 {
-    static const std::array<std::uint8_t, 256> hex_digit_table = // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-    {
-        {
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 00..0F
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 10..1F
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 20..2F
-            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 30..3F ('0'..'9')
-            0xFF, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 40..4F ('A'..'F')
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 50..5F
-            0xFF, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 60..6F ('a'..'f')
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 70..7F
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 80..8F
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 90..9F
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // A0..AF
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // B0..BF
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // C0..CF
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // D0..DF
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // E0..EF
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF  // F0..FF
-        }
-    };
+    // constant-initialized from the rule: no runtime loop, no guard
+    static constexpr std::array<std::uint8_t, 256> hex_digit_table = make_byte_table<std::uint8_t, hex_digit_entry>(make_index_sequence<256> {});
 
     const std::uint8_t d0 = hex_digit_table[data[0]];
     const std::uint8_t d1 = hex_digit_table[data[1]];
@@ -14078,86 +14625,57 @@ class lexer : public lexer_base<BasicJsonType>
                 // escapes
                 case '\\':
                 {
-                    switch (get())
+                    // one table lookup for the simple escapes instead of a
+                    // switch, whose jump mispredicts in text made of escapes
+                    const char_int_type escape = get();
+                    unsigned char simple = 0;
+                    if (JSON_HEDLEY_LIKELY(escape != char_traits<char_type>::eof()))
                     {
-                        // quotation mark
-                        case '\"':
-                            add_string_char(keep, '\"');
-                            break;
-                        // reverse solidus
-                        case '\\':
-                            add_string_char(keep, '\\');
-                            break;
-                        // solidus
-                        case '/':
-                            add_string_char(keep, '/');
-                            break;
-                        // backspace
-                        case 'b':
-                            add_string_char(keep, '\b');
-                            break;
-                        // form feed
-                        case 'f':
-                            add_string_char(keep, '\f');
-                            break;
-                        // line feed
-                        case 'n':
-                            add_string_char(keep, '\n');
-                            break;
-                        // carriage return
-                        case 'r':
-                            add_string_char(keep, '\r');
-                            break;
-                        // tab
-                        case 't':
-                            add_string_char(keep, '\t');
-                            break;
+                        // a byte: the adapters deliver UTF-8 code units
+                        simple = simple_escape(static_cast<unsigned char>(escape));
+                    }
+                    if (simple != 0)
+                    {
+                        add_string_char(keep, simple);
+                    }
+                    else if (JSON_HEDLEY_LIKELY(escape == 'u'))
+                    {
+                        const int codepoint1 = get_codepoint();
+                        int codepoint = codepoint1; // start with codepoint1
 
-                        // unicode escapes
-                        case 'u':
+                        if (JSON_HEDLEY_UNLIKELY(codepoint1 == -1))
                         {
-                            const int codepoint1 = get_codepoint();
-                            int codepoint = codepoint1; // start with codepoint1
+                            error_message = "invalid string: '\\u' must be followed by 4 hex digits";
+                            return token_type::parse_error;
+                        }
 
-                            if (JSON_HEDLEY_UNLIKELY(codepoint1 == -1))
+                        // check if code point is a high surrogate
+                        if (0xD800 <= codepoint1 && codepoint1 <= 0xDBFF)
+                        {
+                            // expect next \uxxxx entry
+                            if (JSON_HEDLEY_LIKELY(get() == '\\' && get() == 'u'))
                             {
-                                error_message = "invalid string: '\\u' must be followed by 4 hex digits";
-                                return token_type::parse_error;
-                            }
+                                const int codepoint2 = get_codepoint();
 
-                            // check if code point is a high surrogate
-                            if (0xD800 <= codepoint1 && codepoint1 <= 0xDBFF)
-                            {
-                                // expect next \uxxxx entry
-                                if (JSON_HEDLEY_LIKELY(get() == '\\' && get() == 'u'))
+                                if (JSON_HEDLEY_UNLIKELY(codepoint2 == -1))
                                 {
-                                    const int codepoint2 = get_codepoint();
+                                    error_message = "invalid string: '\\u' must be followed by 4 hex digits";
+                                    return token_type::parse_error;
+                                }
 
-                                    if (JSON_HEDLEY_UNLIKELY(codepoint2 == -1))
-                                    {
-                                        error_message = "invalid string: '\\u' must be followed by 4 hex digits";
-                                        return token_type::parse_error;
-                                    }
-
-                                    // check if codepoint2 is a low surrogate
-                                    if (JSON_HEDLEY_LIKELY(0xDC00 <= codepoint2 && codepoint2 <= 0xDFFF))
-                                    {
-                                        // overwrite codepoint
-                                        codepoint = static_cast<int>(
-                                                        // high surrogate occupies the most significant 22 bits
-                                                        (static_cast<unsigned int>(codepoint1) << 10u)
-                                                        // low surrogate occupies the least significant 15 bits
-                                                        + static_cast<unsigned int>(codepoint2)
-                                                        // there is still the 0xD800, 0xDC00, and 0x10000 noise
-                                                        // in the result, so we have to subtract with:
-                                                        // (0xD800 << 10) + DC00 - 0x10000 = 0x35FDC00
-                                                        - 0x35FDC00u);
-                                    }
-                                    else
-                                    {
-                                        error_message = "invalid string: surrogate U+D800..U+DBFF must be followed by U+DC00..U+DFFF";
-                                        return token_type::parse_error;
-                                    }
+                                // check if codepoint2 is a low surrogate
+                                if (JSON_HEDLEY_LIKELY(0xDC00 <= codepoint2 && codepoint2 <= 0xDFFF))
+                                {
+                                    // overwrite codepoint
+                                    codepoint = static_cast<int>(
+                                                    // high surrogate occupies the most significant 22 bits
+                                                    (static_cast<unsigned int>(codepoint1) << 10u)
+                                                    // low surrogate occupies the least significant 15 bits
+                                                    + static_cast<unsigned int>(codepoint2)
+                                                    // there is still the 0xD800, 0xDC00, and 0x10000 noise
+                                                    // in the result, so we have to subtract with:
+                                                    // (0xD800 << 10) + DC00 - 0x10000 = 0x35FDC00
+                                                    - 0x35FDC00u);
                                 }
                                 else
                                 {
@@ -14167,26 +14685,29 @@ class lexer : public lexer_base<BasicJsonType>
                             }
                             else
                             {
-                                if (JSON_HEDLEY_UNLIKELY(0xDC00 <= codepoint1 && codepoint1 <= 0xDFFF))
-                                {
-                                    error_message = "invalid string: surrogate U+DC00..U+DFFF must follow U+D800..U+DBFF";
-                                    return token_type::parse_error;
-                                }
+                                error_message = "invalid string: surrogate U+D800..U+DBFF must be followed by U+DC00..U+DFFF";
+                                return token_type::parse_error;
                             }
-
-                            // the result of the above calculation yields a proper codepoint
-                            JSON_ASSERT(0x00 <= codepoint && codepoint <= 0x10FFFF);
-
-                            // translate codepoint into bytes
-                            add_codepoint(keep, codepoint);
-
-                            break;
+                        }
+                        else
+                        {
+                            if (JSON_HEDLEY_UNLIKELY(0xDC00 <= codepoint1 && codepoint1 <= 0xDFFF))
+                            {
+                                error_message = "invalid string: surrogate U+DC00..U+DFFF must follow U+D800..U+DBFF";
+                                return token_type::parse_error;
+                            }
                         }
 
-                        // other characters after escape
-                        default:
-                            error_message = "invalid string: forbidden character after backslash";
-                            return token_type::parse_error;
+                        // the result of the above calculation yields a proper codepoint
+                        JSON_ASSERT(0x00 <= codepoint && codepoint <= 0x10FFFF);
+
+                        // translate codepoint into bytes
+                        add_codepoint(keep, codepoint);
+                    }
+                    else
+                    {
+                        error_message = "invalid string: forbidden character after backslash";
+                        return token_type::parse_error;
                     }
 
                     break;
@@ -16835,6 +17356,24 @@ class object_key_index
     std::size_t mask = 0;
 };
 
+/// whether objects keep their elements in a vector and a key can be hashed,
+/// so that a big object can find the keys it has in a hash table instead of
+/// searching all of them
+template<typename ObjectType, typename StringType>
+using detect_emplace_new_key = decltype(std::declval<ObjectType&>().emplace_new_key(std::declval<const StringType&>(), std::declval<typename ObjectType::mapped_type>()));
+template<typename StringType>
+using detect_hash = decltype(std::hash<StringType>()(std::declval<const StringType&>()));
+// std::hash is only named once the object can hold the keys in a vector:
+// VS 2015 static-asserts on std::hash of a type without one instead of
+// reporting a substitution failure
+template<typename ObjectType, typename StringType, bool = is_detected<detect_emplace_new_key, ObjectType, StringType>::value>
+struct detect_indexable_keys : std::false_type {};
+template<typename ObjectType, typename StringType>
+struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_hash, StringType> {};
+
+/// the number of keys from which an object looks them up in a hash table
+JSON_INLINE_VARIABLE constexpr std::size_t key_index_threshold = 64;
+
 /*!
 @brief SAX implementation to create a JSON value from SAX events
 
@@ -16845,7 +17384,7 @@ an entry for each open array or object. The parser of the text formats, for
 which the size of a container is not known up front, collects the elements of
 an array and the members of an `ordered_json` object on a stack and moves them
 into a container of the exact size (with @a Collect, as basic_json's own parse
-functions use it); the binary readers use the plain
+functions use it); the binary readers use
 @ref json_sax_dom_binary_parser instead.
 
 After successful parsing, the value that is passed by reference to the
@@ -16925,6 +17464,21 @@ class json_sax_dom_parser : public json_sax_dom_error_state
         // so hand the buffer over instead of copying it
         handle_value(std::move(val));
         return true;
+    }
+
+    /// a string value from [first, first + length), constructed in place
+    /// (what string() does with a string that was collected first)
+    bool string_chars(const char* first, const std::size_t length)
+    {
+        handle_value(string_t(first, length));
+        return true;
+    }
+
+    /// a key from [first, first + length), constructed in place
+    bool key_chars(const char* first, const std::size_t length)
+    {
+        string_t k(first, length);
+        return key(k);
     }
 
     bool binary(binary_t& val)
@@ -17034,20 +17588,6 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     using object_t = typename BasicJsonType::object_t;
     using array_t = typename BasicJsonType::array_t;
 
-    /// whether objects keep their elements in a vector and a key can be hashed,
-    /// so that a big object can find the keys it has in a hash table instead of
-    /// searching all of them
-    template<typename ObjectType, typename StringType>
-    using detect_emplace_new_key = decltype(std::declval<ObjectType&>().emplace_new_key(std::declval<const StringType&>(), std::declval<typename ObjectType::mapped_type>()));
-    template<typename StringType>
-    using detect_hash = decltype(std::hash<StringType>()(std::declval<const StringType&>()));
-    // std::hash is only named once the object can hold the keys in a vector:
-    // VS 2015 static-asserts on std::hash of a type without one instead of
-    // reporting a substitution failure
-    template<typename ObjectType, typename StringType, bool = is_detected<detect_emplace_new_key, ObjectType, StringType>::value>
-    struct detect_indexable_keys : std::false_type {};
-    template<typename ObjectType, typename StringType>
-    struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_hash, StringType> {};
     static constexpr bool indexed_keys = detect_indexable_keys<object_t, string_t>::value;
 
     /// what a frame holds for objects that are kept in a vector: the key index
@@ -17237,9 +17777,6 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     }
 
     static void release_key_index(const frame& /*f*/, std::false_type /*indexed*/) noexcept {}
-
-    /// the number of keys from which an object looks them up in a hash table
-    static constexpr std::size_t key_index_threshold = 64;
 
     /// add @a key to the object of @a f (or find it, if it is there), searching it in std::map
     static BasicJsonType* insert_key(frame& f, string_t&& key, std::false_type /*indexed*/)
@@ -17540,8 +18077,11 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     }
 
     /// the number of members an object collects on the stack before it
-    /// switches to storing them directly
-    static constexpr std::size_t object_buffer_limit = 32;
+    /// switches to storing them directly; both collect_member() and a stored
+    /// object below key_index_threshold search their keys linearly, so the
+    /// object stays on the stack as long as a linear search is cheap, and a
+    /// spilled object looks up its keys in a hash table right away
+    static constexpr std::size_t object_buffer_limit = key_index_threshold;
 
     void reserve_members()
     {
@@ -17792,9 +18332,13 @@ number of elements up front. Binary formats announce the size of their
 containers (CBOR, MessagePack, BSON and BON8 do, and so do the optimized
 containers of UBJSON and BJData), so they store each value directly in its
 container, and the bookkeeping of the collecting parser would be pure
-overhead for them. This is the plain parser: the structure or hierarchy of the
-JSON value is managed by the stack `ref_stack` which contains a pointer to the
-respective array or object for each recursion depth.
+overhead for them. The structure or hierarchy of the JSON value is managed by
+the stack `ref_stack` which contains a pointer to the respective array or
+object for each recursion depth. An object type that keeps its members in a
+vector (ordered_map) would scan them for every key, so an object that reaches
+@ref key_index_threshold members gets a key index (@ref object_key_index); the
+indexes of the open objects are kept on a stack, one entry per open object.
+Objects of any other type pay nothing for it.
 
 After successful parsing, the value that is passed by reference to the
 constructor contains the parsed value.
@@ -17811,6 +18355,12 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
     using string_t = typename BasicJsonType::string_t;
     using binary_t = typename BasicJsonType::binary_t;
     using lexer_t = lexer<BasicJsonType, InputAdapterType>;
+
+    /// whether objects keep their members in a vector and look keys up in a hash table
+    static constexpr bool uses_key_index() noexcept
+    {
+        return indexed_keys;
+    }
 
     /*!
     @param[in,out] r  reference to a JSON value that is manipulated while
@@ -17877,6 +18427,7 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
     bool start_object(std::size_t len)
     {
         ref_stack.push_back(handle_value(BasicJsonType::value_t::object));
+        push_key_index(std::integral_constant<bool, indexed_keys> {});
 
 #if JSON_DIAGNOSTIC_POSITIONS
         // Ensure this is after the call to handle_value to ensure correct start position.
@@ -17893,7 +18444,7 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
 
         // add null at the given key and store the reference for later; the
         // key is moved, as the lexer starts the next token with reset()
-        object_element = &(ref_stack.back()->m_data.m_value.object->operator[](std::move(val)));
+        object_element = insert_key(*ref_stack.back()->m_data.m_value.object, std::move(val), std::integral_constant<bool, indexed_keys> {});
         return true;
     }
 
@@ -17907,6 +18458,7 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
 #endif
 
         ref_stack.back()->set_parents();
+        release_key_index(std::integral_constant<bool, indexed_keys> {});
         ref_stack.pop_back();
         return true;
     }
@@ -17948,6 +18500,9 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
     }
 
   private:
+    using object_t = typename BasicJsonType::object_t;
+
+    static constexpr bool indexed_keys = detect_indexable_keys<object_t, string_t>::value;
 
     /*!
     @invariant If the ref stack is empty, then the passed value will be the new
@@ -17994,10 +18549,87 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
         return object_element;
     }
 
+    /// open an entry of the key index stack for the object that starts
+    void push_key_index(std::true_type /*indexed*/)
+    {
+        ordered_data.key_indexes.emplace_back();
+    }
+
+    static void push_key_index(std::false_type /*indexed*/) noexcept {}
+
+    /// release the key index of the object that ends
+    void release_key_index(std::true_type /*indexed*/) noexcept
+    {
+        ordered_data.key_indexes.pop_back();
+    }
+
+    static void release_key_index(std::false_type /*indexed*/) noexcept {}
+
+    /// add @a key to @a obj (or find it, if it is there), searching it in std::map
+    static BasicJsonType* insert_key(object_t& obj, string_t&& key, std::false_type /*indexed*/)
+    {
+        return &obj[std::move(key)];
+    }
+
+    /// add @a key to @a obj (or find it, if it is there), searching it in a vector
+    BasicJsonType* insert_key(object_t& obj, string_t&& key, std::true_type /*indexed*/)
+    {
+        if (JSON_HEDLEY_LIKELY(obj.size() < key_index_threshold))
+        {
+            return &obj[std::move(key)];
+        }
+        return insert_key_with_index(obj, std::move(key));
+    }
+
+    /// add @a key to the big object @a obj (or find it, if it is there), using its key index
+    JSON_HEDLEY_NEVER_INLINE
+    BasicJsonType* insert_key_with_index(object_t& obj, string_t&& key)
+    {
+        const std::hash<string_t> hasher {};
+        const std::size_t hash = hasher(key);
+        std::unique_ptr<object_key_index>& index = ordered_data.key_indexes.back();
+        if (JSON_HEDLEY_UNLIKELY(index == nullptr))
+        {
+            // the object outgrew the threshold: hash the keys it has so far
+            // once, and find every key from here on in the index
+            std::vector<std::size_t> hashes;
+            hashes.reserve(obj.size());
+            for (const auto& element : obj)
+            {
+                hashes.push_back(hasher(element.first));
+            }
+            index.reset(new object_key_index(std::move(hashes))); // NOLINT(cppcoreguidelines-owning-memory,modernize-make-unique): std::make_unique is C++14
+        }
+
+        const std::size_t position = index->find(hash, [&obj, &key](std::size_t i)
+        {
+            return (obj.begin() + static_cast<std::ptrdiff_t>(i))->first == key;
+        });
+        if (position != object_key_index::npos)
+        {
+            return &(obj.begin() + static_cast<std::ptrdiff_t>(position))->second;
+        }
+
+        obj.emplace_new_key(key, BasicJsonType());
+        index->add(hash);
+        return &obj.back().second;
+    }
+
     /// the parsed JSON value
     BasicJsonType& root;
     /// stack to model hierarchy of values
     std::vector<BasicJsonType*> ref_stack {};
+    /// what objects in a vector need besides the reference stack (objects that
+    /// find their keys in the container itself need nothing, so they do not
+    /// carry it)
+    struct ordered_data_t
+    {
+        /// the key indexes of the open objects, one entry each: nullptr while
+        /// the object has fewer than key_index_threshold members
+        std::vector<std::unique_ptr<object_key_index>> key_indexes {}; // NOLINT(readability-redundant-member-init)
+    };
+    struct no_ordered_data_t {};
+    typename std::conditional<indexed_keys, ordered_data_t, no_ordered_data_t>::type ordered_data {};
     /// helper to hold the reference for the next object element
     BasicJsonType* object_element = nullptr;
     /// the lexer reference to obtain the current position
@@ -24339,6 +24971,15 @@ struct sax_ignores_number_text : std::false_type {};
 template<typename BasicJsonType, typename InputAdapterType, bool Collect, typename LexerType>
 struct sax_ignores_number_text<json_sax_dom_parser<BasicJsonType, InputAdapterType, Collect, LexerType>> : std::true_type {};
 
+/// whether a SAX handler has string_chars() and key_chars(), which take the
+/// characters of a string without escapes as they are in the input, so that
+/// contiguous_parser need not collect them in a string first
+template<typename SAX>
+struct sax_takes_string_chars : std::false_type {};
+
+template<typename BasicJsonType, typename InputAdapterType, bool Collect, typename LexerType>
+struct sax_takes_string_chars<json_sax_dom_parser<BasicJsonType, InputAdapterType, Collect, LexerType>> : std::true_type {};
+
 template<typename BasicJsonType, typename InputAdapterType>
 struct sax_ignores_number_text<json_sax_dom_callback_parser<BasicJsonType, InputAdapterType>> : std::true_type {};
 
@@ -24895,6 +25536,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/meta/detected.hpp>
 
+// #include <nlohmann/detail/meta/type_traits.hpp>
+
 // #include <nlohmann/detail/value_t.hpp>
 
 
@@ -25348,16 +25991,32 @@ done:
         p = s + lexer_string_bulk_run(s, static_cast<std::size_t>(end - s));
         if (JSON_HEDLEY_LIKELY(p != end && *p == '"'))
         {
-            if (keep_values())
-            {
-                buffer.clear();
-                buffer.append(reinterpret_cast<const char_t*>(s), static_cast<std::size_t>(p - s));
-            }
+            const auto length = static_cast<std::size_t>(p - s);
             ++p;
+            return plain_string(s, length, is_key, conjunction<bool_constant<KeepValues>, sax_takes_string_chars<SAX>> {});
         }
-        else if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
+        if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
         {
             return false;
+        }
+        return is_key ? report(sax->key(buffer)) : report(sax->string(buffer));
+    }
+
+    /// a string without escapes at [s, s + length): the handler constructs
+    /// the string from the characters
+    JSON_HEDLEY_ALWAYS_INLINE bool plain_string(const uchar* s, const std::size_t length, const bool is_key, std::true_type /*direct*/)
+    {
+        const auto* const chars = reinterpret_cast<const char*>(s);
+        return is_key ? report(sax->key_chars(chars, length)) : report(sax->string_chars(chars, length));
+    }
+
+    /// a string without escapes at [s, s + length): collected in buffer
+    JSON_HEDLEY_ALWAYS_INLINE bool plain_string(const uchar* s, const std::size_t length, const bool is_key, std::false_type /*direct*/)
+    {
+        if (keep_values())
+        {
+            buffer.clear();
+            buffer.append(reinterpret_cast<const char_t*>(s), length);
         }
         return is_key ? report(sax->key(buffer)) : report(sax->string(buffer));
     }
@@ -25390,60 +26049,50 @@ done:
             }
             const uchar escape = p[1];
             p += 2;
-            switch (escape)
+            const uchar simple = simple_escape(escape);
+            if (simple != 0)
             {
-                case '"':
-                case '\\':
-                case '/':
-                    add(static_cast<char_t>(escape));
-                    break;
-                case 'b':
-                    add('\b');
-                    break;
-                case 'f':
-                    add('\f');
-                    break;
-                case 'n':
-                    add('\n');
-                    break;
-                case 'r':
-                    add('\r');
-                    break;
-                case 't':
-                    add('\t');
-                    break;
-                case 'u':
+                add(static_cast<char_t>(simple));
+            }
+            else
+            {
+                if (JSON_HEDLEY_UNLIKELY(escape != 'u'))
                 {
-                    if (JSON_HEDLEY_UNLIKELY(end - p < 4))
-                    {
-                        return false;
-                    }
-                    int codepoint = hex_codepoint(p);
-                    if (JSON_HEDLEY_UNLIKELY(codepoint < 0))
-                    {
-                        return false;
-                    }
-                    p += 4;
-                    if (JSON_HEDLEY_UNLIKELY((codepoint & 0xF800) == 0xD800))
-                    {
-                        // a high surrogate must be followed by \u and a low surrogate
-                        if (codepoint >= 0xDC00 || end - p < 6 || p[0] != '\\' || p[1] != 'u')
-                        {
-                            return false;
-                        }
-                        const int low = hex_codepoint(p + 2);
-                        if (low < 0xDC00 || low > 0xDFFF)
-                        {
-                            return false;
-                        }
-                        p += 6;
-                        codepoint = 0x10000 + ((codepoint - 0xD800) << 10) + (low - 0xDC00);
-                    }
-                    add_utf8(codepoint);
-                    break;
-                }
-                default:
                     return false;
+                }
+                if (JSON_HEDLEY_UNLIKELY(end - p < 4))
+                {
+                    return false;
+                }
+                int codepoint = hex_codepoint(p);
+                if (JSON_HEDLEY_UNLIKELY(codepoint < 0))
+                {
+                    return false;
+                }
+                p += 4;
+                if (JSON_HEDLEY_UNLIKELY((codepoint & 0xF800) == 0xD800))
+                {
+                    // a high surrogate must be followed by \u and a low surrogate
+                    if (codepoint >= 0xDC00 || end - p < 6 || p[0] != '\\' || p[1] != 'u')
+                    {
+                        return false;
+                    }
+                    const int low = hex_codepoint(p + 2);
+                    if (low < 0xDC00 || low > 0xDFFF)
+                    {
+                        return false;
+                    }
+                    p += 6;
+                    codepoint = 0x10000 + ((codepoint - 0xD800) << 10) + (low - 0xDC00);
+                }
+                add_utf8(codepoint);
+            }
+            // an escape that directly follows is decoded without scanning for
+            // a run first: the scan would stop at once, and in text made of
+            // escapes (e.g. "\"\\\n") every escape would wait for its loads
+            if (p != end && *p == '\\')
+            {
+                continue;
             }
             const uchar* const run = p;
             p = run + lexer_string_bulk_run(run, static_cast<std::size_t>(end - run));
@@ -29739,6 +30388,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/macro_scope.hpp>
 
+// #include <nlohmann/detail/meta/cpp_future.hpp>
+
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
 namespace detail
@@ -30112,6 +30763,68 @@ class output_string_adapter : public output_adapter_protocol<CharType>
 
   private:
     StringType& str;
+};
+
+/*!
+@brief output adapter for the string that basic_json::dump() returns
+
+A string that grows by appending reallocates and copies its contents each time
+it doubles, and with glibc every new big block is fresh memory that faults in
+page by page. Once a single write of at least 512 characters arrives (a full
+flush of the serializer's buffer or a long string, so the output is at least
+that big), this adapter reserves 1 MiB, and four times as much whenever that is
+not enough, until 64 MiB; beyond that the string grows by itself. Smaller
+outputs never reserve. The capacity is tracked here, as StringType::capacity()
+is not required; a StringType without reserve() just appends.
+*/
+template<typename CharType, typename StringType>
+class output_dump_string_adapter : public output_adapter_protocol<CharType>
+{
+  public:
+    explicit output_dump_string_adapter(StringType& s) noexcept
+        : str(s)
+    {}
+
+    void write_character(CharType c) override
+    {
+        str.push_back(c);
+    }
+
+    void write_characters(const CharType* s, std::size_t length) override
+    {
+        if (JSON_HEDLEY_UNLIKELY(length >= 512))
+        {
+            grow(str.size() + length);
+        }
+        str.append(s, length);
+    }
+
+  private:
+    void grow(const std::size_t needed)
+    {
+        const std::size_t first_reserve = 1048576; // 1 MiB
+        const std::size_t last_reserve = 64 * first_reserve;
+        if (needed > reserved && reserved < last_reserve)
+        {
+            const std::size_t next = reserved == 0 ? first_reserve : reserved * 4;
+            reserved = (std::max)(needed, next);
+            reserve_string(str, reserved, priority_tag<1> {});
+        }
+    }
+
+    template<typename String>
+    static auto reserve_string(String& string, std::size_t n, priority_tag<1> /*unused*/)
+    -> decltype(string.reserve(n), void())
+    {
+        string.reserve(n);
+    }
+
+    template<typename String>
+    static void reserve_string(String& /*string*/, std::size_t /*n*/, priority_tag<0> /*unused*/) noexcept
+    {}
+
+    StringType& str;
+    std::size_t reserved = 0;
 };
 
 /// @brief output sink forwarding to a type-erased output adapter
@@ -36041,22 +36754,37 @@ struct shortest_decimal
     bool has_digit;          ///< whether the shortest decimal is integral * 10 + digit
 };
 
-/// The shortest decimal in the rounding interval of a positive finite double
-/// given by its bits, the closest one if there are several (to_decimal of
-/// Zmij, which keeps the last digit apart: the 15 or 16 digits before it can be
-/// converted without a multiplication by 10 first). Always inlined: GCC
-/// otherwise calls it, and its result goes through memory.
-JSON_HEDLEY_ALWAYS_INLINE shortest_decimal to_shortest(std::uint64_t bits) noexcept
+/// the bit layout of an IEEE 754 binary format: SigBits significand bits
+/// (without the implicit bit) below ExpBits exponent bits
+template<int SigBits, int ExpBits>
+struct binary_format
+{
+    static constexpr unsigned sig_bits = SigBits;
+    static constexpr unsigned exp_mask = (1u << static_cast<unsigned>(ExpBits)) - 1u;
+    static constexpr int exp_offset = (1 << (ExpBits - 1)) - 1 + SigBits; // the bias plus the significand bits
+};
+using binary64_format = binary_format<52, 11>;
+using binary32_format = binary_format<23, 8>;
+
+/// The shortest decimal in the rounding interval of a positive finite number of
+/// the format Format given by its bits, the closest one if there are several
+/// (to_decimal of Zmij, which keeps the last digit apart: the 15 or 16 digits
+/// of a normal double before it, 6 or 7 of a float, can be converted without a
+/// multiplication by 10 first). As in Zmij, the same computation serves both
+/// formats; only the bit layout differs. Always inlined: GCC otherwise calls
+/// it, and its result goes through memory.
+template<typename Format>
+JSON_HEDLEY_ALWAYS_INLINE shortest_decimal to_shortest_of(std::uint64_t bits) noexcept
 {
     constexpr int extra_shift = 9;
-    const auto raw_exp = static_cast<int>((bits >> 52u) & 0x7FFu);
-    std::uint64_t bin_sig = bits & ((std::uint64_t{1} << 52u) - 1);
+    const auto raw_exp = static_cast<int>((bits >> Format::sig_bits) & Format::exp_mask);
+    std::uint64_t bin_sig = bits & ((std::uint64_t{1} << Format::sig_bits) - 1);
     // a power of two has a narrower interval below (except the smallest normal)
     const bool regular = bin_sig != 0 || raw_exp <= 1;
-    const int bin_exp = (raw_exp == 0 ? 1 : raw_exp) - 1075;
+    const int bin_exp = (raw_exp == 0 ? 1 : raw_exp) - Format::exp_offset;
     if (raw_exp != 0)
     {
-        bin_sig |= std::uint64_t{1} << 52u;
+        bin_sig |= std::uint64_t{1} << Format::sig_bits;
     }
     // floor(log10(2^bin_exp)), or floor(log10(3/4 * 2^bin_exp)) for the irregular case
     const int dec_exp = ((bin_exp * 315653) - (regular ? 0 : 131072)) >> 20;
@@ -36098,6 +36826,12 @@ JSON_HEDLEY_ALWAYS_INLINE shortest_decimal to_shortest(std::uint64_t bits) noexc
     return shortest_decimal{integral, dec_exp, static_cast<unsigned char>(digit), !round_up && !round_down};
 }
 
+/// to_shortest_of() for a double given by its bits
+JSON_HEDLEY_ALWAYS_INLINE shortest_decimal to_shortest(std::uint64_t bits) noexcept
+{
+    return to_shortest_of<binary64_format>(bits);
+}
+
 }  // namespace zmij
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END
@@ -36111,8 +36845,8 @@ namespace detail
 
 /*!
 @brief implements binary to decimal floating-point conversion: the shortest
-digits of Zmij (see zmij.hpp) for IEEE 754 binary64 numbers, and the Grisu2
-algorithm for all other formats.
+digits of Zmij (see zmij.hpp) for IEEE 754 binary64 and binary32 numbers, and
+the Grisu2 algorithm for all other formats.
 
 The Grisu2 implementation is a slightly modified version of the reference
 implementation which may be obtained from
@@ -37459,8 +38193,9 @@ inline char* write_short_decimal(char* first, std::uint64_t digits, int exp) noe
 @brief whether FloatType is an IEEE 754 binary64 type (a double, or a long double
 that has the same format, as with MSVC and on Apple's Arm CPUs)
 
-These are the types the conversion of Zmij (see zmij.hpp) is used for; all
-others (binary32, or a format the library does not know) use Grisu2.
+These are the types the conversion of Zmij (see zmij.hpp) is used for with
+write_shortest(); binary32 numbers use it with format_buffer(), and all
+others (e.g. the 80-bit long double of x87) use Grisu2.
 */
 template<typename FloatType>
 constexpr bool has_binary64_format() noexcept
@@ -37474,7 +38209,23 @@ constexpr bool has_binary64_format() noexcept
 template<typename FloatType>
 struct is_binary64 : std::integral_constant<bool, has_binary64_format<FloatType>()> {};
 
-/// a positive finite float (other than binary64): Grisu2 and format_buffer()
+/// whether FloatType is an IEEE 754 binary32 type (a float); these use the
+/// conversion of Zmij as well
+template<typename FloatType>
+constexpr bool has_binary32_format() noexcept
+{
+    return std::numeric_limits<FloatType>::is_iec559
+           && std::numeric_limits<FloatType>::digits == 24
+           && std::numeric_limits<FloatType>::max_exponent == 128
+           && sizeof(FloatType) == sizeof(std::uint32_t);
+}
+
+/// the conversion for a floating-point type: 0 for Grisu2, 1 for Zmij on
+/// binary64, 2 for Zmij on binary32
+template<typename FloatType>
+struct float_conversion : std::integral_constant < int, (has_binary64_format<FloatType>() ? 1 : 0) + (has_binary32_format<FloatType>() ? 2 : 0) > {};
+
+/// a positive finite float (other than binary64 and binary32): Grisu2 and format_buffer()
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
@@ -37528,32 +38279,79 @@ char* write_positive_zmij(char* first, const char* last, FloatType value)
     return first + len;
 }
 
+/// a positive finite binary32 number: the shortest digits (Zmij), laid out by
+/// format_buffer() as the digits of Grisu2 were (only the digits differ: Grisu2
+/// leaves out a decimal on the boundary of the rounding interval and may take
+/// the other one of two equally close decimals)
+template<typename FloatType>
+JSON_HEDLEY_NON_NULL(1, 2)
+JSON_HEDLEY_RETURNS_NON_NULL
+char* write_positive_zmij_binary32(char* first, const char* last, FloatType value)
+{
+    static_assert(has_binary32_format<FloatType>(),
+                  "internal error: this conversion of Zmij needs IEEE 754 binary32 numbers");
+    const zmij::shortest_decimal d = zmij::to_shortest_of<zmij::binary32_format>(bit_cast<std::uint32_t>(value));
+    std::uint64_t digits = d.has_digit ? (d.integral * 10) + d.digit : d.integral;
+    int decimal_exponent = d.has_digit ? d.exponent : d.exponent + 1;
+    while (digits % 10 == 0)
+    {
+        digits /= 10;
+        ++decimal_exponent;
+    }
+    // at most 9 digits (max_digits10), written from the end
+    std::array<char, 9> buf; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): written before read
+    std::size_t start = buf.size();
+    do
+    {
+        buf[--start] = static_cast<char>('0' + (digits % 10));
+        digits /= 10;
+    }
+    while (digits != 0);
+    const auto len = static_cast<int>(buf.size() - start);
+
+    JSON_ASSERT(last - first >= std::numeric_limits<FloatType>::max_digits10 + 6);
+    JSON_ASSERT(last - first >= 2 + 3 + std::numeric_limits<FloatType>::max_digits10);
+    static_cast<void>(last); // (only used in the assertions)
+    std::memcpy(first, buf.data() + start, static_cast<std::size_t>(len));
+    // as write_positive_grisu2()
+    return format_buffer(first, len, decimal_exponent, -4, std::numeric_limits<FloatType>::digits10);
+}
+
+/// a positive finite float of a format without Zmij: Grisu2
+template<typename FloatType>
+JSON_HEDLEY_NON_NULL(1, 2)
+JSON_HEDLEY_RETURNS_NON_NULL
+char* write_positive(char* first, const char* last, FloatType value, std::integral_constant<int, 0> /*grisu2*/)
+{
+    return write_positive_grisu2(first, last, value);
+}
+
 /// a positive finite binary64 number: Zmij (as a long double has the format of
 /// a double here, its bits are those of the double of the same value)
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive(char* first, const char* last, FloatType value, std::true_type /*is_binary64*/)
+char* write_positive(char* first, const char* last, FloatType value, std::integral_constant<int, 1> /*binary64*/)
 {
     return write_positive_zmij(first, last, value);
 }
 
-/// a positive finite float of any other format: Grisu2
+/// a positive finite binary32 number: Zmij
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive(char* first, const char* last, FloatType value, std::false_type /*is_binary64*/)
+char* write_positive(char* first, const char* last, FloatType value, std::integral_constant<int, 2> /*binary32*/)
 {
-    return write_positive_grisu2(first, last, value);
+    return write_positive_zmij_binary32(first, last, value);
 }
 
-/// a positive finite float: Zmij for binary64 numbers, Grisu2 otherwise
+/// a positive finite float: Zmij for binary64 and binary32 numbers, Grisu2 otherwise
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
 char* write_positive(char* first, const char* last, FloatType value)
 {
-    return write_positive(first, last, value, is_binary64<FloatType> {});
+    return write_positive(first, last, value, float_conversion<FloatType> {});
 }
 
 }  // namespace dtoa_impl
@@ -39101,7 +39899,19 @@ class serializer
         {
             flush();
         }
-        std::memcpy(write_buffer.data() + write_buffer_pos, s, length);
+#if defined(__GNUC__) && !defined(__clang__)
+        std::size_t copy_length = length;
+        // GCC knows from the test above that the length is below the size of
+        // the write buffer, and with that bound it may expand the memcpy into
+        // "rep movsq" (seen with -march=x86-64-v3 and -mtune=generic) instead
+        // of calling memcpy. For the short runs written here its start-up cost
+        // is far above that of the call (dump() with ensure_ascii 80 % slower
+        // on Sapphire Rapids), so hide the bound from the optimizer.
+        __asm__("" : "+r"(copy_length));
+#else
+        const std::size_t copy_length = length;
+#endif
+        std::memcpy(write_buffer.data() + write_buffer_pos, s, copy_length);
         write_buffer_pos += length;
     }
 
@@ -42972,7 +43782,7 @@ public:
                   const error_handler_t error_handler = error_handler_t::strict) const
     {
         string_t result;
-        detail::output_string_adapter<char, string_t> string_adapter(result);
+        detail::output_dump_string_adapter<char, string_t> string_adapter(result);
 
         if (indent >= 0)
         {
@@ -48813,10 +49623,14 @@ struct formatter<nlohmann::NLOHMANN_BASIC_JSON_TPL, char> // NOLINT(cert-dcl58-c
 #undef JSON_DTOA_NEON
 #undef JSON_LITTLE_ENDIAN_TARGET
 #undef JSON_BIG_ENDIAN_TARGET
+#undef JSON_SCAN_AVX2_DISPATCH
+#undef JSON_SCAN_AVX2_TARGET
 #undef JSON_SCAN_NEON
 #undef JSON_SCAN_SSE2
 #undef JSON_SCAN_SSSE3
-#undef JSON_SCAN_SSSE3_DISPATCH
+#ifndef JSON_TEST_KEEP_MACROS
+    #undef JSON_SCAN_SSSE3_DISPATCH
+#endif
 #undef JSON_SCAN_SSSE3_TARGET
 #undef JSON_SCAN_VECTOR
 #undef JSON_SCAN_VECTOR_UTF8

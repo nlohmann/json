@@ -484,6 +484,22 @@ TEST_CASE("alternative string type")
     }
 }
 
+TEST_CASE("alternative string type with a big dump")
+{
+    // dump() reserves capacity in the result once the output is big
+    alt_json j = alt_json::array();
+    nlohmann::json reference = nlohmann::json::array();
+    for (int i = 0; i < 300000; ++i)
+    {
+        j.push_back(i);
+        reference.push_back(i);
+    }
+    j.push_back(alt_string(600, 'x'));
+    reference.push_back(std::string(600, 'x'));
+    const std::string expected = reference.dump(2);
+    CHECK(j.dump(2) == expected);
+}
+
 TEST_CASE("alternative string type with json_view")
 {
     // regression test for #5994: basic_json_view::dump() called

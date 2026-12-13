@@ -66,7 +66,8 @@ basic_json(basic_json&& other) noexcept;
      and `std::unordered_multiset` with a `value_type` from which a `basic_json` value can be constructed.
     - **objects**: [`object_t`](object_t.md) and all kinds of compatible associative containers such as `std::map`,
      `std::unordered_map`, `std::multimap`, and `std::unordered_multimap` with a `key_type` compatible to `string_t`
-     and a `value_type` from which a `basic_json` value can be constructed.
+     and a `value_type` from which a `basic_json` value can be constructed. Repeated keys from a `#!cpp std::multimap`
+     or `#!cpp std::unordered_multimap` collapse to the first one, for `json` and `ordered_json` alike.
     - **strings**: `string_t`, string literals, and all compatible string containers can be used. Since version 3.13.0,
       this includes `#!cpp std::u8string` (C++20): its code units are stored as a JSON string and
       [`get<std::u8string>()`](get.md) reads it back (in version 3.12.0, a `#!cpp std::u8string` was stored as an array
@@ -509,7 +510,7 @@ basic_json(basic_json&& other) noexcept;
 
 1. Added in version 1.0.0.
 2. Added in version 1.0.0.
-3. Added in version 2.1.0.
+3. Added in version 2.1.0. Fixed in version 3.13.0 to keep only the first of repeated keys for `ordered_json`; before, all of them were kept.
 4. Added in version 3.1.2. Explicit for different string types if `JSON_USE_IMPLICIT_CONVERSIONS` is `0` since
    version 3.13.0.
 5. Added in version 1.0.0.

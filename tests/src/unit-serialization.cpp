@@ -1717,3 +1717,45 @@ TEST_CASE("runs of multi-byte characters are escaped like the reference under en
         }
     }
 }
+
+TEST_CASE("dump() of outputs around the sizes where the result reserves capacity")
+{
+    // the result reserves 1 MiB from the first write of at least 512
+    // characters, and four times as much whenever that is not enough; the
+    // output must not depend on it
+    const std::size_t mib = 1048576;
+    for (const std::size_t length :
+            {
+                std::size_t{0}, std::size_t{1}, std::size_t{509}, std::size_t{510}, std::size_t{511}, std::size_t{512},
+                std::size_t{513}, std::size_t{1023}, std::size_t{1024}, mib - 3, mib - 2, mib - 1, mib, mib + 1,
+                (4 * mib) - 2, (4 * mib) + 1
+            })
+    {
+        CAPTURE(length)
+        const std::string s(length, 'x');
+        const json j = s;
+        CHECK(j.dump() == "\"" + s + "\"");
+    }
+
+    // many writes of the serializer's buffer, compact and indented
+    for (const std::size_t count :
+            {
+                std::size_t{0}, std::size_t{1}, std::size_t{100}, std::size_t{200000}
+            })
+    {
+        CAPTURE(count)
+        json j = json::array();
+        std::string compact = "[";
+        std::string indented = "[";
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            j.push_back(i);
+            compact += (i == 0 ? "" : ",") + std::to_string(i);
+            indented += (i == 0 ? "\n " : ",\n ") + std::to_string(i);
+        }
+        compact += "]";
+        indented += count == 0 ? "]" : "\n]";
+        CHECK(j.dump() == compact);
+        CHECK(j.dump(1) == indented);
+    }
+}

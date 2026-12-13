@@ -21,6 +21,8 @@ Both overloads have a dedicated `#!cpp const char*` overload, so `#!cpp v.value(
 equivalent) deduce `string_t`, not `const char*`, for their return type and for the comparison used to pick between
 `key` and `default_value`.
 
+A mutable `#!cpp char*` default also selects this overload and returns `string_t`.
+
 ## Template parameters
 
 `T`
