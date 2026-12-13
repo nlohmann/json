@@ -63,7 +63,12 @@
     // json_view.hpp both include it
     #ifndef NLOHMANN_JSON_CPUID_INCLUDED
         #define NLOHMANN_JSON_CPUID_INCLUDED
-        #include <cpuid.h>
+        #ifdef __MINGW32__
+            // (includes <cpuid.h> and undefines its __cpuid macro, which breaks <intrin.h>)
+            #include <intrin.h>
+        #else
+            #include <cpuid.h>
+        #endif
     #endif
     #include <tmmintrin.h>
     #define NLOHMANN_VIEW_SSSE3_DISPATCH 1 // NOLINT(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)

@@ -12808,7 +12808,12 @@ NLOHMANN_JSON_NAMESPACE_END
     // json_view.hpp both include it
     #ifndef NLOHMANN_JSON_CPUID_INCLUDED
         #define NLOHMANN_JSON_CPUID_INCLUDED
-        #include <cpuid.h>
+        #ifdef __MINGW32__
+            // (includes <cpuid.h> and undefines its __cpuid macro, which breaks <intrin.h>)
+            #include <intrin.h>
+        #else
+            #include <cpuid.h>
+        #endif
     #endif
     #include <tmmintrin.h>
     #define JSON_SCAN_SSSE3_DISPATCH 1 // NOLINT(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
@@ -12835,7 +12840,12 @@ NLOHMANN_JSON_NAMESPACE_END
 #if JSON_SCAN_SSE2 && !defined(NLOHMANN_JSON_NO_TARGET_ATTRIBUTE) && !defined(__NVCOMPILER) && !(defined(_WIN32) && !defined(__clang__)) && ((defined(__clang__) && __clang_major__ >= 4) || (defined(__GNUC__) && !defined(__clang__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9)) && !defined(__cpp_modules)))
     #ifndef NLOHMANN_JSON_CPUID_INCLUDED
         #define NLOHMANN_JSON_CPUID_INCLUDED
-        #include <cpuid.h>
+        #ifdef __MINGW32__
+            // (includes <cpuid.h> and undefines its __cpuid macro, which breaks <intrin.h>)
+            #include <intrin.h>
+        #else
+            #include <cpuid.h>
+        #endif
     #endif
     #include <immintrin.h>
     #define JSON_SCAN_AVX2_DISPATCH 1 // NOLINT(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
