@@ -2422,6 +2422,40 @@ TEST_CASE("UTF-8 DFA")
     bad_first_block[1] = 0x80;
     bad_first_block[2] = 0x80;
     check_buf(bad_first_block);
+    // exact 32B non-ASCII string (p == end after vector_utf8_valid_blocks, complete 2B sequence at block boundary)
+    std::vector<unsigned char> exact_32_cyr;
+    for (int i = 0; i < 16; ++i)
+    {
+        exact_32_cyr.push_back(0xD0);
+        exact_32_cyr.push_back(0x90);
+    }
+    check_buf(exact_32_cyr);
+    // <= 16B ASCII prefix followed by non-ASCII (short tail in valid_utf8_prefix_ascii_long)
+    const std::vector<unsigned char> short_ascii_then_cyr =
+    {
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('b'), static_cast<unsigned char>('c'),
+        0xD0, 0x90
+    };
+    check_buf(short_ascii_then_cyr);
+    const std::vector<unsigned char> short_ascii_then_ff =
+    {
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('b'), static_cast<unsigned char>('c'),
+        0xFF
+    };
+    check_buf(short_ascii_then_ff);
+    // >= 16B ASCII prefix ending at exact 16B, and 20B ASCII ending at 0xFF / non-ASCII
+    const std::vector<unsigned char> ascii_16(16, static_cast<unsigned char>('a'));
+    check_buf(ascii_16);
+    std::vector<unsigned char> ascii_20_non_ascii(20, static_cast<unsigned char>('a'));
+    ascii_20_non_ascii.push_back(0xD0);
+    ascii_20_non_ascii.push_back(0x90);
+    check_buf(ascii_20_non_ascii);
+    // 10B ASCII + non-ASCII in 24B buffer (second 8B SWAR word hit on NEON/NO_SIMD)
+    std::vector<unsigned char> ascii_10_cyr_24(10, static_cast<unsigned char>('a'));
+    ascii_10_cyr_24.push_back(0xD0);
+    ascii_10_cyr_24.push_back(0x90);
+    ascii_10_cyr_24.resize(24, static_cast<unsigned char>('b'));
+    check_buf(ascii_10_cyr_24);
 }
 
 TEST_CASE("float_bigint")

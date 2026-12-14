@@ -13324,9 +13324,11 @@ JSON_HEDLEY_NEVER_INLINE inline const unsigned char* utf8_dfa_prefix(const unsig
 }
 
 #if JSON_SCAN_VECTOR_UTF8
-// Back up @a block across any UTF-8 sequence that started before @a block
-// (at most 3 bytes), stopping at @a start. Used after vector_utf8_valid_blocks()
-// so the caller resumes on a character boundary.
+// Back up @a block to the start of a multi-byte UTF-8 sequence that crosses
+// into @a block (at most 3 bytes), stopping at @a start. A complete sequence
+// ending right at @a block is left untouched. Used after
+// vector_utf8_valid_blocks() and vector_utf8_run() so the caller resumes on a
+// character boundary.
 inline const unsigned char* utf8_block_boundary(const unsigned char* start, const unsigned char* block) noexcept
 {
     for (int i = 1; i <= 3 && block - i >= start; ++i)
@@ -13338,28 +13340,15 @@ inline const unsigned char* utf8_block_boundary(const unsigned char* start, cons
         }
         if (c >= 0xC0)
         {
-            block -= i;
+            const int len = 2 + static_cast<int>(c >= 0xE0) + static_cast<int>(c >= 0xF0);
+            if (len > i)
+            {
+                block -= i;
+            }
             break;
         }
     }
     return block;
-}
-
-// Return whether the 16 bytes at @a p contain no byte above 0xF4 (0xF5..0xFF,
-// which are never valid UTF-8 and include BON8's 0xFF string terminator).
-// Checked before calling vector_utf8_valid_blocks() so short non-ASCII BON8
-// strings skip the out-of-line vector setup that would fail on its first block.
-JSON_HEDLEY_ALWAYS_INLINE bool utf8_first_block_has_no_terminator(const unsigned char* p) noexcept
-{
-#if JSON_SCAN_NEON
-    return vmaxvq_u8(vld1q_u8(p)) <= 0xF4u;
-#else
-    // NOLINTBEGIN(portability-simd-intrinsics)
-    const __m128i v = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
-    const __m128i excess = _mm_subs_epu8(v, _mm_set1_epi8(static_cast<char>(-12))); // bytes > 0xF4
-    return _mm_movemask_epi8(_mm_cmpeq_epi8(excess, _mm_setzero_si128())) == 0xFFFF;
-    // NOLINTEND(portability-simd-intrinsics)
-#endif
 }
 #endif
 
@@ -13414,106 +13403,49 @@ JSON_HEDLEY_ALWAYS_INLINE const unsigned char* utf8_skip_ascii_run(const unsigne
     return p;
 }
 
-// Continue valid_utf8_prefix_non_ascii() on long runs (>= 32 bytes remaining,
-// with no byte > 0xF4 in the first 16 bytes) or multi-byte ASCII runs. Kept
-// out of line so valid_utf8_prefix_non_ascii() stays compact on short
-// non-ASCII strings.
-JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_non_ascii_long(const unsigned char* data, const unsigned char* p, const unsigned char* end) noexcept
+// Continue valid_utf8_prefix() after an initial non-ASCII run ended at a
+// multi-byte ASCII run starting at @a p (< @a end, *p < 0x80). Kept out of
+// line so valid_utf8_prefix() stays small when inlined into callers.
+JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_after_non_ascii(const unsigned char* data, const unsigned char* p, const unsigned char* end) noexcept
 {
-    while (p < end)
-    {
-#if JSON_SCAN_VECTOR_UTF8
-        if (*p >= 0x80u)
-        {
-            if (end - p >= 32
-#if JSON_SCAN_SSSE3_DISPATCH
-                    && cpu_has_ssse3()
-#endif
-                    && utf8_first_block_has_no_terminator(p))
-            {
-                const unsigned char* const block = vector_utf8_valid_blocks(p, end);
-                if (block > p)
-                {
-                    p = utf8_block_boundary(p, block);
-                    if (p == end)
-                    {
-                        break;
-                    }
-                }
-            }
-            if (*p >= 0x80u)
-            {
-                p = utf8_dfa_prefix(p, end);
-                if (p == end || *p >= 0x80u)
-                {
-                    break;
-                }
-            }
-        }
-#else
-        if (*p >= 0x80u)
-        {
-            p = utf8_dfa_prefix(p, end);
-            if (p == end || *p >= 0x80u)
-            {
-                break;
-            }
-        }
-#endif
-        p = utf8_skip_ascii_run(p, end);
-        if (p < end && (*p < 0xC2u || *p > 0xF4u))
-        {
-            break;
-        }
-    }
-    return static_cast<std::size_t>(p - data);
-}
-
-// Continue valid_utf8_prefix() from a valid UTF-8 lead byte at @a p (< @a end).
-// Hands long runs (>= 32 bytes remaining, without a byte > 0xF4 in the first
-// 16 bytes) to valid_utf8_prefix_non_ascii_long() and validates short
-// non-ASCII strings directly with the shift-based DFA (utf8_dfa_table())
-// without a second call. Kept out of line so the ASCII fast path stays small.
-JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_non_ascii(const unsigned char* data, const unsigned char* p, const unsigned char* end) noexcept
-{
-#if JSON_SCAN_VECTOR_UTF8
-    if (end - p >= 32 && utf8_first_block_has_no_terminator(p))
-    {
-        return valid_utf8_prefix_non_ascii_long(data, p, end);
-    }
-#endif
-    const std::uint64_t* const table = utf8_dfa_table();
     for (;;)
     {
-        std::uint64_t state = 6;
-        const unsigned char* last = p;
-        while (p != end && *p >= 0x80u)
-        {
-            // a shift uses only the low 6 bits of its count on x86-64 and
-            // ARM64, so the mask is free there
-            state = table[*p] >> (state & 63u);
-            ++p;
-            const std::uint64_t current = state & 63u;
-            if (JSON_HEDLEY_UNLIKELY(current == 0))
-            {
-                return static_cast<std::size_t>(last - data);
-            }
-            last = (current == 6) ? p : last;
-        }
-        if (p == end || (state & 63u) != 6)
-        {
-            return static_cast<std::size_t>(last - data);
-        }
-        // Step past a single ASCII separator (e.g. a space between words);
-        // hand multi-byte ASCII runs to valid_utf8_prefix_non_ascii_long().
-        ++p;
-        if (p == end)
+        p = utf8_skip_ascii_run(p, end);
+        if (p == end || *p < 0xC2u || *p > 0xF4u)
         {
             return static_cast<std::size_t>(p - data);
         }
+        p = utf8_dfa_prefix(p, end);
+        if (p == end || *p >= 0x80u)
+        {
+            return static_cast<std::size_t>(p - data);
+        }
+    }
+}
+
+// Validate a non-ASCII run starting at @a pos (< @a n) directly with
+// utf8_dfa_prefix(), stepping past a single ASCII separator (e.g. a space
+// between words) inline and delegating multi-byte ASCII runs to
+// valid_utf8_prefix_after_non_ascii().
+JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix_run_non_ascii(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
+{
+    const unsigned char* const end = data + n;
+    const unsigned char* p = data + pos;
+    for (;;)
+    {
+        p = utf8_dfa_prefix(p, end);
+        if (JSON_HEDLEY_LIKELY(p == end || *p >= 0x80u))
+        {
+            return static_cast<std::size_t>(p - data);
+        }
+        ++p;
+        if (p == end)
+        {
+            return n;
+        }
         if (*p < 0x80u)
         {
-            return valid_utf8_prefix_non_ascii_long(data, p, end);
+            return valid_utf8_prefix_after_non_ascii(data, p, end);
         }
         if (*p < 0xC2u || *p > 0xF4u)
         {
@@ -13522,36 +13454,22 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_non_ascii(const un
     }
 }
 
-// Stop at an invalid UTF-8 lead byte (e.g. BON8 0xFF) at @a pos, or hand off
-// a valid non-ASCII lead byte to valid_utf8_prefix_non_ascii().
+// Stop at an invalid UTF-8 lead byte (e.g. BON8 0xFF) at @a pos, or validate
+// a valid non-ASCII lead byte.
 JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix_at_non_ascii(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
 {
     if (data[pos] < 0xC2u || data[pos] > 0xF4u)
     {
         return pos;
     }
-    return valid_utf8_prefix_non_ascii(data, data + pos, data + n);
+    return valid_utf8_prefix_run_non_ascii(data, n, pos);
 }
 
-// Return the length of the longest prefix of [data, data+n) that consists of
-// ASCII characters and complete well-formed UTF-8 sequences; n if all of it is
-// valid UTF-8. Unlike scalar_string_bulk_run(), quotes, escapes, and control
-// characters are ordinary characters here. Short ASCII inputs (<= 16 bytes)
-// return in one test; longer ASCII prefixes skip 16 bytes at a time with
-// SSE2/NEON or 8 bytes with SWAR (plus an overlapping tail check), stopping
-// immediately on invalid lead bytes (such as BON8's 0xFF terminator) and
-// handing valid non-ASCII runs to valid_utf8_prefix_non_ascii().
-inline std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) noexcept
+// Scan ASCII runs longer than 16 bytes (or short <= 16-byte inputs containing
+// a non-ASCII byte after byte 0) with SSE2/NEON/SWAR + CTZ. Kept out of line
+// so valid_utf8_prefix() stays small when inlined into callers.
+JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
 {
-    if (n <= 16 && is_short_ascii(data, n))
-    {
-        return n;
-    }
-    if (data[0] >= 0x80u)
-    {
-        return valid_utf8_prefix_at_non_ascii(data, n, 0);
-    }
-    std::size_t pos = 0;
 #if JSON_SCAN_SSE2
     // NOLINTBEGIN(portability-simd-intrinsics)
     while (pos + 16 <= n)
@@ -13582,19 +13500,6 @@ inline std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) n
     }
     // NOLINTEND(portability-simd-intrinsics)
 #elif JSON_SCAN_NEON
-    constexpr std::uint64_t high = 0x8080808080808080ull;
-    // Check the first 8 bytes with SWAR so short BON8 strings ending at
-    // 0xFF avoid NEON nibble-mask extraction, then scan 16 bytes per step.
-    if (n >= 8)
-    {
-        const std::uint64_t bad = read_eight_bytes(data) & high;
-        if (bad != 0)
-        {
-            pos = static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u;
-            return valid_utf8_prefix_at_non_ascii(data, n, pos);
-        }
-        pos = 8;
-    }
     while (pos + 16 <= n)
     {
         const uint8x16_t v = vld1q_u8(data + pos);
@@ -13657,6 +13562,62 @@ inline std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) n
     return pos == n ? n : valid_utf8_prefix_at_non_ascii(data, n, pos);
 }
 
+// Return the length of the longest prefix of [data, data+n) that consists of
+// ASCII characters and complete well-formed UTF-8 sequences; n if all of it is
+// valid UTF-8. Unlike scalar_string_bulk_run(), quotes, escapes, and control
+// characters are ordinary characters here. Inputs starting with a non-ASCII
+// byte go straight to utf8_dfa_prefix(). Short ASCII inputs (<= 16 bytes) and
+// short BON8 ASCII strings (stopping at 0xFF within the first 16 bytes) finish
+// inline; longer ASCII runs continue in valid_utf8_prefix_ascii_long() with
+// SSE2/NEON/SWAR + CTZ.
+JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) noexcept
+{
+    if (n == 0)
+    {
+        return 0;
+    }
+    std::size_t pos = 0;
+    if (data[0] < 0x80u)
+    {
+        if (n <= 16)
+        {
+            return is_short_ascii(data, n) ? n : valid_utf8_prefix_ascii_long(data, n, 0);
+        }
+#if JSON_SCAN_SSE2
+        // NOLINTBEGIN(portability-simd-intrinsics)
+        const __m128i v = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(data))); // NOLINT(bugprone-casting-through-void)
+        const auto mask = static_cast<unsigned int>(_mm_movemask_epi8(v));
+        if (mask == 0)
+        {
+            return valid_utf8_prefix_ascii_long(data, n, 16);
+        }
+        pos = static_cast<std::size_t>(count_trailing_zeros(static_cast<std::uint64_t>(mask)));
+        // NOLINTEND(portability-simd-intrinsics)
+#else
+        constexpr std::uint64_t high = 0x8080808080808080ull;
+        std::uint64_t bad = read_eight_bytes(data) & high;
+        if (bad != 0)
+        {
+            pos = static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u;
+        }
+        else
+        {
+            bad = read_eight_bytes(data + 8) & high;
+            if (bad == 0)
+            {
+                return valid_utf8_prefix_ascii_long(data, n, 16);
+            }
+            pos = 8u + (static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u);
+        }
+#endif
+        if (data[pos] < 0xC2u || data[pos] > 0xF4u)
+        {
+            return pos;
+        }
+    }
+    return valid_utf8_prefix_run_non_ascii(data, n, pos);
+}
+
 // Continue valid_utf8_string() for inputs longer than 16 bytes or containing
 // non-ASCII bytes. Kept out of line so the short-ASCII fast path stays small.
 // Uses vector_utf8_valid_blocks() for >= 32 bytes where available and
@@ -13674,10 +13635,17 @@ JSON_HEDLEY_NEVER_INLINE inline bool valid_utf8_string_slow(const unsigned char*
        )
     {
         p = utf8_block_boundary(data, vector_utf8_valid_blocks(data, end));
-        const auto tail_len = static_cast<std::size_t>(end - p);
-        if (tail_len <= 16 && is_short_ascii(p, tail_len))
+        if (p == end)
         {
             return true;
+        }
+        if (*p < 0x80u)
+        {
+            const auto tail_len = static_cast<std::size_t>(end - p);
+            if (tail_len <= 16 && is_short_ascii(p, tail_len))
+            {
+                return true;
+            }
         }
     }
     else if (n > 16 && data[0] < 0x80u)
@@ -13715,7 +13683,11 @@ checked 16 bytes at a time where the vector check is available.
 */
 inline bool valid_utf8_string(const unsigned char* data, std::size_t n) noexcept
 {
-    if (n <= 16 && is_short_ascii(data, n))
+    if (n == 0)
+    {
+        return true;
+    }
+    if (data[0] < 0x80u && n <= 16 && is_short_ascii(data, n))
     {
         return true;
     }
@@ -13728,23 +13700,7 @@ inline bool valid_utf8_string(const unsigned char* data, std::size_t n) noexcept
 /// time, from the start of a sequence that crosses into the block
 inline const unsigned char* scan_string_finish(const unsigned char* p, const unsigned char* block, const unsigned char* e) noexcept
 {
-    for (int i = 1; i <= 3 && block - i >= p; ++i)
-    {
-        const unsigned char c = block[-i];
-        if (c < 0x80)
-        {
-            break;
-        }
-        if (c >= 0xC0)
-        {
-            const int len = 2 + static_cast<int>(c >= 0xE0) + static_cast<int>(c >= 0xF0);
-            if (len > i)
-            {
-                block -= i;
-            }
-            break;
-        }
-    }
+    block = utf8_block_boundary(p, block);
     for (p = block; p != e;)
     {
         if (*p < 0x80)
