@@ -626,7 +626,7 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
                 {
                     construct_over_null(slot, value_t::array);
                     auto& arr = slot->template get_ref<array_t&>();
-                    arr.reserve(n->len);
+                    detail::reserve_if_possible(arr, n->len, detail::priority_tag<1> {});
                     container = &arr;
                     if (!nav::editable() && n->len != 0 && n->next == n->len + 1u)
                     {

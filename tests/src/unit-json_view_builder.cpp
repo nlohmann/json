@@ -28,6 +28,7 @@ using nlohmann::json;
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -499,6 +500,31 @@ TEST_CASE("json_view builder")
             CHECK(value == counted_json::parse(text));
         }
         CHECK(live_bases() == before);
+    }
+
+    SECTION("an array type without reserve()")
+    {
+        using deque_json = json::with_array_t<std::deque>;
+        using deque_document = nlohmann::basic_json_document<deque_json>;
+        using deque_editable_document = nlohmann::basic_json_document<deque_json, nlohmann::view_mode::editable>;
+
+        const std::string text = R"({"a":[1,-2,3.5,true,false,null,"hi",[],{}],"b":{"x":[1,2],"x":[3,[4]]},"empty":[]})";
+        const auto expected = deque_json::parse(text);
+
+        const built raw = build(text, false, false, false);
+        REQUIRE(raw.ok);
+        const auto direct = nlohmann::detail::view::materialize<deque_json, false>(*raw.data, raw.data->nodes);
+        CHECK(direct == expected);
+
+        const auto doc = deque_document::parse(text);
+        CHECK(doc.root().materialize() == expected);
+        CHECK(doc.root().get<deque_json>() == expected);
+
+        auto editable = deque_editable_document::parse(text);
+        editable.push_back(editable.root()["a"], 42);
+        auto expected_edited = expected;
+        expected_edited["a"].push_back(42);
+        CHECK(editable.root().materialize() == expected_edited);
     }
 
     SECTION("generated documents and damaged copies")
