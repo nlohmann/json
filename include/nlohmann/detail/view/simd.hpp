@@ -60,15 +60,10 @@
 #if NLOHMANN_VIEW_SSE2 && !NLOHMANN_VIEW_SSSE3 && !defined(NLOHMANN_VIEW_NO_TARGET_ATTRIBUTE) && ((defined(__clang__) && __clang_major__ >= 4) || (defined(__GNUC__) && !defined(__clang__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9))))
     // (GCC before 4.9 has no SSSE3 intrinsics without -mssse3)
     // <cpuid.h> of GCC before 11 has no include guard, and json.hpp and
-    // json_view.hpp both include it
-    #ifndef NLOHMANN_JSON_CPUID_INCLUDED
+    // json_view.hpp both include it; it also clashes with MinGW's <intrin.h>
+    #if !defined(NLOHMANN_JSON_CPUID_INCLUDED) && !defined(__MINGW32__)
         #define NLOHMANN_JSON_CPUID_INCLUDED
         #include <cpuid.h>
-        #ifdef __MINGW32__
-            // mingw-w64's <intrin.h> declares an MSVC-style __cpuid(int[4], int) that
-            // clashes with this 5-argument macro; its own <intrin.h> #undefs it the same way
-            #undef __cpuid
-        #endif
     #endif
     #include <tmmintrin.h>
     #define NLOHMANN_VIEW_SSSE3_DISPATCH 1 // NOLINT(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
@@ -175,6 +170,9 @@ inline bool cpu_ssse3() noexcept
     std::array<int, 4> regs {{}};
     __cpuid(regs.data(), 1);
     return (static_cast<unsigned>(regs[2]) & (1u << 9u)) != 0;
+#elif defined(__MINGW32__)
+    __builtin_cpu_init();
+    return __builtin_cpu_supports("ssse3") != 0;
 #else
     unsigned eax = 0;
     unsigned ebx = 0;
