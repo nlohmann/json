@@ -2241,12 +2241,16 @@ TEST_CASE("UTF-8 validators accept the same sequences")
                 CAPTURE(t)
                 CHECK((dfa == expected && bulk == (expected ? length : 0) && bulk_short == 0));
 
-                // the DFA of the bulk paths: the whole sequence or nothing
+                // the DFA and prefix/string validators: the whole sequence or nothing
                 if (length >= 2)
                 {
                     const unsigned char* const run_end = nlohmann::detail::utf8_dfa_prefix(bytes.data(), bytes.data() + length);
                     const unsigned char* const short_end = nlohmann::detail::utf8_dfa_prefix(bytes.data(), bytes.data() + length - 1);
+                    const std::size_t prefix_len = nlohmann::detail::valid_utf8_prefix(bytes.data(), length);
+                    const std::size_t prefix_short = nlohmann::detail::valid_utf8_prefix(bytes.data(), length - 1);
+                    const bool str_ok = nlohmann::detail::valid_utf8_string(bytes.data(), length);
                     CHECK((run_end == bytes.data() + (expected ? length : 0) && short_end == bytes.data()));
+                    CHECK((prefix_len == (expected ? length : 0) && prefix_short == 0 && str_ok == expected));
                 }
 
                 if (t < 2 && length >= 2)
@@ -2338,6 +2342,224 @@ TEST_CASE("UTF-8 DFA")
     invalid[0] = 0xC3;
     invalid[1] = 0xA4;
     CHECK(nlohmann::detail::utf8_dfa_prefix(invalid.data(), invalid.data() + invalid.size()) == invalid.data() + 2);
+
+    // full-string reference for valid_utf8_prefix() and valid_utf8_string()
+    const auto full_reference = [](const unsigned char* data, std::size_t n) -> std::size_t
+    {
+        std::size_t pos = 0;
+        while (pos < n)
+        {
+            if (data[pos] < 0x80u)
+            {
+                ++pos;
+                continue;
+            }
+            const std::size_t len = nlohmann::detail::validate_one_utf8(data + pos, n - pos);
+            if (len == 0)
+            {
+                break;
+            }
+            pos += len;
+        }
+        return pos;
+    };
+
+    const auto check_buf = [&](const std::vector<unsigned char>& buf)
+    {
+        const std::size_t exp = full_reference(buf.data(), buf.size());
+        CHECK(nlohmann::detail::valid_utf8_prefix(buf.data(), buf.size()) == exp);
+        CHECK(nlohmann::detail::valid_utf8_string(buf.data(), buf.size()) == (exp == buf.size()));
+    };
+
+    // empty and nullptr input
+    CHECK(nlohmann::detail::valid_utf8_prefix(nullptr, 0) == 0);
+    CHECK(nlohmann::detail::valid_utf8_string(nullptr, 0));
+
+    // short and medium lengths (0..36): pure ASCII, embedded valid UTF-8, and
+    // invalid lead bytes (such as BON8 0xFF) at every offset
+    for (std::size_t len = 0; len <= 36; ++len)
+    {
+        const std::vector<unsigned char> ascii(len, static_cast<unsigned char>('a'));
+        check_buf(ascii);
+        for (std::size_t bad_pos = 0; bad_pos < len; ++bad_pos)
+        {
+            std::vector<unsigned char> bad_buf(ascii);
+            bad_buf[bad_pos] = 0xFF;
+            check_buf(bad_buf);
+            if (bad_pos + 2 <= len)
+            {
+                std::vector<unsigned char> utf8_buf(ascii);
+                utf8_buf[bad_pos] = 0xC3;
+                utf8_buf[bad_pos + 1] = 0xA9;
+                check_buf(utf8_buf);
+            }
+        }
+    }
+
+    // ASCII prefix runs of varying lengths followed by valid UTF-8, invalid 0xFF,
+    // or a second ASCII run (covers SIMD/SWAR bulk loops, overlapping tails,
+    // and valid_utf8_prefix_after_non_ascii() re-entering ASCII skipping)
+    const std::array<std::size_t, 9> ascii_lens = {{0, 1, 7, 8, 15, 16, 31, 32, 80}};
+    for (const std::size_t a_len : ascii_lens)
+    {
+        std::vector<unsigned char> buf(a_len, static_cast<unsigned char>('x'));
+        check_buf(buf);
+        buf.push_back(0xFF);
+        check_buf(buf);
+        buf.back() = 0xC3;
+        buf.push_back(0xA9);
+        check_buf(buf);
+        buf.insert(buf.end(), 20, static_cast<unsigned char>('y'));
+        check_buf(buf);
+        buf.push_back(0xFF);
+        check_buf(buf);
+        buf.back() = 0xE4;
+        buf.push_back(0xB8);
+        buf.push_back(0xAD);
+        check_buf(buf);
+        // long valid non-ASCII run (>= 32 bytes) after ASCII prefix, plus tail
+        for (int k = 0; k < 12; ++k)
+        {
+            buf.push_back(0xE4);
+            buf.push_back(0xB8);
+            buf.push_back(0xAD);
+        }
+        check_buf(buf);
+        buf.push_back(static_cast<unsigned char>('!'));
+        check_buf(buf);
+        buf.push_back(0xFF);
+        check_buf(buf);
+    }
+
+    // deterministic cross-block boundary test: place an invalid byte at every
+    // offset of a non-ASCII run longer than 32 bytes (2-, 3-, and 4-byte
+    // sequences) so utf8_block_boundary() backing up across 16-byte vector
+    // blocks is exercised at every alignment
+    std::vector<unsigned char> long_utf8;
+    for (int k = 0; k < 7; ++k)
+    {
+        const std::array<unsigned char, 9> chunk = {{0xC3, 0xA9, 0xE4, 0xB8, 0xAD, 0xF0, 0x9F, 0x98, 0x80}};
+        long_utf8.insert(long_utf8.end(), chunk.begin(), chunk.end());
+    }
+    check_buf(long_utf8);
+    // exact 48-byte valid non-ASCII run (block == end)
+    std::vector<unsigned char> exact48(48, 0);
+    for (std::size_t i = 0; i < 48; i += 2)
+    {
+        exact48[i] = 0xC3;
+        exact48[i + 1] = 0xA9;
+    }
+    check_buf(exact48);
+    const std::array<unsigned char, 4> corrupt_bytes = {{0xFF, 0x80, 0xC0, 0x41}};
+    for (std::size_t pos = 0; pos < long_utf8.size(); ++pos)
+    {
+        for (const unsigned char bad : corrupt_bytes)
+        {
+            std::vector<unsigned char> corrupted(long_utf8);
+            corrupted[pos] = bad;
+            check_buf(corrupted);
+        }
+    }
+    // long pure-ASCII string followed by an invalid non-ASCII tail
+    std::vector<unsigned char> ascii_then_bad(40, static_cast<unsigned char>('z'));
+    ascii_then_bad.push_back(0xE4);
+    ascii_then_bad.push_back(0xB8);
+    check_buf(ascii_then_bad);
+    // valid_utf8_string() with >= 32B starting non-ASCII ending in ASCII tail
+    std::vector<unsigned char> non_ascii_tail(long_utf8);
+    non_ascii_tail.insert(non_ascii_tail.end(), 10, static_cast<unsigned char>('a'));
+    check_buf(non_ascii_tail);
+    non_ascii_tail.push_back(0xC3);
+    check_buf(non_ascii_tail);
+    // short non-ASCII strings with 0xFF inside the first 16 bytes of a >= 32B
+    // buffer (BON8 reader pattern) and single ASCII separators between words
+    for (std::size_t k = 2; k <= 14; k += 2)
+    {
+        std::vector<unsigned char> bon8_short(40, static_cast<unsigned char>('a'));
+        for (std::size_t i = 0; i < k; i += 2)
+        {
+            bon8_short[i] = 0xD0;
+            bon8_short[i + 1] = 0x90;
+        }
+        bon8_short[k] = 0xFF;
+        check_buf(bon8_short);
+    }
+    const std::vector<unsigned char> cyr_with_space =
+    {
+        0xD0, 0x98, 0xD0, 0xB2, 0xD0, 0xB0, 0xD0, 0xBD,
+        static_cast<unsigned char>(' '),
+        0xD0, 0x9F, 0xD0, 0xBE, 0xD0, 0xBF, 0xD0, 0xBE, 0xD0, 0xB2
+    };
+    check_buf(cyr_with_space);
+    // < 32B string with non-ASCII -> multi-byte ASCII run -> non-ASCII
+    // (exercises utf8_skip_ascii_run() in valid_utf8_prefix_after_non_ascii()
+    // and valid_utf8_string_slow())
+    const std::vector<unsigned char> short_mixed =
+    {
+        0xC3, 0xA9,
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('a'),
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('a'),
+        static_cast<unsigned char>('a'),
+        0xC3, 0xA9,
+        static_cast<unsigned char>('z'), static_cast<unsigned char>('z'),
+        static_cast<unsigned char>('z'), static_cast<unsigned char>('z'),
+        static_cast<unsigned char>('z')
+    };
+    check_buf(short_mixed);
+    // invalid bytes 0xF5..0xFF inside first 16B of a >= 32B buffer
+    for (unsigned int bad = 0xF5u; bad <= 0xFFu; ++bad)
+    {
+        std::vector<unsigned char> gate_buf(40, static_cast<unsigned char>('a'));
+        gate_buf[0] = 0xD0;
+        gate_buf[1] = 0x90;
+        gate_buf[2] = static_cast<unsigned char>(bad);
+        check_buf(gate_buf);
+    }
+    // non-ASCII + single ASCII separator ending at buffer end, and ending at 0xFF
+    const std::vector<unsigned char> non_ascii_space_end = {0xD0, 0x90, static_cast<unsigned char>(' ')};
+    check_buf(non_ascii_space_end);
+    const std::vector<unsigned char> non_ascii_space_ff = {0xD0, 0x90, static_cast<unsigned char>(' '), 0xFF};
+    check_buf(non_ascii_space_ff);
+    // >= 32B buffer starting with an overlong 3-byte sequence (invalid in first 16B block)
+    std::vector<unsigned char> bad_first_block(40, static_cast<unsigned char>('a'));
+    bad_first_block[0] = 0xE0;
+    bad_first_block[1] = 0x80;
+    bad_first_block[2] = 0x80;
+    check_buf(bad_first_block);
+    // exact 32B non-ASCII string (p == end after vector_utf8_valid_blocks, complete 2B sequence at block boundary)
+    std::vector<unsigned char> exact_32_cyr;
+    for (int i = 0; i < 16; ++i)
+    {
+        exact_32_cyr.push_back(0xD0);
+        exact_32_cyr.push_back(0x90);
+    }
+    check_buf(exact_32_cyr);
+    // <= 16B ASCII prefix followed by non-ASCII (short tail in valid_utf8_prefix_ascii_long)
+    const std::vector<unsigned char> short_ascii_then_cyr =
+    {
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('b'), static_cast<unsigned char>('c'),
+        0xD0, 0x90
+    };
+    check_buf(short_ascii_then_cyr);
+    const std::vector<unsigned char> short_ascii_then_ff =
+    {
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('b'), static_cast<unsigned char>('c'),
+        0xFF
+    };
+    check_buf(short_ascii_then_ff);
+    // >= 16B ASCII prefix ending at exact 16B, and 20B ASCII ending at 0xFF / non-ASCII
+    const std::vector<unsigned char> ascii_16(16, static_cast<unsigned char>('a'));
+    check_buf(ascii_16);
+    std::vector<unsigned char> ascii_20_non_ascii(20, static_cast<unsigned char>('a'));
+    ascii_20_non_ascii.push_back(0xD0);
+    ascii_20_non_ascii.push_back(0x90);
+    check_buf(ascii_20_non_ascii);
+    // 10B ASCII + non-ASCII in 24B buffer (second 8B SWAR word hit on NEON/NO_SIMD)
+    std::vector<unsigned char> ascii_10_cyr_24(10, static_cast<unsigned char>('a'));
+    ascii_10_cyr_24.push_back(0xD0);
+    ascii_10_cyr_24.push_back(0x90);
+    ascii_10_cyr_24.resize(24, static_cast<unsigned char>('b'));
+    check_buf(ascii_10_cyr_24);
 }
 
 TEST_CASE("float_bigint")
