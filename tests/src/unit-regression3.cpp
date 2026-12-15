@@ -45,6 +45,7 @@ using nlohmann::ordered_json;
 #include <cstdio>
 #include <list>
 #include <map>
+#include <string>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -974,7 +975,8 @@ TEST_CASE("issue #6237 - JSON Patch test compares object members regardless of o
     ])");
     CHECK_NOTHROW(nested_doc.patch(nested_patch));
 
-    const auto failing_values = {
+    const auto failing_values =
+    {
         R"({"c":[{"m":1,"n":2}],"b":{"y":2,"x":1},"extra":true})",
         R"({"c":[{"m":1,"n":2}],"b":{"y":2,"z":1}})",
         R"({"c":[{"m":1,"n":2}],"b":{"y":2,"x":3}})",
@@ -984,7 +986,7 @@ TEST_CASE("issue #6237 - JSON Patch test compares object members regardless of o
     for (const char* value : failing_values)
     {
         const auto mismatched_patch = ordered_json::parse(
-            std::string(R"([{"op":"test","path":"/a","value":)") + value + "}]");
+                                          std::string(R"([{"op":"test","path":"/a","value":)") + value + "}]");
         CHECK_THROWS_AS(nested_doc.patch(mismatched_patch), ordered_json::other_error);
     }
 
@@ -995,6 +997,34 @@ TEST_CASE("issue #6237 - JSON Patch test compares object members regardless of o
     CHECK_NOTHROW(escaped_doc.patch(escaped_patch));
 
     CHECK_FALSE(ordered_json({{"a", 1}, {"b", 2}}) == ordered_json({{"b", 2}, {"a", 1}}));
+}
+
+TEST_CASE("issue #6237 - JSON Patch test on deeply nested values")
+{
+    const std::size_t depth = 100000;
+    const std::string open(depth, '[');
+    const std::string close(depth, ']');
+    const std::string prefix = R"([{"op":"test","path":"","value":)";
+
+    const std::string deep_doc = open + "0" + close;
+    const auto doc = ordered_json::parse(deep_doc);
+    const auto equal_patch = ordered_json::parse(prefix + deep_doc + "}]");
+    CHECK_NOTHROW(doc.patch(equal_patch));
+
+    const std::string other_doc = open + "1" + close;
+    const auto unequal_patch = ordered_json::parse(prefix + other_doc + "}]");
+    CHECK_THROWS_AS(doc.patch(unequal_patch), ordered_json::other_error);
+
+    const std::size_t levels = 1000;
+    std::string object_prefix;
+    for (std::size_t i = 0; i < levels; ++i)
+    {
+        object_prefix += R"({"a":)";
+    }
+    const std::string object_close(levels, '}');
+    const auto object_doc = ordered_json::parse(object_prefix + R"({"x":1,"y":2})" + object_close);
+    const auto object_patch = ordered_json::parse(prefix + object_prefix + R"({"y":2,"x":1})" + object_close + "}]");
+    CHECK_NOTHROW(object_doc.patch(object_patch));
 }
 
 #ifndef SKIP_TESTS_FOR_ENUM_SERIALIZATION
