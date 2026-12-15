@@ -2295,7 +2295,7 @@ TEST_CASE("UTF-8 DFA")
 
     // ASCII prefix runs of varying lengths followed by valid UTF-8, invalid 0xFF,
     // or a second ASCII run (covers SIMD/SWAR bulk loops, overlapping tails,
-    // and valid_utf8_prefix_non_ascii() re-entering ASCII skipping)
+    // and valid_utf8_prefix_after_non_ascii() re-entering ASCII skipping)
     const std::array<std::size_t, 9> ascii_lens = {{0, 1, 7, 8, 15, 16, 31, 32, 80}};
     for (const std::size_t a_len : ascii_lens)
     {
@@ -2388,8 +2388,9 @@ TEST_CASE("UTF-8 DFA")
         0xD0, 0x9F, 0xD0, 0xBE, 0xD0, 0xBF, 0xD0, 0xBE, 0xD0, 0xB2
     };
     check_buf(cyr_with_space);
-    // < 32B string with non-ASCII -> short ASCII run -> non-ASCII (hits 8B SWAR
-    // break in valid_utf8_prefix_non_ascii() without entering the vector path)
+    // < 32B string with non-ASCII -> multi-byte ASCII run -> non-ASCII
+    // (exercises utf8_skip_ascii_run() in valid_utf8_prefix_after_non_ascii()
+    // and valid_utf8_string_slow())
     const std::vector<unsigned char> short_mixed =
     {
         0xC3, 0xA9,
@@ -2402,7 +2403,7 @@ TEST_CASE("UTF-8 DFA")
         static_cast<unsigned char>('z')
     };
     check_buf(short_mixed);
-    // invalid bytes 0xF5..0xFF inside first 16B of >= 32B buffer (symmetric SSE2/NEON gate)
+    // invalid bytes 0xF5..0xFF inside first 16B of a >= 32B buffer
     for (unsigned int bad = 0xF5u; bad <= 0xFFu; ++bad)
     {
         std::vector<unsigned char> gate_buf(40, static_cast<unsigned char>('a'));
@@ -2416,7 +2417,7 @@ TEST_CASE("UTF-8 DFA")
     check_buf(non_ascii_space_end);
     const std::vector<unsigned char> non_ascii_space_ff = {0xD0, 0x90, static_cast<unsigned char>(' '), 0xFF};
     check_buf(non_ascii_space_ff);
-    // >= 32B buffer with valid lead byte followed by invalid continuation (no byte > 0xF4 -> block == p)
+    // >= 32B buffer starting with an overlong 3-byte sequence (invalid in first 16B block)
     std::vector<unsigned char> bad_first_block(40, static_cast<unsigned char>('a'));
     bad_first_block[0] = 0xE0;
     bad_first_block[1] = 0x80;
