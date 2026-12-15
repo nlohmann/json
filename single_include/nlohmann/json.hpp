@@ -48455,46 +48455,178 @@ public:
 
     /// @brief compare two values for the JSON Patch "test" operation
     /// @note object equality ignores member order (RFC 6902, Section 4.6)
-    static bool patch_test_equal(const basic_json& lhs, const basic_json& rhs)
+    static bool patch_test_equal(const_reference lhs, const_reference rhs)
     {
-        if (lhs.is_object() && rhs.is_object())
+        return patch_test_equal(lhs, rhs, 0);
+    }
+
+    static bool patch_test_equal(const_reference lhs, const_reference rhs, std::size_t depth)
+    {
+        const auto type = lhs.m_data.m_type;
+        if (type == rhs.m_data.m_type)
         {
-            if (lhs.size() != rhs.size())
+            if (type == value_t::array)
             {
-                return false;
-            }
-            for (auto it = lhs.begin(); it != lhs.end(); ++it)
-            {
-                const auto other = rhs.find(it.key());
-                if (other == rhs.end() || !patch_test_equal(it.value(), other.value()))
+                if (lhs.size() != rhs.size())
                 {
                     return false;
                 }
+                if (JSON_HEDLEY_UNLIKELY(depth >= detail::recursion_depth_limit()))
+                {
+                    return patch_test_equal_iteratively(lhs, rhs);
+                }
+                auto rhs_it = rhs.m_data.m_value.array->cbegin();
+                for (auto lhs_it = lhs.m_data.m_value.array->cbegin(); lhs_it != lhs.m_data.m_value.array->cend(); ++lhs_it, ++rhs_it)
+                {
+                    if (!patch_test_equal(*lhs_it, *rhs_it, depth + 1))
+                    {
+                        return false;
+                    }
+                }
+                return true;
             }
-            return true;
-        }
-        if (lhs.is_array() && rhs.is_array())
-        {
-            if (lhs.size() != rhs.size())
+            if (type == value_t::object)
             {
-                return false;
-            }
-            auto lhs_it = lhs.begin();
-            auto rhs_it = rhs.begin();
-            for (; lhs_it != lhs.end(); ++lhs_it, ++rhs_it)
-            {
-                if (!patch_test_equal(*lhs_it, *rhs_it))
+                if (lhs.size() != rhs.size())
                 {
                     return false;
                 }
+                return patch_test_equal_objects(lhs, rhs, depth,
+                                                std::integral_constant<bool, std::is_same<object_t, standard_object_t>::value> {});
             }
-            return true;
         }
         return lhs == rhs;
     }
 
+    /// @brief compare objects for the JSON Patch "test" operation when the
+    ///        container enumerates members in key order (std::map)
+    static bool patch_test_equal_objects(const_reference lhs, const_reference rhs, std::size_t /*depth*/, std::true_type /*key order*/)
+    {
+        // std::map orders its members by key, so operator== already ignores
+        // insertion order; it also bounds its own recursion depth
+        return lhs == rhs;
+    }
+
+    /// @brief compare objects for the JSON Patch "test" operation when the
+    ///        container does not enumerate members in key order (ordered_map)
+    static bool patch_test_equal_objects(const_reference lhs, const_reference rhs, std::size_t depth, std::false_type /*key order*/)
+    {
+        if (JSON_HEDLEY_UNLIKELY(depth >= detail::recursion_depth_limit()))
+        {
+            return patch_test_equal_iteratively(lhs, rhs);
+        }
+        const auto& lhs_object = *lhs.m_data.m_value.object;
+        const auto& rhs_object = *rhs.m_data.m_value.object;
+        for (auto it = lhs_object.cbegin(); it != lhs_object.cend(); ++it)
+        {
+            // ordered_map::find() is a linear scan, so this is O(n^2) in the
+            // number of members for ordered_json
+            const auto other = rhs_object.find(it->first);
+            if (other == rhs_object.cend() || !patch_test_equal(it->second, other->second, depth + 1))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// @brief finish patch_test_equal() beyond recursion_depth_limit() with
+    ///        an explicit stack, so deeply nested values cannot exhaust the
+    ///        call stack
+    static bool patch_test_equal_iteratively(const_reference lhs, const_reference rhs)
+    {
+        struct frame
+        {
+            const basic_json* lhs_value{nullptr};
+            const basic_json* rhs_value{nullptr};
+            typename array_t::const_iterator lhs_array_it{};
+            typename array_t::const_iterator rhs_array_it{};
+            typename object_t::const_iterator lhs_object_it{};
+        };
+
+        std::vector<frame> stack;
+        const basic_json* left = &lhs;
+        const basic_json* right = &rhs;
+
+        for (;;)
+        {
+            const auto type = left->m_data.m_type;
+            if (type == right->m_data.m_type && (type == value_t::array || type == value_t::object))
+            {
+                if (left->size() != right->size())
+                {
+                    return false;
+                }
+                stack.emplace_back();
+                frame& pushed = stack.back();
+                pushed.lhs_value = left;
+                pushed.rhs_value = right;
+                if (type == value_t::array)
+                {
+                    pushed.lhs_array_it = left->m_data.m_value.array->cbegin();
+                    pushed.rhs_array_it = right->m_data.m_value.array->cbegin();
+                }
+                else
+                {
+                    pushed.lhs_object_it = left->m_data.m_value.object->cbegin();
+                }
+            }
+            else if (!(*left == *right))
+            {
+                return false;
+            }
+
+            // walk back up past exhausted containers, then take the next
+            // pair of elements from the innermost one that is not
+            for (;;)
+            {
+                if (stack.empty())
+                {
+                    return true;
+                }
+
+                frame& current = stack.back();
+                if (current.lhs_value->m_data.m_type == value_t::object)
+                {
+                    const auto& lhs_object = *current.lhs_value->m_data.m_value.object;
+                    if (current.lhs_object_it == lhs_object.cend())
+                    {
+                        stack.pop_back();
+                        continue;
+                    }
+                    const auto& rhs_object = *current.rhs_value->m_data.m_value.object;
+                    // ordered_map::find() is a linear scan, so this is O(n^2)
+                    // in the number of members for ordered_json
+                    const auto other = rhs_object.find(current.lhs_object_it->first);
+                    if (other == rhs_object.cend())
+                    {
+                        return false;
+                    }
+                    left = &(current.lhs_object_it->second);
+                    right = &(other->second);
+                    ++current.lhs_object_it;
+                }
+                else
+                {
+                    const auto& lhs_array = *current.lhs_value->m_data.m_value.array;
+                    if (current.lhs_array_it == lhs_array.cend())
+                    {
+                        stack.pop_back();
+                        continue;
+                    }
+                    left = &(*current.lhs_array_it);
+                    right = &(*current.rhs_array_it);
+                    ++current.lhs_array_it;
+                    ++current.rhs_array_it;
+                }
+                break;
+            }
+        }
+    }
+
   public:
     /// @brief applies a JSON patch in-place without copying the object
+    /// @note the "test" operation compares objects regardless of member order
     /// @sa https://json.nlohmann.me/api/basic_json/patch/
     void patch_inplace(const basic_json& json_patch)
     {
@@ -48953,6 +49085,7 @@ public:
     }
 
     /// @brief applies a JSON patch to a copy of the current object
+    /// @note the "test" operation compares objects regardless of member order
     /// @sa https://json.nlohmann.me/api/basic_json/patch/
     basic_json patch(const basic_json& json_patch) const
     {
