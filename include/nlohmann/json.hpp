@@ -7037,6 +7037,46 @@ public:
         return members;
     }
 
+    /// @brief compare two values for the JSON Patch "test" operation
+    /// @note object equality ignores member order (RFC 6902, Section 4.6)
+    static bool patch_test_equal(const basic_json& lhs, const basic_json& rhs)
+    {
+        if (lhs.is_object() && rhs.is_object())
+        {
+            if (lhs.size() != rhs.size())
+            {
+                return false;
+            }
+            for (auto it = lhs.begin(); it != lhs.end(); ++it)
+            {
+                const auto other = rhs.find(it.key());
+                if (other == rhs.end() || !patch_test_equal(it.value(), other.value()))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (lhs.is_array() && rhs.is_array())
+        {
+            if (lhs.size() != rhs.size())
+            {
+                return false;
+            }
+            auto lhs_it = lhs.begin();
+            auto rhs_it = rhs.begin();
+            for (; lhs_it != lhs.end(); ++lhs_it, ++rhs_it)
+            {
+                if (!patch_test_equal(*lhs_it, *rhs_it))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return lhs == rhs;
+    }
+
   public:
     /// @brief applies a JSON patch in-place without copying the object
     /// @sa https://json.nlohmann.me/api/basic_json/patch/
@@ -7263,7 +7303,7 @@ public:
                 {
                     const basic_json* const target = json_pointer::resolve_plain(&result, path, path.size(), token, steps);
                     // a failing test is reported below
-                    return target != nullptr && *target == value;
+                    return target != nullptr && patch_test_equal(*target, value);
                 }
 
                 case patch_operations::add:
@@ -7464,7 +7504,7 @@ public:
                     {
                         // check if "value" matches the one at "path"
                         // the "path" location must exist - use at()
-                        success = (result.at(ptr) == get_value(members.value, "test", "value", false));
+                        success = patch_test_equal(result.at(ptr), get_value(members.value, "test", "value", false));
                     }
                     JSON_INTERNAL_CATCH (out_of_range&)
                     {
