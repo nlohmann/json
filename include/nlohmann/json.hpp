@@ -2138,7 +2138,7 @@ public:
     }
 
     /// @brief find the member @a key in @a rhs_object when object member order
-    ///        is ignored and find() is not a linear scan
+    ///        is ignored and no sorted key index is used
     static const basic_json* find_member_ignoring_order(const object_t& rhs_object,
             const typename object_t::key_type& key,
             std::vector<const typename object_t::value_type*>& /*sorted*/,
@@ -2194,7 +2194,7 @@ public:
     {
         static_assert(!Ordered, "ignoring object order is only defined for equality");
         const auto* found = find_member_ignoring_order(rhs_object, key, sorted,
-                            std::integral_constant<bool, detail::is_ordered_map<object_t>::value> {});
+                            std::integral_constant < bool, detail::is_ordered_map<object_t>::value && detail::has_less<typename object_t::key_type>::value > {});
         if (found == nullptr)
         {
             return false;
@@ -5900,7 +5900,7 @@ public:
         for (; it_a != a.cend(); ++it_a)
         {
             const auto* found = find_member_ignoring_order(b, it_a->first, sorted,
-                                std::integral_constant<bool, detail::is_ordered_map<object_t>::value> {});
+                                std::integral_constant < bool, detail::is_ordered_map<object_t>::value && detail::has_less<typename object_t::key_type>::value > {});
             if (found == nullptr)
             {
                 return false;

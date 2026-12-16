@@ -1036,7 +1036,7 @@ TEST_CASE("issue #6237 - JSON Patch test on deeply nested values")
 TEST_CASE("issue #6237 - JSON Patch test on large objects")
 {
     const std::size_t members = 100000;
-    const auto make_object = [members](const bool reversed)
+    const auto make_object = [&](const bool reversed)
     {
         std::string object = "{";
         for (std::size_t n = 0; n < members; ++n)
