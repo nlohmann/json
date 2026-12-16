@@ -27848,7 +27848,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #ifndef JSON_NO_IO
     #include <iosfwd> // ostream
 #endif  // JSON_NO_IO
-#include <iterator> // next
+#include <iterator> // next, prev
 #include <limits> // max
 #include <string> // string
 #include <utility> // move
@@ -28450,9 +28450,7 @@ class json_pointer
             return it->second;
         }
 
-        const auto old_capacity = object.container_capacity();
-        members.emplace_new_key(key, nullptr);
-        return object.set_parent_after_insert(members.back().second, old_capacity);
+        return object_add(object, key);
     }
 
     template<typename BasicJsonType>
@@ -28484,6 +28482,9 @@ class json_pointer
     }
 
     /// @brief add @a key, which is missing, to @a object
+    ///
+    /// Any object_t providing emplace_new_key() (e.g. ordered_map) is assumed
+    /// to append the new member at the end.
     template<typename BasicJsonType>
     static auto object_add_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<2> /*unused*/)
     -> decltype(object.m_data.m_value.object->emplace_new_key(key, nullptr), std::declval<BasicJsonType&>())
@@ -28491,7 +28492,7 @@ class json_pointer
         auto& members = *object.m_data.m_value.object;
         const auto old_capacity = object.container_capacity();
         members.emplace_new_key(key, nullptr);
-        return object.set_parent_after_insert(members.back().second, old_capacity);
+        return object.set_parent_after_insert(std::prev(members.end())->second, old_capacity);
     }
 
     template<typename BasicJsonType>
@@ -28517,7 +28518,9 @@ class json_pointer
 
     /// @brief insert @a key at the start of get_unchecked_create(), after
     ///        object_search() returned not-found, returning {iterator, inserted}
-    ///        (emplace_new_key is only used when find() and emplace() agree)
+    ///
+    /// Any object_t providing emplace_new_key() (e.g. ordered_map) is assumed
+    /// to append at the end and to agree between find() and emplace().
     template<typename BasicJsonType>
     static auto object_emplace_new_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
     -> decltype(object.m_data.m_value.object->emplace_new_key(key, nullptr),
@@ -29464,10 +29467,10 @@ class json_pointer
     @ref get_unchecked_rollback); all later tokens only change values created
     here.
 
-    If the emplace() of the object type finds a member that the lookup in @ref
-    get_unchecked did not find (the two disagree, e.g. for fifo_map), nothing
-    is inserted, and the walk continues with that member as in @ref
-    get_unchecked, which is what basic_json::operator[] does.
+    For object types without emplace_new_key() (e.g. fifo_map), if
+    emplace() finds a member that the lookup in @ref get_unchecked did not find
+    (the two disagree), nothing is inserted, and the walk continues with that
+    member as in @ref get_unchecked, which is what basic_json::operator[] does.
 
     @param[in] ptr    the value the reference token @a first is applied to
     @param[in] first  the first reference token to resolve (an element of

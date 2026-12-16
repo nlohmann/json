@@ -713,6 +713,14 @@ TEST_CASE("JSON pointers on ordered_json")
             j[pointer("/k" + std::to_string(i))] = i;
         }
         CHECK(j.at(pointer("/k31")) == 31);
+#if JSON_DIAGNOSTICS
+        CHECK_THROWS_WITH_AS(j.find("k0")->get<std::string>(),
+                             "[json.exception.type_error.302] (/k0) type must be string, but is number",
+                             ordered_json::type_error&);
+        CHECK_THROWS_WITH_AS(j.find("k31")->get<std::string>(),
+                             "[json.exception.type_error.302] (/k31) type must be string, but is number",
+                             ordered_json::type_error&);
+#endif
         CHECK_THROWS_AS(j[pointer("/rollback_key/9999999999999999999999")] = 7, ordered_json::out_of_range&);
         CHECK_FALSE(j.contains("rollback_key"));
     }
@@ -736,6 +744,13 @@ TEST_CASE("JSON pointers on ordered_json")
         CHECK(unflattened.at("shared").size() == 32);
         CHECK(unflattened.at("shared").at("member_0") == 0);
         CHECK(unflattened.at("shared").at("member_31") == 31);
-        CHECK_THROWS_AS(unflattened.at("shared").at("missing"), ordered_json::out_of_range&);
+#if JSON_DIAGNOSTICS
+        CHECK_THROWS_WITH_AS(unflattened.find("shared")->find("member_0")->get<std::string>(),
+                             "[json.exception.type_error.302] (/shared/member_0) type must be string, but is number",
+                             ordered_json::type_error&);
+        CHECK_THROWS_WITH_AS(unflattened.find("shared")->find("member_31")->get<std::string>(),
+                             "[json.exception.type_error.302] (/shared/member_31) type must be string, but is number",
+                             ordered_json::type_error&);
+#endif
     }
 }
