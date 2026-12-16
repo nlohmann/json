@@ -2100,6 +2100,106 @@ public:
         return compare_result::unordered;
     }
 
+    /// @brief find the member @a key in @a rhs_object when object member order
+    ///        is ignored, using a sorted index when find() is a linear scan
+    static const basic_json* find_member_ignoring_order(const object_t& rhs_object,
+            const typename object_t::key_type& key,
+            std::vector<const typename object_t::value_type*>& sorted,
+            std::true_type /*linear find*/)
+    {
+        if (sorted.empty())
+        {
+            sorted.reserve(rhs_object.size());
+            for (const auto& entry : rhs_object)
+            {
+                sorted.push_back(&entry);
+            }
+            std::sort(sorted.begin(), sorted.end(),
+                      [](const typename object_t::value_type * lhs_entry,
+                         const typename object_t::value_type * rhs_entry)
+            {
+                return lhs_entry->first < rhs_entry->first;
+            });
+        }
+        const auto found = std::lower_bound(sorted.begin(), sorted.end(), key,
+                                            [](const typename object_t::value_type * entry,
+                                               const typename object_t::key_type & wanted)
+        {
+            return entry->first < wanted;
+        });
+        if (found == sorted.end() || !((*found)->first == key))
+        {
+            return nullptr;
+        }
+        return &(*found)->second;
+    }
+
+    /// @brief find the member @a key in @a rhs_object when object member order
+    ///        is ignored and find() is not a linear scan
+    static const basic_json* find_member_ignoring_order(const object_t& rhs_object,
+            const typename object_t::key_type& key,
+            std::vector<const typename object_t::value_type*>& /*sorted*/,
+            std::false_type /*non-linear find*/)
+    {
+        const auto found = rhs_object.find(key);
+        // the object's comparator may find an entry whose key is only
+        // equivalent, not equal, to this one
+        if (found == rhs_object.cend() || !(found->first == key))
+        {
+            return nullptr;
+        }
+        return &found->second;
+    }
+
+    /// @brief find the right-hand value for a differing key in
+    ///        compare_iteratively(), keeping member order
+    template<bool Ordered>
+    static bool find_iterative_object_member(const typename object_t::key_type& key,
+            const object_t& rhs_object,
+            std::vector<const typename object_t::value_type*>& /*sorted*/,
+            const basic_json*& value,
+            std::false_type /*keep member order*/)
+    {
+        if (!Ordered && !detail::is_ordered_map<object_t>::value)
+        {
+            // An object type without a fixed order of its entries -
+            // std::unordered_map, say - may enumerate two equal
+            // objects differently, and its operator== does not care.
+            // Equality then finds the entry by its key; an ordering,
+            // or an object type that compares its entries in
+            // sequence (ordered_map), is decided by the key itself.
+            const auto found = rhs_object.find(key);
+            // the object's comparator may find an entry whose
+            // key is only equivalent, not equal, to this one
+            if (found != rhs_object.cend() && found->first == key)
+            {
+                value = &found->second;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// @brief find the right-hand value for a differing key in
+    ///        compare_iteratively(), ignoring member order
+    template<bool Ordered>
+    static bool find_iterative_object_member(const typename object_t::key_type& key,
+            const object_t& rhs_object,
+            std::vector<const typename object_t::value_type*>& sorted,
+            const basic_json*& value,
+            std::true_type /*ignore member order*/)
+    {
+        static_assert(!Ordered, "ignoring object order is only defined for equality");
+        const auto* found = find_member_ignoring_order(rhs_object, key, sorted,
+                            std::integral_constant<bool, detail::is_ordered_map<object_t>::value> {});
+        if (found == nullptr)
+        {
+            return false;
+        }
+        value = found;
+        return true;
+    }
+
     /*!
     @brief compare @a lhs and @a rhs without descending into them
 
@@ -2113,6 +2213,10 @@ public:
     entries in an unspecified order, such as std::unordered_map, compares them
     pairwise instead; the difference could only ever show below the bound.
 
+    With @a IgnoreObjectOrder (only valid for equality), object members are
+    compared regardless of their order: the two objects are walked in lockstep
+    while their keys match, and members whose keys differ are looked up by key.
+
     Note that the stack this walks with is allocated, while the comparison
     operators are noexcept and the container comparison this replaces allocated
     nothing. Failing that allocation therefore ends the process rather than
@@ -2120,10 +2224,12 @@ public:
     memory has run out - where the same comparison used to exhaust the call
     stack instead - but it is a way to fail that the operators did not have.
     */
-    template<bool Ordered>
+    template<bool Ordered, bool IgnoreObjectOrder = false>
     static compare_result compare_iteratively(const_reference lhs, const_reference rhs,
             const bool unordered_compares_equal) noexcept
     {
+        static_assert(!IgnoreObjectOrder || !Ordered, "ignoring object order is only defined for equality");
+
         /// a pair of containers being compared in lockstep
         struct frame
         {
@@ -2133,6 +2239,9 @@ public:
             typename array_t::const_iterator rhs_array_it{};
             typename object_t::const_iterator lhs_object_it{};
             typename object_t::const_iterator rhs_object_it{};
+            /// right-hand members sorted by key, built on the first key
+            /// mismatch when object order is ignored
+            std::vector<const typename object_t::value_type*> rhs_sorted{};
         };
 
         std::vector<frame> stack;
@@ -2221,25 +2330,15 @@ public:
                     left = &(current.lhs_object_it->second);
                     right = &(current.rhs_object_it->second);
 
-                    if (key_result != compare_result::equal)
+                    if (key_result != compare_result::equal &&
+                            !find_iterative_object_member<Ordered>(
+                                current.lhs_object_it->first,
+                                *current.rhs_value->m_data.m_value.object,
+                                current.rhs_sorted,
+                                right,
+                                std::integral_constant<bool, IgnoreObjectOrder> {}))
                     {
-                        // An object type without a fixed order of its entries -
-                        // std::unordered_map, say - may enumerate two equal
-                        // objects differently, and its operator== does not care.
-                        // Equality then finds the entry by its key; an ordering,
-                        // or an object type that compares its entries in
-                        // sequence (ordered_map), is decided by the key itself.
-                        const auto* rhs_object = current.rhs_value->m_data.m_value.object;
-                        const auto found = (!Ordered && !detail::is_ordered_map<object_t>::value)
-                                           ? rhs_object->find(current.lhs_object_it->first)
-                                           : rhs_object->cend();
-                        // the object's comparator may find an entry whose
-                        // key is only equivalent, not equal, to this one
-                        if (found == rhs_object->cend() || !(found->first == current.lhs_object_it->first))
-                        {
-                            return key_result;
-                        }
-                        right = &(found->second);
+                        return key_result;
                     }
 
                     ++current.lhs_object_it;
@@ -5598,6 +5697,7 @@ public:
 
     // out-of-line general comparisons; the operators below handle same-type
     // scalars inline and fall through to these
+    template<bool IgnoreObjectOrder = false>
     JSON_HEDLEY_NEVER_INLINE
     static bool equal_general(const_reference lhs, const_reference rhs) noexcept
     {
@@ -5606,7 +5706,7 @@ public:
         JSON_HEDLEY_PRAGMA(GCC diagnostic ignored "-Wfloat-equal")
 #endif
         JSON_IMPLEMENT_OPERATOR( ==, false, false,
-                                 compare_iteratively<false>(lhs, rhs, false) == compare_result::equal, true)
+                                 (compare_iteratively<false, IgnoreObjectOrder>(lhs, rhs, false) == compare_result::equal), true)
 #ifdef __GNUC__
         JSON_HEDLEY_DIAGNOSTIC_POP
 #endif
@@ -5683,24 +5783,26 @@ public:
 
     /// @brief compare for equality, walking objects and arrays here instead of
     ///        in their containers so that the depth is a parameter and needs no
-    ///        thread-local count; only used for the standard containers
+    ///        thread-local count
+    template<bool IgnoreObjectOrder = false>
     static bool equal_bounded(const_reference lhs, const_reference rhs, std::size_t depth) noexcept
     {
         const int leaf = equal_leaf(lhs, rhs);
-        return leaf < 0 ? equal_structured(lhs, rhs, depth) : leaf != 0;
+        return leaf < 0 ? equal_structured<IgnoreObjectOrder>(lhs, rhs, depth) : leaf != 0;
     }
 
+    template<bool IgnoreObjectOrder>
     static bool equal_structured(const_reference lhs, const_reference rhs, std::size_t depth) noexcept
     {
         const auto type = lhs.m_data.m_type;
         if (type != rhs.m_data.m_type || (type != value_t::array && type != value_t::object))
         {
-            return equal_general(lhs, rhs);
+            return equal_general<IgnoreObjectOrder>(lhs, rhs);
         }
 
         if (JSON_HEDLEY_UNLIKELY(depth >= detail::recursion_depth_limit()))
         {
-            return compare_iteratively<false>(lhs, rhs, false) == compare_result::equal;
+            return compare_iteratively<false, IgnoreObjectOrder>(lhs, rhs, false) == compare_result::equal;
         }
 
         if (type == value_t::array)
@@ -5715,7 +5817,7 @@ public:
             for (auto it_a = a.cbegin(); it_a != a.cend(); ++it_a, ++it_b)
             {
                 const int leaf = equal_leaf(*it_a, *it_b);
-                if (leaf < 0 ? !equal_structured(*it_a, *it_b, depth + 1) : leaf == 0)
+                if (leaf < 0 ? !equal_structured<IgnoreObjectOrder>(*it_a, *it_b, depth + 1) : leaf == 0)
                 {
                     return false;
                 }
@@ -5723,6 +5825,21 @@ public:
             return true;
         }
 
+        return equal_object_members<IgnoreObjectOrder>(lhs, rhs, depth);
+    }
+
+    /// @brief compare the members of two objects for equality, optionally
+    ///        ignoring member order
+    template<bool IgnoreObjectOrder>
+    static bool equal_object_members(const_reference lhs, const_reference rhs, std::size_t depth) noexcept
+    {
+        return equal_object_members_impl(lhs, rhs, depth,
+                                         std::integral_constant<bool, IgnoreObjectOrder> {});
+    }
+
+    static bool equal_object_members_impl(const_reference lhs, const_reference rhs,
+                                          std::size_t depth, std::false_type /*keep member order*/) noexcept
+    {
         const auto& a = *lhs.m_data.m_value.object;
         const auto& b = *rhs.m_data.m_value.object;
         if (a.size() != b.size())
@@ -5737,7 +5854,7 @@ public:
                 return false;
             }
             const int leaf = equal_leaf(it_a->second, it_b->second);
-            if (leaf < 0 ? !equal_structured(it_a->second, it_b->second, depth + 1) : leaf == 0)
+            if (leaf < 0 ? !equal_structured<false>(it_a->second, it_b->second, depth + 1) : leaf == 0)
             {
                 return false;
             }
@@ -5745,14 +5862,73 @@ public:
         return true;
     }
 
-    static bool equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*standard containers*/) noexcept
+    static bool equal_object_members_impl(const_reference lhs, const_reference rhs,
+                                          std::size_t depth, std::true_type /*ignore member order*/) noexcept
     {
-        return equal_bounded(lhs, rhs, 0);
+        const auto& a = *lhs.m_data.m_value.object;
+        const auto& b = *rhs.m_data.m_value.object;
+        if (a.size() != b.size())
+        {
+            return false;
+        }
+
+        // walk both objects in lockstep while their members are in the same
+        // order, which is linear for the common case
+        auto it_b = b.cbegin();
+        auto it_a = a.cbegin();
+        for (; it_a != a.cend() && it_a->first == it_b->first; ++it_a, ++it_b)
+        {
+            const int leaf = equal_leaf(it_a->second, it_b->second);
+            if (leaf < 0 ? !equal_structured<true>(it_a->second, it_b->second, depth + 1) : leaf == 0)
+            {
+                return false;
+            }
+        }
+        if (it_a == a.cend())
+        {
+            return true;
+        }
+
+        // member order differs from the first differing key on: look up the
+        // remaining members by key
+        std::vector<const typename object_t::value_type*> sorted;
+        for (; it_a != a.cend(); ++it_a)
+        {
+            const auto* found = find_member_ignoring_order(b, it_a->first, sorted,
+                                std::integral_constant<bool, detail::is_ordered_map<object_t>::value> {});
+            if (found == nullptr)
+            {
+                return false;
+            }
+            const int leaf = equal_leaf(it_a->second, *found);
+            if (leaf < 0 ? !equal_structured<true>(it_a->second, *found, depth + 1) : leaf == 0)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
+    template<bool IgnoreObjectOrder = false>
+    static bool equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*standard containers*/) noexcept
+    {
+        return equal_bounded<IgnoreObjectOrder>(lhs, rhs, 0);
+    }
+
+    template<bool IgnoreObjectOrder = false>
     static bool equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other containers*/) noexcept
     {
+        return equal_dispatch_other(lhs, rhs, std::integral_constant<bool, IgnoreObjectOrder> {});
+    }
+
+    static bool equal_dispatch_other(const_reference lhs, const_reference rhs, std::false_type /*keep member order*/) noexcept
+    {
         return equal_general(lhs, rhs);
+    }
+
+    static bool equal_dispatch_other(const_reference lhs, const_reference rhs, std::true_type /*ignore member order*/) noexcept
+    {
+        return equal_bounded<true>(lhs, rhs, 0);
     }
 
   public:
@@ -7041,171 +7217,19 @@ public:
     /// @note object equality ignores member order (RFC 6902, Section 4.6)
     static bool patch_test_equal(const_reference lhs, const_reference rhs)
     {
-        return patch_test_equal(lhs, rhs, 0);
+        return patch_test_equal_dispatch(lhs, rhs, equal_bounded_containers {});
     }
 
-    static bool patch_test_equal(const_reference lhs, const_reference rhs, std::size_t depth)
-    {
-        const auto type = lhs.m_data.m_type;
-        if (type == rhs.m_data.m_type)
-        {
-            if (type == value_t::array)
-            {
-                if (lhs.size() != rhs.size())
-                {
-                    return false;
-                }
-                if (JSON_HEDLEY_UNLIKELY(depth >= detail::recursion_depth_limit()))
-                {
-                    return patch_test_equal_iteratively(lhs, rhs);
-                }
-                auto rhs_it = rhs.m_data.m_value.array->cbegin();
-                for (auto lhs_it = lhs.m_data.m_value.array->cbegin(); lhs_it != lhs.m_data.m_value.array->cend(); ++lhs_it, ++rhs_it)
-                {
-                    if (!patch_test_equal(*lhs_it, *rhs_it, depth + 1))
-                    {
-                        return false;
-                    }
-                }
-                return true;
-            }
-            if (type == value_t::object)
-            {
-                if (lhs.size() != rhs.size())
-                {
-                    return false;
-                }
-                return patch_test_equal_objects(lhs, rhs, depth,
-                                                std::integral_constant<bool, std::is_same<object_t, standard_object_t>::value> {});
-            }
-        }
-        return lhs == rhs;
-    }
-
-    /// @brief compare objects for the JSON Patch "test" operation when the
-    ///        container enumerates members in key order (std::map)
-    static bool patch_test_equal_objects(const_reference lhs, const_reference rhs, std::size_t /*depth*/, std::true_type /*key order*/)
+    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*standard containers*/) noexcept
     {
         // std::map orders its members by key, so operator== already ignores
         // insertion order; it also bounds its own recursion depth
         return lhs == rhs;
     }
 
-    /// @brief compare objects for the JSON Patch "test" operation when the
-    ///        container does not enumerate members in key order (ordered_map)
-    static bool patch_test_equal_objects(const_reference lhs, const_reference rhs, std::size_t depth, std::false_type /*key order*/)
+    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other containers*/) noexcept
     {
-        if (JSON_HEDLEY_UNLIKELY(depth >= detail::recursion_depth_limit()))
-        {
-            return patch_test_equal_iteratively(lhs, rhs);
-        }
-        const auto& lhs_object = *lhs.m_data.m_value.object;
-        const auto& rhs_object = *rhs.m_data.m_value.object;
-        for (auto it = lhs_object.cbegin(); it != lhs_object.cend(); ++it)
-        {
-            // ordered_map::find() is a linear scan, so this is O(n^2) in the
-            // number of members for ordered_json
-            const auto other = rhs_object.find(it->first);
-            if (other == rhs_object.cend() || !patch_test_equal(it->second, other->second, depth + 1))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /// @brief finish patch_test_equal() beyond recursion_depth_limit() with
-    ///        an explicit stack, so deeply nested values cannot exhaust the
-    ///        call stack
-    static bool patch_test_equal_iteratively(const_reference lhs, const_reference rhs)
-    {
-        struct frame
-        {
-            const basic_json* lhs_value{nullptr};
-            const basic_json* rhs_value{nullptr};
-            typename array_t::const_iterator lhs_array_it{};
-            typename array_t::const_iterator rhs_array_it{};
-            typename object_t::const_iterator lhs_object_it{};
-        };
-
-        std::vector<frame> stack;
-        const basic_json* left = &lhs;
-        const basic_json* right = &rhs;
-
-        for (;;)
-        {
-            const auto type = left->m_data.m_type;
-            if (type == right->m_data.m_type && (type == value_t::array || type == value_t::object))
-            {
-                if (left->size() != right->size())
-                {
-                    return false;
-                }
-                stack.emplace_back();
-                frame& pushed = stack.back();
-                pushed.lhs_value = left;
-                pushed.rhs_value = right;
-                if (type == value_t::array)
-                {
-                    pushed.lhs_array_it = left->m_data.m_value.array->cbegin();
-                    pushed.rhs_array_it = right->m_data.m_value.array->cbegin();
-                }
-                else
-                {
-                    pushed.lhs_object_it = left->m_data.m_value.object->cbegin();
-                }
-            }
-            else if (!(*left == *right))
-            {
-                return false;
-            }
-
-            // walk back up past exhausted containers, then take the next
-            // pair of elements from the innermost one that is not
-            for (;;)
-            {
-                if (stack.empty())
-                {
-                    return true;
-                }
-
-                frame& current = stack.back();
-                if (current.lhs_value->m_data.m_type == value_t::object)
-                {
-                    const auto& lhs_object = *current.lhs_value->m_data.m_value.object;
-                    if (current.lhs_object_it == lhs_object.cend())
-                    {
-                        stack.pop_back();
-                        continue;
-                    }
-                    const auto& rhs_object = *current.rhs_value->m_data.m_value.object;
-                    // ordered_map::find() is a linear scan, so this is O(n^2)
-                    // in the number of members for ordered_json
-                    const auto other = rhs_object.find(current.lhs_object_it->first);
-                    if (other == rhs_object.cend())
-                    {
-                        return false;
-                    }
-                    left = &(current.lhs_object_it->second);
-                    right = &(other->second);
-                    ++current.lhs_object_it;
-                }
-                else
-                {
-                    const auto& lhs_array = *current.lhs_value->m_data.m_value.array;
-                    if (current.lhs_array_it == lhs_array.cend())
-                    {
-                        stack.pop_back();
-                        continue;
-                    }
-                    left = &(*current.lhs_array_it);
-                    right = &(*current.rhs_array_it);
-                    ++current.lhs_array_it;
-                    ++current.rhs_array_it;
-                }
-                break;
-            }
-        }
+        return equal_dispatch<true>(lhs, rhs, std::false_type {});
     }
 
   public:

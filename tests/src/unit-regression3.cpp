@@ -1002,16 +1002,16 @@ TEST_CASE("issue #6237 - JSON Patch test compares object members regardless of o
 TEST_CASE("issue #6237 - JSON Patch test on deeply nested values")
 {
     const std::size_t depth = 100000;
-    const std::string open(depth, '[');
-    const std::string close(depth, ']');
+    const std::string opening(depth, '[');
+    const std::string closing(depth, ']');
     const std::string prefix = R"([{"op":"test","path":"","value":)";
 
-    const std::string deep_doc = open + "0" + close;
+    const std::string deep_doc = opening + "0" + closing;
     const auto doc = ordered_json::parse(deep_doc);
     const auto equal_patch = ordered_json::parse(prefix + deep_doc + "}]");
     CHECK_NOTHROW(doc.patch(equal_patch));
 
-    const std::string other_doc = open + "1" + close;
+    const std::string other_doc = opening + "1" + closing;
     const auto unequal_patch = ordered_json::parse(prefix + other_doc + "}]");
     CHECK_THROWS_AS(doc.patch(unequal_patch), ordered_json::other_error);
 
@@ -1021,10 +1021,43 @@ TEST_CASE("issue #6237 - JSON Patch test on deeply nested values")
     {
         object_prefix += R"({"a":)";
     }
-    const std::string object_close(levels, '}');
-    const auto object_doc = ordered_json::parse(object_prefix + R"({"x":1,"y":2})" + object_close);
-    const auto object_patch = ordered_json::parse(prefix + object_prefix + R"({"y":2,"x":1})" + object_close + "}]");
+    const std::string object_closing(levels, '}');
+    const auto object_doc = ordered_json::parse(object_prefix + R"({"x":1,"y":2})" + object_closing);
+    const auto object_patch = ordered_json::parse(prefix + object_prefix + R"({"y":2,"x":1})" + object_closing + "}]");
     CHECK_NOTHROW(object_doc.patch(object_patch));
+}
+
+TEST_CASE("issue #6237 - JSON Patch test on large objects")
+{
+    const std::size_t members = 100000;
+    const auto make_object = [members](const bool reversed)
+    {
+        std::string object = "{";
+        for (std::size_t n = 0; n < members; ++n)
+        {
+            const std::size_t i = reversed ? members - 1 - n : n;
+            if (n != 0)
+            {
+                object += ',';
+            }
+            object += R"("k)";
+            object += std::to_string(i);
+            object += R"(":)";
+            object += std::to_string(i);
+        }
+        object += '}';
+        return object;
+    };
+
+    const std::string value = make_object(false);
+    const auto doc = ordered_json::parse(value);
+    const auto prefix = std::string(R"([{"op":"test","path":"","value":)");
+
+    const auto same_order_patch = ordered_json::parse(prefix + value + "}]");
+    CHECK_NOTHROW(doc.patch(same_order_patch));
+
+    const auto reversed_patch = ordered_json::parse(prefix + make_object(true) + "}]");
+    CHECK_NOTHROW(doc.patch(reversed_patch));
 }
 
 #ifndef SKIP_TESTS_FOR_ENUM_SERIALIZATION
