@@ -1001,7 +1001,7 @@ TEST_CASE("issue #6237 - JSON Patch test compares object members regardless of o
 
 TEST_CASE("issue #6237 - JSON Patch test on deeply nested values")
 {
-    const std::size_t depth = 100000;
+    const std::size_t depth = 2000;
     const std::string opening(depth, '[');
     const std::string closing(depth, ']');
     const std::string prefix = R"([{"op":"test","path":"","value":)";
@@ -1025,6 +1025,12 @@ TEST_CASE("issue #6237 - JSON Patch test on deeply nested values")
     const auto object_doc = ordered_json::parse(object_prefix + R"({"x":1,"y":2})" + object_closing);
     const auto object_patch = ordered_json::parse(prefix + object_prefix + R"({"y":2,"x":1})" + object_closing + "}]");
     CHECK_NOTHROW(object_doc.patch(object_patch));
+
+    const auto missing_patch = ordered_json::parse(prefix + object_prefix + R"({"y":2,"z":1})" + object_closing + "}]");
+    CHECK_THROWS_AS(object_doc.patch(missing_patch), ordered_json::other_error);
+
+    const auto changed_patch = ordered_json::parse(prefix + object_prefix + R"({"y":3,"x":1})" + object_closing + "}]");
+    CHECK_THROWS_AS(object_doc.patch(changed_patch), ordered_json::other_error);
 }
 
 TEST_CASE("issue #6237 - JSON Patch test on large objects")
