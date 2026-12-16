@@ -179,7 +179,9 @@ inline bool cpu_ssse3() noexcept
     __cpuid(regs.data(), 1);
     return (static_cast<unsigned>(regs[2]) & (1u << 9u)) != 0;
 #elif defined(__MINGW32__)
+#if !defined(__clang__) || __clang_major__ >= 6
     __builtin_cpu_init();
+#endif
     return __builtin_cpu_supports("ssse3") != 0;
 #else
     unsigned eax = 0;
@@ -213,7 +215,9 @@ JSON_HEDLEY_ALWAYS_INLINE bool cpu_has_ssse3() noexcept
 inline bool cpu_avx2() noexcept
 {
 #if JSON_SCAN_AVX2_DISPATCH && defined(__MINGW32__)
+#if !defined(__clang__) || __clang_major__ >= 6
     __builtin_cpu_init();
+#endif
     return __builtin_cpu_supports("avx2") != 0;
 #elif JSON_SCAN_AVX2_DISPATCH
     unsigned eax = 0;
