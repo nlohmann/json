@@ -1907,3 +1907,77 @@ TEST_CASE("unflatten of keys with many reference tokens")
         CHECK(nested_ones.back().is_object());
     }
 }
+
+namespace
+{
+template<class Key>
+struct plain_map_less
+{
+    bool operator()(const Key& lhs, const Key& rhs) const
+    {
+        return lhs.size() != rhs.size() ? lhs.size() < rhs.size() : lhs < rhs;
+    }
+};
+
+template<class Key, class Value, class /*Compare*/, class Allocator>
+struct plain_map_t : private std::map<Key, Value, plain_map_less<Key>, Allocator>
+{
+    using base_type = std::map<Key, Value, plain_map_less<Key>, Allocator>;
+    using typename base_type::key_type;
+    using typename base_type::mapped_type;
+    using typename base_type::value_type;
+    using typename base_type::size_type;
+    using typename base_type::difference_type;
+    using typename base_type::key_compare;
+    using typename base_type::allocator_type;
+    using typename base_type::reference;
+    using typename base_type::const_reference;
+    using typename base_type::pointer;
+    using typename base_type::const_pointer;
+    using typename base_type::iterator;
+    using typename base_type::const_iterator;
+
+    using base_type::base_type;
+    using base_type::begin;
+    using base_type::end;
+    using base_type::cbegin;
+    using base_type::cend;
+    using base_type::empty;
+    using base_type::size;
+    using base_type::max_size;
+    using base_type::clear;
+    using base_type::insert;
+    using base_type::emplace;
+    using base_type::erase;
+    using base_type::swap;
+    using base_type::find;
+    using base_type::count;
+    using base_type::operator[];
+    using base_type::at;
+
+    friend bool operator==(const plain_map_t& lhs, const plain_map_t& rhs)
+    {
+        return static_cast<const base_type&>(lhs) == static_cast<const base_type&>(rhs);
+    }
+
+    friend bool operator<(const plain_map_t& lhs, const plain_map_t& rhs)
+    {
+        return static_cast<const base_type&>(lhs) < static_cast<const base_type&>(rhs);
+    }
+};
+} // namespace
+
+TEST_CASE("unflatten with fallback map without emplace_hint or emplace_new_key")
+{
+    using plain_json = json::with_object_t<plain_map_t>;
+    const plain_json flat =
+    {
+        {"/section_one/a", 1},
+        {"/section_two/0/x", "x"},
+        {"/section_one/second_member_key", 2}
+    };
+    const plain_json unflattened = flat.unflatten();
+    CHECK(unflattened.at("section_one").at("a") == 1);
+    CHECK(unflattened.at("section_one").at("second_member_key") == 2);
+    CHECK(unflattened.at("section_two").at(0).at("x") == "x");
+}

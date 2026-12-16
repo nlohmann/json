@@ -584,9 +584,10 @@ class json_pointer
     /// @brief object member access with a key that is only copied if it is inserted
     ///
     /// Objects that can find the position of a key and insert there
-    /// (std::map) search once, others look the key up and add it if it is missing.
+    /// (std::map) search once; objects with emplace_new_key (ordered_map)
+    /// find once and append without rescanning; others fall back to operator[].
     template<typename BasicJsonType>
-    static auto object_member_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
+    static auto object_member_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<2> /*unused*/)
     -> decltype(object.m_data.m_value.object->emplace_hint(object.m_data.m_value.object->lower_bound(key), key, nullptr), std::declval<BasicJsonType&>())
     {
         auto& members = *object.m_data.m_value.object;
@@ -599,6 +600,22 @@ class json_pointer
         const auto old_capacity = object.container_capacity();
         it = members.emplace_hint(it, key, nullptr);
         return object.set_parent_after_insert(it->second, old_capacity);
+    }
+
+    template<typename BasicJsonType>
+    static auto object_member_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
+    -> decltype(object.m_data.m_value.object->emplace_new_key(key, nullptr), std::declval<BasicJsonType&>())
+    {
+        auto& members = *object.m_data.m_value.object;
+        const auto it = members.find(key);
+        if (it != members.end())
+        {
+            return it->second;
+        }
+
+        const auto old_capacity = object.container_capacity();
+        members.emplace_new_key(key, nullptr);
+        return object.set_parent_after_insert(members.back().second, old_capacity);
     }
 
     template<typename BasicJsonType>
@@ -616,7 +633,7 @@ class json_pointer
     template<typename BasicJsonType>
     static BasicJsonType& object_member(BasicJsonType& object, const string_t& key)
     {
-        return object_member_impl(object, key, detail::priority_tag<1> {});
+        return object_member_impl(object, key, detail::priority_tag<2> {});
     }
 
     /// @brief append a null value to @a array, like operator[] with the size of @a array
@@ -630,6 +647,16 @@ class json_pointer
     }
 
     /// @brief add @a key, which is missing, to @a object
+    template<typename BasicJsonType>
+    static auto object_add_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<2> /*unused*/)
+    -> decltype(object.m_data.m_value.object->emplace_new_key(key, nullptr), std::declval<BasicJsonType&>())
+    {
+        auto& members = *object.m_data.m_value.object;
+        const auto old_capacity = object.container_capacity();
+        members.emplace_new_key(key, nullptr);
+        return object.set_parent_after_insert(members.back().second, old_capacity);
+    }
+
     template<typename BasicJsonType>
     static auto object_add_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
     -> decltype(object.m_data.m_value.object->emplace(key, nullptr), std::declval<BasicJsonType&>())
@@ -648,7 +675,34 @@ class json_pointer
     template<typename BasicJsonType>
     static BasicJsonType& object_add(BasicJsonType& object, const string_t& key)
     {
-        return object_add_impl(object, key, detail::priority_tag<1> {});
+        return object_add_impl(object, key, detail::priority_tag<2> {});
+    }
+
+    /// @brief insert @a key at the start of get_unchecked_create(), after
+    ///        object_search() returned not-found, returning {iterator, inserted}
+    ///        (emplace_new_key is only used when find() and emplace() agree)
+    template<typename BasicJsonType>
+    static auto object_emplace_new_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
+    -> decltype(object.m_data.m_value.object->emplace_new_key(key, nullptr),
+                std::pair<typename BasicJsonType::object_t::iterator, bool>(object.m_data.m_value.object->end(), true))
+    {
+        auto& members = *object.m_data.m_value.object;
+        members.emplace_new_key(key, nullptr);
+        return {std::prev(members.end()), true};
+    }
+
+    template<typename BasicJsonType>
+    static auto object_emplace_new_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<0> /*unused*/)
+    -> decltype(object.m_data.m_value.object->emplace(key, nullptr))
+    {
+        return object.m_data.m_value.object->emplace(key, nullptr);
+    }
+
+    template<typename BasicJsonType>
+    static auto object_emplace_new(BasicJsonType& object, const string_t& key)
+    -> decltype(object_emplace_new_impl(object, key, detail::priority_tag<1> {}))
+    {
+        return object_emplace_new_impl(object, key, detail::priority_tag<1> {});
     }
 
     /// @brief search @a key in @a members: the result is where the key is or,
@@ -1601,7 +1655,7 @@ class json_pointer
         while (ptr->is_object())
         {
             const auto old_capacity = ptr->container_capacity();
-            const auto inserted = ptr->m_data.m_value.object->emplace(*token, nullptr);
+            const auto inserted = object_emplace_new(*ptr, *token);
             if (JSON_HEDLEY_LIKELY(inserted.second))
             {
                 get_unchecked_rollback<BasicJsonType> rollback(ptr, inserted.first);

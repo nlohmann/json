@@ -689,9 +689,32 @@ TEST_CASE("JSON pointers on ordered_json")
 
         j[pointer("/a")] = 3;
         j[pointer("/x/b")] = 4;
+        j[pointer("/x/nested/leaf")] = 5;
+        j[pointer("/deep/0/val")] = 6;
 
-        CHECK(j == ordered_json({{"z", 1}, {"x", {{"y", 2}, {"b", 4}}}, {"a", 3}}));
-        CHECK(j.dump() == R"({"z":1,"x":{"y":2,"b":4},"a":3})");
+        CHECK(j == ordered_json({{"z", 1}, {"x", {{"y", 2}, {"b", 4}, {"nested", {{"leaf", 5}}}}}, {"a", 3}, {"deep", {{{"val", 6}}}}}));
+        CHECK(j.dump() == R"({"z":1,"x":{"y":2,"b":4,"nested":{"leaf":5}},"a":3,"deep":[{"val":6}]})");
+
+        // pointer write into an existing nested object preserves existing members and avoids duplicates
+        ordered_json k = {{"a", {{"existing", 1}}}};
+        k[pointer("/a/existing")] = 99;
+        CHECK(k["a"].size() == 1);
+        CHECK(k.dump() == R"({"a":{"existing":99}})");
+        k[pointer("/a/new_leaf")] = 2;
+        CHECK(k["a"].size() == 2);
+        CHECK(k.dump() == R"({"a":{"existing":99,"new_leaf":2}})");
+        k[pointer("/a/new_branch/leaf")] = 3;
+        CHECK(k["a"].size() == 3);
+        CHECK(k.dump() == R"({"a":{"existing":99,"new_leaf":2,"new_branch":{"leaf":3}}})");
+
+        // growth & rollback preserve existing keys and parent links (JSON_DIAGNOSTICS)
+        for (int i = 0; i < 32; ++i)
+        {
+            j[pointer("/k" + std::to_string(i))] = i;
+        }
+        CHECK(j.at(pointer("/k31")) == 31);
+        CHECK_THROWS_AS(j[pointer("/rollback_key/9999999999999999999999")] = 7, ordered_json::out_of_range&);
+        CHECK_FALSE(j.contains("rollback_key"));
     }
 
     SECTION("unflatten of a flattened object whose keys are not sorted")
@@ -702,5 +725,17 @@ TEST_CASE("JSON pointers on ordered_json")
 
         CHECK(flat.unflatten() == expected);
         CHECK(expected.flatten().unflatten() == expected);
+
+        // existing shared object prefix and capacity growth keep order and diagnostics intact
+        ordered_json flat_obj = ordered_json::object();
+        for (int i = 0; i < 32; ++i)
+        {
+            flat_obj["/shared/member_" + std::to_string(i)] = i;
+        }
+        const ordered_json unflattened = flat_obj.unflatten();
+        CHECK(unflattened.at("shared").size() == 32);
+        CHECK(unflattened.at("shared").at("member_0") == 0);
+        CHECK(unflattened.at("shared").at("member_31") == 31);
+        CHECK_THROWS_AS(unflattened.at("shared").at("missing"), ordered_json::out_of_range&);
     }
 }
