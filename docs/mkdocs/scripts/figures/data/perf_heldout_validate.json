@@ -2,43 +2,43 @@
  "mac": {
   "apache_builds": {
    "nlohmann json_document": {
-    "us": 38.6,
+    "us": 39.1,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 59.4,
+    "us": 59.3,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 54.2,
+    "us": 54.1,
     "variant": "read"
    },
    "simdjson": {
-    "us": 35.1,
+    "us": 35.2,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 86.3,
+    "us": 86.5,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 111.4,
-    "variant": "SAX (numbers: none)"
+    "us": 109.6,
+    "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 260.1,
+    "us": 259.9,
     "variant": "SAX (string stream)"
    },
    "serde_json": {
-    "us": 87.5,
+    "us": 90.1,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 63.4,
+    "us": 65.2,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 56.1,
+    "us": 57.6,
     "variant": "tape (copy)"
    }
   },
@@ -48,39 +48,39 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 22.4,
+    "us": 22.2,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 18.8,
+    "us": 18.9,
     "variant": "read"
    },
    "simdjson": {
-    "us": 17.8,
+    "us": 18.2,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 34.9,
+    "us": 35.1,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 56.6,
+    "us": 57.2,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
     "us": 141.3,
-    "variant": "SAX (string stream)"
+    "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 36.1,
+    "us": 36.7,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 24.4,
+    "us": 25.2,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 27.8,
+    "us": 28.6,
     "variant": "tape (copy)"
    }
   },
@@ -102,7 +102,7 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 12.8,
+    "us": 12.9,
     "variant": "validate_json"
    },
    "Boost.JSON": {
@@ -110,19 +110,19 @@
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 26.6,
+    "us": 26.9,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 14.5,
+    "us": 14.9,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 8.7,
+    "us": 9.0,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 10.4,
+    "us": 10.7,
     "variant": "tape (copy)"
    }
   },
@@ -136,19 +136,19 @@
     "variant": "accept"
    },
    "yyjson": {
-    "us": 9.4,
+    "us": 9.5,
     "variant": "read"
    },
    "simdjson": {
-    "us": 9.4,
+    "us": 9.5,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 17.6,
+    "us": 17.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 18.8,
+    "us": 19.2,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
@@ -156,323 +156,323 @@
     "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 21.1,
+    "us": 20.8,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 15.0,
+    "us": 14.7,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 13.6,
+    "us": 13.7,
     "variant": "tape (copy)"
    }
   },
   "gsoc-2018": {
    "nlohmann json_document": {
-    "us": 447.9,
+    "us": 450.5,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 601.7,
+    "us": 586.2,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 935.2,
+    "us": 940.1,
     "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 844.3,
+    "us": 851.9,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 1039.3,
+    "us": 1048.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 2794.2,
+    "us": 2790.7,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 7086.1,
+    "us": 7094.0,
     "variant": "SAX (string stream)"
    },
    "serde_json": {
-    "us": 1042.1,
+    "us": 1069.8,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 757.2,
+    "us": 785.3,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 1244.1,
+    "us": 1284.8,
     "variant": "tape (copy)"
    }
   },
   "instruments": {
    "nlohmann json_document": {
-    "us": 71.5,
+    "us": 73.7,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 119.2,
+    "us": 121.2,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 77.7,
-    "variant": "read"
+    "us": 78.2,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 82.0,
+    "us": 83.2,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 135.9,
+    "us": 137.8,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 156.2,
+    "us": 158.5,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 365.1,
+    "us": 367.4,
     "variant": "SAX (string stream)"
    },
    "serde_json": {
-    "us": 160.1,
+    "us": 165.1,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 124.5,
+    "us": 129.0,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 110.3,
+    "us": 113.7,
     "variant": "tape (copy)"
    }
   },
   "marine_ik": {
    "nlohmann json_document": {
-    "us": 1344.2,
+    "us": 1346.5,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 2126.5,
+    "us": 2135.9,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 2347.8,
+    "us": 2362.7,
     "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 2416.2,
+    "us": 2417.5,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 2266.1,
+    "us": 2281.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 2480.6,
+    "us": 2487.2,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 3591.6,
+    "us": 3661.1,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 2891.2,
+    "us": 2881.8,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 2922.4,
+    "us": 3006.3,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 3175.6,
+    "us": 3254.2,
     "variant": "tape (copy)"
    }
   },
   "mesh": {
    "nlohmann json_document": {
-    "us": 339.2,
+    "us": 350.0,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 619.2,
+    "us": 630.4,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 557.7,
+    "us": 566.6,
     "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 621.7,
+    "us": 629.0,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 509.4,
+    "us": 522.3,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 576.5,
+    "us": 586.6,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 772.3,
+    "us": 800.0,
     "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 619.0,
+    "us": 619.9,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 773.9,
+    "us": 791.5,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 749.2,
+    "us": 755.5,
     "variant": "tape (copy)"
    }
   },
   "mesh.pretty": {
    "nlohmann json_document": {
-    "us": 700.8,
+    "us": 712.8,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 843.4,
+    "us": 859.2,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 937.0,
-    "variant": "read"
+    "us": 956.0,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 846.3,
+    "us": 858.4,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 819.2,
+    "us": 843.0,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 933.5,
+    "us": 951.3,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 1387.4,
-    "variant": "SAX (string stream, default precision)"
+    "us": 1430.3,
+    "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 1134.4,
+    "us": 1157.7,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 1187.2,
+    "us": 1200.5,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 1101.7,
+    "us": 1124.2,
     "variant": "tape (copy)"
    }
   },
   "numbers": {
    "nlohmann json_document": {
-    "us": 54.3,
+    "us": 62.9,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 76.7,
+    "us": 78.0,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 103.1,
-    "variant": "read"
+    "us": 103.5,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 116.0,
+    "us": 116.9,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 88.0,
+    "us": 89.8,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 88.2,
+    "us": 88.7,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 132.6,
+    "us": 134.4,
     "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 101.9,
+    "us": 115.2,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 137.7,
+    "us": 142.5,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 130.1,
+    "us": 134.6,
     "variant": "tape (copy)"
    }
   },
   "random": {
    "nlohmann json_document": {
-    "us": 206.9,
+    "us": 210.8,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 389.4,
+    "us": 396.8,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 310.0,
-    "variant": "insitu (copy)"
+    "us": 317.4,
+    "variant": "read"
    },
    "simdjson": {
-    "us": 256.1,
+    "us": 258.2,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 437.6,
+    "us": 446.3,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 590.3,
-    "variant": "SAX (numbers: none)"
+    "us": 603.2,
+    "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 1202.6,
+    "us": 1215.3,
     "variant": "SAX (string stream)"
    },
    "serde_json": {
-    "us": 628.9,
+    "us": 642.0,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 268.0,
+    "us": 274.5,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 341.8,
+    "us": 343.6,
     "variant": "tape (copy)"
    }
   },
   "repeat": {
    "nlohmann json_document": {
-    "us": 2.6,
+    "us": 2.7,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 5.3,
+    "us": 5.4,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 4.3,
+    "us": 4.5,
     "variant": "read"
    },
    "simdjson": {
@@ -480,111 +480,111 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 6.8,
+    "us": 6.9,
     "variant": "validate_json"
    },
    "Boost.JSON": {
     "us": 10.5,
-    "variant": "SAX"
+    "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 14.3,
+    "us": 14.5,
     "variant": "SAX (string stream)"
    },
    "serde_json": {
-    "us": 9.7,
+    "us": 9.9,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 5.6,
+    "us": 5.8,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 5.7,
+    "us": 5.8,
     "variant": "tape (copy)"
    }
   },
   "semanticscholar-corpus": {
    "nlohmann json_document": {
-    "us": 2142.3,
+    "us": 2179.5,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 2694.2,
+    "us": 2728.2,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 3537.2,
-    "variant": "read"
+    "us": 3581.0,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 3364.9,
+    "us": 3431.2,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 4576.3,
+    "us": 4625.1,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 8132.1,
-    "variant": "SAX"
+    "us": 8281.0,
+    "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 20472.1,
-    "variant": "SAX (raw numbers)"
+    "us": 20741.0,
+    "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 4778.3,
+    "us": 4851.4,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 2773.1,
+    "us": 2823.5,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 4767.2,
+    "us": 4811.0,
     "variant": "tape (copy)"
    }
   },
   "tree-pretty": {
    "nlohmann json_document": {
-    "us": 10.4,
+    "us": 10.6,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 17.3,
+    "us": 17.5,
     "variant": "accept"
    },
    "yyjson": {
     "us": 11.2,
-    "variant": "read"
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 11.2,
+    "us": 11.4,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 21.8,
+    "us": 22.1,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 24.1,
+    "us": 24.6,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 53.6,
+    "us": 54.5,
     "variant": "SAX (string stream)"
    },
    "serde_json": {
-    "us": 26.4,
+    "us": 26.9,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 17.2,
+    "us": 17.4,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 17.9,
+    "us": 18.3,
     "variant": "tape (copy)"
    }
   },
@@ -602,23 +602,23 @@
     "variant": "read"
    },
    "simdjson": {
-    "us": 3.5,
+    "us": 3.6,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 5.5,
+    "us": 5.6,
     "variant": "validate_json"
    },
    "Boost.JSON": {
     "us": 9.0,
-    "variant": "SAX (numbers: none)"
+    "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 24.1,
-    "variant": "SAX (default precision)"
+    "us": 24.5,
+    "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 6.7,
+    "us": 6.8,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
@@ -626,7 +626,7 @@
     "variant": "Value"
    },
    "simd-json": {
-    "us": 5.3,
+    "us": 5.4,
     "variant": "tape (copy)"
    }
   },
@@ -640,11 +640,11 @@
     "variant": "accept"
    },
    "yyjson": {
-    "us": 4.2,
+    "us": 4.3,
     "variant": "read"
    },
    "simdjson": {
-    "us": 4.3,
+    "us": 4.4,
     "variant": "DOM"
    },
    "Glaze": {
@@ -652,149 +652,149 @@
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 11.7,
+    "us": 11.9,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 29.7,
+    "us": 30.2,
     "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 9.3,
+    "us": 9.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 7.7,
+    "us": 8.0,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 6.8,
+    "us": 7.0,
     "variant": "tape (copy)"
    }
   },
   "twitter_timeline": {
    "nlohmann json_document": {
-    "us": 14.9,
+    "us": 15.2,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 20.0,
+    "us": 19.1,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 15.4,
-    "variant": "insitu (copy)"
+    "us": 15.6,
+    "variant": "read"
    },
    "simdjson": {
-    "us": 17.7,
+    "us": 18.0,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 29.1,
+    "us": 29.8,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 40.1,
+    "us": 39.8,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 100.1,
+    "us": 102.7,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 33.9,
+    "us": 34.6,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 26.6,
+    "us": 27.3,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 29.3,
+    "us": 30.1,
     "variant": "tape (copy)"
    }
   },
   "twitterescaped": {
    "nlohmann json_document": {
-    "us": 201.6,
+    "us": 205.0,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 361.2,
+    "us": 230.6,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 214.0,
+    "us": 221.4,
     "variant": "read"
    },
    "simdjson": {
-    "us": 263.5,
+    "us": 266.6,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 468.5,
+    "us": 477.0,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 553.0,
-    "variant": "SAX"
+    "us": 558.8,
+    "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 1176.8,
+    "us": 1204.2,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 400.0,
+    "us": 411.7,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 314.2,
+    "us": 323.0,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 536.0,
+    "us": 555.5,
     "variant": "tape (copy)"
    }
   },
   "update-center": {
    "nlohmann json_document": {
-    "us": 193.0,
+    "us": 196.9,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 229.2,
+    "us": 230.4,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 239.0,
+    "us": 246.8,
     "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 246.0,
+    "us": 251.2,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 415.4,
+    "us": 425.5,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 542.2,
-    "variant": "SAX"
+    "us": 546.1,
+    "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 1320.9,
+    "us": 1341.2,
     "variant": "SAX"
    },
    "serde_json": {
-    "us": 406.4,
+    "us": 418.3,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 219.4,
+    "us": 228.4,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 313.6,
+    "us": 322.4,
     "variant": "tape (copy)"
    }
   }
@@ -802,11 +802,11 @@
  "x86-clang": {
   "apache_builds": {
    "nlohmann json_document": {
-    "us": 36.6,
+    "us": 36.8,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 53.6,
+    "us": 53.9,
     "variant": "accept"
    },
    "yyjson": {
@@ -814,19 +814,19 @@
     "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 26.5,
+    "us": 26.6,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 76.3,
+    "us": 80.1,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 83.9,
+    "us": 83.5,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 203.1,
+    "us": 205.7,
     "variant": "insitu (copy)"
    },
    "serde_json": {
@@ -834,11 +834,11 @@
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 47.5,
+    "us": 47.7,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 67.5,
+    "us": 67.6,
     "variant": "tape (copy)"
    }
   },
@@ -848,19 +848,19 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 20.0,
+    "us": 19.8,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 19.9,
-    "variant": "insitu (copy)"
+    "us": 19.8,
+    "variant": "read"
    },
    "simdjson": {
     "us": 12.5,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 30.7,
+    "us": 32.4,
     "variant": "validate_json"
    },
    "Boost.JSON": {
@@ -868,19 +868,19 @@
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 105.4,
+    "us": 108.2,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 25.7,
+    "us": 25.9,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 20.9,
+    "us": 20.5,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 29.7,
+    "us": 29.6,
     "variant": "tape (copy)"
    }
   },
@@ -894,7 +894,7 @@
     "variant": "accept"
    },
    "yyjson": {
-    "us": 5.8,
+    "us": 5.9,
     "variant": "read"
    },
    "simdjson": {
@@ -902,33 +902,33 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 10.9,
+    "us": 11.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 7.5,
+    "us": 7.8,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 21.4,
+    "us": 21.8,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 9.5,
+    "us": 9.3,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 8.3,
+    "us": 8.4,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 13.8,
+    "us": 13.9,
     "variant": "tape (copy)"
    }
   },
   "google_maps_api_response": {
    "nlohmann json_document": {
-    "us": 8.7,
+    "us": 8.6,
     "variant": "accept"
    },
    "nlohmann json": {
@@ -936,263 +936,263 @@
     "variant": "accept"
    },
    "yyjson": {
-    "us": 10.0,
+    "us": 9.9,
     "variant": "read"
    },
    "simdjson": {
-    "us": 6.8,
+    "us": 6.9,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 15.5,
+    "us": 17.3,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 20.3,
+    "us": 20.4,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 25.7,
+    "us": 24.7,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 16.8,
+    "us": 16.7,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 12.3,
+    "us": 12.4,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 15.8,
+    "us": 15.6,
     "variant": "tape (copy)"
    }
   },
   "gsoc-2018": {
    "nlohmann json_document": {
-    "us": 436.5,
+    "us": 443.1,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 540.0,
+    "us": 518.6,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 1226.2,
-    "variant": "read"
+    "us": 1232.3,
+    "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 586.4,
+    "us": 588.3,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 1013.3,
+    "us": 1040.1,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 682.4,
-    "variant": "SAX"
+    "us": 682.2,
+    "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 4968.8,
+    "us": 5033.4,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 880.6,
+    "us": 879.0,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 742.9,
+    "us": 795.6,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 1353.8,
+    "us": 1395.8,
     "variant": "tape (copy)"
    }
   },
   "instruments": {
    "nlohmann json_document": {
-    "us": 60.9,
+    "us": 60.4,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 108.4,
+    "us": 109.0,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 86.0,
-    "variant": "read"
+    "us": 82.8,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 55.6,
+    "us": 55.7,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 112.0,
+    "us": 126.4,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 161.3,
+    "us": 161.1,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 248.3,
+    "us": 241.9,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 133.3,
+    "us": 132.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 111.0,
+    "us": 110.2,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 141.8,
+    "us": 140.5,
     "variant": "tape (copy)"
    }
   },
   "marine_ik": {
    "nlohmann json_document": {
-    "us": 1430.4,
+    "us": 1422.0,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 2124.9,
+    "us": 2122.2,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 2531.2,
-    "variant": "insitu (copy)"
+    "us": 2401.2,
+    "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 2082.6,
+    "us": 2089.3,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 1934.5,
+    "us": 1969.8,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 2013.6,
+    "us": 2000.0,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 3082.7,
-    "variant": "SAX (string stream, default precision)"
+    "us": 3075.8,
+    "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 2792.1,
+    "us": 2834.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 2809.2,
+    "us": 2892.1,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 4097.7,
+    "us": 4083.0,
     "variant": "tape (copy)"
    }
   },
   "mesh": {
    "nlohmann json_document": {
-    "us": 324.1,
+    "us": 314.7,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 558.8,
+    "us": 569.6,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 580.5,
-    "variant": "read"
+    "us": 571.6,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 562.3,
+    "us": 569.9,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 453.6,
+    "us": 453.9,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 779.3,
+    "us": 779.0,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 721.4,
+    "us": 747.2,
     "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 630.2,
+    "us": 624.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 670.5,
+    "us": 666.1,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 996.0,
+    "us": 983.9,
     "variant": "tape (copy)"
    }
   },
   "mesh.pretty": {
    "nlohmann json_document": {
-    "us": 652.3,
+    "us": 765.4,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 776.9,
+    "us": 788.9,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 1126.8,
-    "variant": "read"
+    "us": 1073.5,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 714.1,
+    "us": 728.2,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 679.1,
+    "us": 708.1,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 913.0,
+    "us": 913.5,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 1163.5,
+    "us": 1175.0,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 1049.5,
+    "us": 1054.3,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 908.3,
+    "us": 912.9,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 1358.1,
+    "us": 1350.7,
     "variant": "tape (copy)"
    }
   },
   "numbers": {
    "nlohmann json_document": {
-    "us": 55.8,
-    "variant": "accept"
+    "us": 56.4,
+    "variant": "parse"
    },
    "nlohmann json": {
-    "us": 72.3,
+    "us": 71.9,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 99.9,
-    "variant": "read"
+    "us": 99.4,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 104.3,
+    "us": 104.4,
     "variant": "DOM"
    },
    "Glaze": {
@@ -1200,65 +1200,65 @@
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 54.6,
+    "us": 54.7,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 146.5,
+    "us": 147.8,
     "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 107.5,
+    "us": 107.4,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 91.3,
+    "us": 99.1,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 146.0,
+    "us": 144.0,
     "variant": "tape (copy)"
    }
   },
   "random": {
    "nlohmann json_document": {
-    "us": 233.7,
+    "us": 234.0,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 358.7,
+    "us": 360.1,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 324.3,
+    "us": 323.4,
     "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 167.2,
+    "us": 172.0,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 360.9,
+    "us": 392.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 686.4,
+    "us": 690.4,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 981.6,
-    "variant": "SAX (default precision)"
+    "us": 991.5,
+    "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 494.4,
+    "us": 497.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 241.2,
+    "us": 244.6,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 450.9,
+    "us": 471.4,
     "variant": "tape (copy)"
    }
   },
@@ -1280,7 +1280,7 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 5.1,
+    "us": 5.5,
     "variant": "validate_json"
    },
    "Boost.JSON": {
@@ -1288,7 +1288,7 @@
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 9.5,
+    "us": 9.6,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
@@ -1300,49 +1300,49 @@
     "variant": "Value"
    },
    "simd-json": {
-    "us": 6.0,
+    "us": 6.2,
     "variant": "tape (copy)"
    }
   },
   "semanticscholar-corpus": {
    "nlohmann json_document": {
-    "us": 2147.2,
+    "us": 2155.1,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 2519.3,
+    "us": 2451.4,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 4433.7,
-    "variant": "read"
+    "us": 4471.9,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 3533.0,
+    "us": 3628.2,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 4520.2,
+    "us": 4662.5,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 3375.7,
+    "us": 3436.2,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 16110.1,
+    "us": 16416.8,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 3883.2,
+    "us": 3922.0,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 3054.2,
+    "us": 3123.0,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 5289.9,
+    "us": 5293.5,
     "variant": "tape (copy)"
    }
   },
@@ -1352,19 +1352,19 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 16.4,
+    "us": 16.9,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 11.8,
-    "variant": "insitu (copy)"
+    "us": 11.3,
+    "variant": "read"
    },
    "simdjson": {
-    "us": 8.2,
+    "us": 8.3,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 19.0,
+    "us": 21.3,
     "variant": "validate_json"
    },
    "Boost.JSON": {
@@ -1372,15 +1372,15 @@
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 33.6,
+    "us": 33.4,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 21.1,
+    "us": 20.8,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 14.9,
+    "us": 15.2,
     "variant": "Value"
    },
    "simd-json": {
@@ -1394,7 +1394,7 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 3.2,
+    "us": 3.3,
     "variant": "accept"
    },
    "yyjson": {
@@ -1406,15 +1406,15 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 5.2,
+    "us": 5.5,
     "variant": "validate_json"
    },
    "Boost.JSON": {
     "us": 3.4,
-    "variant": "SAX"
+    "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 17.6,
+    "us": 18.0,
     "variant": "insitu (copy)"
    },
    "serde_json": {
@@ -1422,7 +1422,7 @@
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 4.2,
+    "us": 4.3,
     "variant": "Value"
    },
    "simd-json": {
@@ -1448,15 +1448,15 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 7.4,
+    "us": 7.8,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 7.5,
-    "variant": "SAX"
+    "us": 7.4,
+    "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 20.7,
+    "us": 20.8,
     "variant": "insitu (copy)"
    },
    "serde_json": {
@@ -1464,11 +1464,11 @@
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 6.4,
+    "us": 6.5,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 7.7,
+    "us": 7.6,
     "variant": "tape (copy)"
    }
   },
@@ -1478,7 +1478,7 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 18.0,
+    "us": 17.1,
     "variant": "accept"
    },
    "yyjson": {
@@ -1490,23 +1490,23 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 26.4,
+    "us": 26.9,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 17.7,
-    "variant": "SAX"
+    "us": 18.3,
+    "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 73.6,
+    "us": 75.4,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 23.0,
+    "us": 22.9,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 23.0,
+    "us": 22.8,
     "variant": "Value"
    },
    "simd-json": {
@@ -1516,85 +1516,85 @@
   },
   "twitterescaped": {
    "nlohmann json_document": {
-    "us": 194.5,
+    "us": 188.0,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 338.6,
+    "us": 219.7,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 239.8,
+    "us": 248.6,
     "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 191.1,
+    "us": 191.8,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 446.8,
+    "us": 454.6,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 342.3,
+    "us": 357.8,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 942.6,
+    "us": 961.1,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 367.7,
+    "us": 372.1,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 319.5,
+    "us": 320.0,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 496.5,
+    "us": 495.4,
     "variant": "tape (copy)"
    }
   },
   "update-center": {
    "nlohmann json_document": {
-    "us": 181.7,
+    "us": 180.5,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 213.8,
+    "us": 212.2,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 281.6,
-    "variant": "read (raw numbers)"
+    "us": 284.8,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 139.3,
+    "us": 144.0,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 395.3,
+    "us": 404.6,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 206.4,
+    "us": 206.7,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 1053.9,
+    "us": 1064.7,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 279.9,
+    "us": 279.6,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 214.8,
+    "us": 211.8,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 352.5,
+    "us": 354.1,
     "variant": "tape (copy)"
    }
   }
@@ -1606,15 +1606,15 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 62.2,
+    "us": 63.3,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 43.0,
+    "us": 43.5,
     "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 23.0,
+    "us": 23.3,
     "variant": "DOM"
    },
    "Glaze": {
@@ -1622,11 +1622,11 @@
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 84.0,
-    "variant": "SAX (numbers: none)"
+    "us": 83.9,
+    "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 128.3,
+    "us": 129.1,
     "variant": "insitu (copy)"
    },
    "serde_json": {
@@ -1634,29 +1634,29 @@
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 47.5,
+    "us": 47.7,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 67.5,
+    "us": 67.6,
     "variant": "tape (copy)"
    }
   },
   "github_events": {
    "nlohmann json_document": {
-    "us": 13.9,
+    "us": 14.0,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 19.8,
+    "us": 19.6,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 17.5,
-    "variant": "insitu (copy)"
+    "us": 17.3,
+    "variant": "read"
    },
    "simdjson": {
-    "us": 11.8,
+    "us": 11.6,
     "variant": "DOM"
    },
    "Glaze": {
@@ -1664,23 +1664,23 @@
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 27.1,
-    "variant": "SAX (numbers: none)"
+    "us": 26.8,
+    "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 63.2,
+    "us": 61.8,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 25.7,
+    "us": 25.9,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 20.9,
+    "us": 20.5,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 29.7,
+    "us": 29.6,
     "variant": "tape (copy)"
    }
   },
@@ -1690,7 +1690,7 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 7.3,
+    "us": 7.4,
     "variant": "accept"
    },
    "yyjson": {
@@ -1702,7 +1702,7 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 12.5,
+    "us": 12.2,
     "variant": "validate_json"
    },
    "Boost.JSON": {
@@ -1714,247 +1714,247 @@
     "variant": "SAX (string stream)"
    },
    "serde_json": {
-    "us": 9.5,
+    "us": 9.3,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 8.3,
+    "us": 8.4,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 13.8,
+    "us": 13.9,
     "variant": "tape (copy)"
    }
   },
   "google_maps_api_response": {
    "nlohmann json_document": {
-    "us": 8.7,
+    "us": 8.9,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 17.3,
+    "us": 17.1,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 10.7,
+    "us": 10.4,
     "variant": "read"
    },
    "simdjson": {
-    "us": 6.0,
+    "us": 6.1,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 17.5,
+    "us": 17.8,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 20.3,
+    "us": 20.4,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 19.4,
+    "us": 19.1,
     "variant": "SAX (string stream)"
    },
    "serde_json": {
-    "us": 16.8,
+    "us": 16.7,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 12.3,
+    "us": 12.4,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 15.8,
+    "us": 15.6,
     "variant": "tape (copy)"
    }
   },
   "gsoc-2018": {
    "nlohmann json_document": {
-    "us": 446.6,
+    "us": 445.4,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 542.6,
+    "us": 524.6,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 1026.9,
-    "variant": "insitu (copy)"
+    "us": 1047.2,
+    "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 582.9,
+    "us": 585.7,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 1046.3,
+    "us": 1052.2,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 694.7,
+    "us": 689.0,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 2599.3,
+    "us": 2598.6,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 880.6,
+    "us": 879.0,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 742.9,
+    "us": 795.6,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 1353.8,
+    "us": 1395.8,
     "variant": "tape (copy)"
    }
   },
   "instruments": {
    "nlohmann json_document": {
-    "us": 62.7,
+    "us": 67.0,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 140.1,
+    "us": 135.9,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 86.5,
+    "us": 86.3,
     "variant": "read"
    },
    "simdjson": {
-    "us": 49.2,
+    "us": 49.1,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 135.7,
+    "us": 135.3,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 157.3,
+    "us": 157.4,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 202.5,
+    "us": 205.3,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 133.3,
+    "us": 132.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 111.0,
+    "us": 110.2,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 141.8,
+    "us": 140.5,
     "variant": "tape (copy)"
    }
   },
   "marine_ik": {
    "nlohmann json_document": {
-    "us": 1376.3,
+    "us": 1367.4,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 2279.0,
+    "us": 2243.2,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 2320.4,
+    "us": 2341.4,
     "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 1973.6,
+    "us": 1977.9,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 2840.5,
+    "us": 2871.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 1913.2,
+    "us": 1911.7,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 3536.7,
+    "us": 3543.1,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 2792.1,
+    "us": 2834.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 2809.2,
+    "us": 2892.1,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 4097.7,
+    "us": 4083.0,
     "variant": "tape (copy)"
    }
   },
   "mesh": {
    "nlohmann json_document": {
-    "us": 303.9,
+    "us": 304.7,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 696.2,
+    "us": 686.3,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 586.9,
+    "us": 584.6,
     "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 534.5,
+    "us": 535.6,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 635.8,
+    "us": 633.0,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 752.5,
+    "us": 752.4,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 806.9,
+    "us": 824.9,
     "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 630.2,
+    "us": 624.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 670.5,
+    "us": 666.1,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 996.0,
+    "us": 983.9,
     "variant": "tape (copy)"
    }
   },
   "mesh.pretty": {
    "nlohmann json_document": {
-    "us": 618.2,
+    "us": 624.3,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 944.9,
+    "us": 935.1,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 1079.3,
+    "us": 1078.4,
     "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 687.1,
+    "us": 679.0,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 1013.6,
+    "us": 995.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
@@ -1962,37 +1962,37 @@
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 1073.7,
+    "us": 1073.1,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 1049.5,
+    "us": 1054.3,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 908.3,
+    "us": 912.9,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 1358.1,
+    "us": 1350.7,
     "variant": "tape (copy)"
    }
   },
   "numbers": {
    "nlohmann json_document": {
-    "us": 52.0,
+    "us": 50.9,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 85.2,
+    "us": 87.6,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 105.8,
+    "us": 106.1,
     "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 100.9,
+    "us": 100.5,
     "variant": "DOM"
    },
    "Glaze": {
@@ -2004,61 +2004,61 @@
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 137.9,
+    "us": 138.0,
     "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 107.5,
+    "us": 107.4,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 91.3,
+    "us": 99.1,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 146.0,
+    "us": 144.0,
     "variant": "tape (copy)"
    }
   },
   "random": {
    "nlohmann json_document": {
-    "us": 243.4,
+    "us": 242.8,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 367.1,
+    "us": 363.6,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 300.1,
-    "variant": "read"
+    "us": 297.9,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 151.8,
+    "us": 150.0,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 443.2,
+    "us": 437.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 679.2,
+    "us": 680.5,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 645.6,
+    "us": 656.0,
     "variant": "SAX (string stream)"
    },
    "serde_json": {
-    "us": 494.4,
+    "us": 497.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 241.2,
+    "us": 244.6,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 450.9,
+    "us": 471.4,
     "variant": "tape (copy)"
    }
   },
@@ -2068,7 +2068,7 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 4.9,
+    "us": 4.7,
     "variant": "accept"
    },
    "yyjson": {
@@ -2100,59 +2100,59 @@
     "variant": "Value"
    },
    "simd-json": {
-    "us": 6.0,
+    "us": 6.2,
     "variant": "tape (copy)"
    }
   },
   "semanticscholar-corpus": {
    "nlohmann json_document": {
-    "us": 2219.4,
+    "us": 2215.6,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 2437.5,
+    "us": 2366.0,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 3686.7,
-    "variant": "insitu (copy)"
+    "us": 3721.5,
+    "variant": "read"
    },
    "simdjson": {
-    "us": 3365.4,
+    "us": 3472.8,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 4994.0,
+    "us": 4973.5,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 3537.1,
+    "us": 3536.0,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 9502.7,
+    "us": 9504.8,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 3883.2,
+    "us": 3922.0,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 3054.2,
+    "us": 3123.0,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 5289.9,
+    "us": 5293.5,
     "variant": "tape (copy)"
    }
   },
   "tree-pretty": {
    "nlohmann json_document": {
-    "us": 10.2,
+    "us": 10.6,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 20.5,
+    "us": 20.1,
     "variant": "accept"
    },
    "yyjson": {
@@ -2164,7 +2164,7 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 21.4,
+    "us": 21.3,
     "variant": "validate_json"
    },
    "Boost.JSON": {
@@ -2172,15 +2172,15 @@
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 29.4,
-    "variant": "insitu (copy)"
+    "us": 30.1,
+    "variant": "SAX (string stream, default precision)"
    },
    "serde_json": {
-    "us": 21.1,
+    "us": 20.8,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 14.9,
+    "us": 15.2,
     "variant": "Value"
    },
    "simd-json": {
@@ -2194,7 +2194,7 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 3.1,
+    "us": 3.0,
     "variant": "accept"
    },
    "yyjson": {
@@ -2222,7 +2222,7 @@
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 4.2,
+    "us": 4.3,
     "variant": "Value"
    },
    "simd-json": {
@@ -2232,7 +2232,7 @@
   },
   "twitter_api_response": {
    "nlohmann json_document": {
-    "us": 3.5,
+    "us": 3.4,
     "variant": "accept"
    },
    "nlohmann json": {
@@ -2240,11 +2240,11 @@
     "variant": "accept"
    },
    "yyjson": {
-    "us": 4.3,
-    "variant": "read"
+    "us": 4.2,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 2.8,
+    "us": 2.9,
     "variant": "DOM"
    },
    "Glaze": {
@@ -2256,7 +2256,7 @@
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 12.4,
+    "us": 12.5,
     "variant": "insitu (copy)"
    },
    "serde_json": {
@@ -2264,21 +2264,21 @@
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 6.4,
+    "us": 6.5,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 7.7,
+    "us": 7.6,
     "variant": "tape (copy)"
    }
   },
   "twitter_timeline": {
    "nlohmann json_document": {
-    "us": 13.9,
+    "us": 14.0,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 16.8,
+    "us": 15.6,
     "variant": "accept"
    },
    "yyjson": {
@@ -2290,23 +2290,23 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 28.6,
+    "us": 28.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 18.7,
-    "variant": "SAX"
+    "us": 18.9,
+    "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 46.4,
+    "us": 46.6,
     "variant": "SAX (string stream)"
    },
    "serde_json": {
-    "us": 23.0,
+    "us": 22.9,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 23.0,
+    "us": 22.8,
     "variant": "Value"
    },
    "simd-json": {
@@ -2316,43 +2316,43 @@
   },
   "twitterescaped": {
    "nlohmann json_document": {
-    "us": 191.9,
+    "us": 192.5,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 325.9,
+    "us": 215.2,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 215.8,
-    "variant": "insitu (copy)"
+    "us": 214.9,
+    "variant": "read"
    },
    "simdjson": {
-    "us": 183.6,
+    "us": 184.1,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 496.0,
+    "us": 494.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 364.7,
-    "variant": "SAX"
+    "us": 362.2,
+    "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 644.0,
+    "us": 643.7,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 367.7,
+    "us": 372.1,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 319.5,
+    "us": 320.0,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 496.5,
+    "us": 495.4,
     "variant": "tape (copy)"
    }
   },
@@ -2362,39 +2362,39 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 201.4,
+    "us": 201.0,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 223.7,
+    "us": 227.4,
     "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 131.2,
+    "us": 131.0,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 443.9,
+    "us": 441.1,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 220.0,
+    "us": 220.8,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 614.9,
+    "us": 614.6,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 279.9,
+    "us": 279.6,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 214.8,
+    "us": 211.8,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 352.5,
+    "us": 354.1,
     "variant": "tape (copy)"
    }
   }
@@ -2402,15 +2402,15 @@
  "x86-gcc13": {
   "apache_builds": {
    "nlohmann json_document": {
-    "us": 36.6,
+    "us": 36.7,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 55.1,
+    "us": 55.0,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 44.4,
+    "us": 45.0,
     "variant": "read (raw numbers)"
    },
    "simdjson": {
@@ -2418,15 +2418,15 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 84.5,
+    "us": 86.8,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 85.0,
-    "variant": "SAX (numbers: none)"
+    "us": 85.2,
+    "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 192.2,
+    "us": 128.2,
     "variant": "insitu (copy)"
    },
    "serde_json": {
@@ -2434,11 +2434,11 @@
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 47.5,
+    "us": 47.7,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 67.5,
+    "us": 67.6,
     "variant": "tape (copy)"
    }
   },
@@ -2448,49 +2448,49 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 19.7,
+    "us": 18.9,
     "variant": "accept"
    },
    "yyjson": {
     "us": 20.3,
-    "variant": "read"
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 11.6,
+    "us": 11.9,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 33.4,
+    "us": 35.4,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 27.7,
+    "us": 27.4,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 94.2,
+    "us": 62.1,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 25.7,
+    "us": 25.9,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 20.9,
+    "us": 20.5,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 29.7,
+    "us": 29.6,
     "variant": "tape (copy)"
    }
   },
   "google_maps_api_compact_response": {
    "nlohmann json_document": {
-    "us": 6.6,
+    "us": 6.7,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 7.2,
+    "us": 7.0,
     "variant": "accept"
    },
    "yyjson": {
@@ -2502,7 +2502,7 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 12.3,
+    "us": 12.6,
     "variant": "validate_json"
    },
    "Boost.JSON": {
@@ -2510,41 +2510,41 @@
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 23.5,
-    "variant": "SAX (string stream, default precision)"
+    "us": 16.2,
+    "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 9.5,
+    "us": 9.3,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 8.3,
+    "us": 8.4,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 13.8,
+    "us": 13.9,
     "variant": "tape (copy)"
    }
   },
   "google_maps_api_response": {
    "nlohmann json_document": {
-    "us": 8.7,
+    "us": 8.8,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 14.3,
+    "us": 13.8,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 10.2,
+    "us": 10.3,
     "variant": "read"
    },
    "simdjson": {
-    "us": 6.6,
+    "us": 6.8,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 16.6,
+    "us": 18.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
@@ -2552,239 +2552,239 @@
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 27.0,
-    "variant": "SAX (default precision)"
+    "us": 20.3,
+    "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 16.8,
+    "us": 16.7,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 12.3,
+    "us": 12.4,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 15.8,
+    "us": 15.6,
     "variant": "tape (copy)"
    }
   },
   "gsoc-2018": {
    "nlohmann json_document": {
-    "us": 441.1,
+    "us": 439.6,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 528.7,
+    "us": 507.1,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 1247.6,
-    "variant": "read (raw numbers)"
+    "us": 1256.2,
+    "variant": "read"
    },
    "simdjson": {
-    "us": 575.8,
+    "us": 585.5,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 1056.9,
+    "us": 1091.9,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 698.5,
-    "variant": "SAX"
+    "us": 716.5,
+    "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 4432.2,
+    "us": 2585.0,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 880.6,
+    "us": 879.0,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 742.9,
+    "us": 795.6,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 1353.8,
+    "us": 1395.8,
     "variant": "tape (copy)"
    }
   },
   "instruments": {
    "nlohmann json_document": {
-    "us": 63.4,
+    "us": 64.0,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 113.0,
+    "us": 111.1,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 83.0,
+    "us": 82.7,
     "variant": "read"
    },
    "simdjson": {
-    "us": 54.9,
+    "us": 54.7,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 123.3,
+    "us": 138.3,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 159.9,
+    "us": 160.2,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 269.9,
-    "variant": "SAX (default precision)"
+    "us": 203.3,
+    "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 133.3,
+    "us": 132.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 111.0,
+    "us": 110.2,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 141.8,
+    "us": 140.5,
     "variant": "tape (copy)"
    }
   },
   "marine_ik": {
    "nlohmann json_document": {
-    "us": 1422.4,
+    "us": 1411.6,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 2225.0,
+    "us": 2053.0,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 2546.2,
+    "us": 2575.5,
     "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 2039.0,
+    "us": 2038.3,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 2126.6,
+    "us": 2353.7,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 1958.4,
+    "us": 1963.3,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 3363.4,
+    "us": 3541.4,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 2792.1,
+    "us": 2834.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 2809.2,
+    "us": 2892.1,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 4097.7,
+    "us": 4083.0,
     "variant": "tape (copy)"
    }
   },
   "mesh": {
    "nlohmann json_document": {
-    "us": 315.4,
+    "us": 314.0,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 618.2,
+    "us": 631.1,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 628.6,
+    "us": 625.1,
     "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 534.9,
+    "us": 536.0,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 468.6,
+    "us": 476.8,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 761.3,
+    "us": 758.3,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 880.7,
-    "variant": "SAX (string stream, default precision)"
+    "us": 895.4,
+    "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 630.2,
+    "us": 624.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 670.5,
+    "us": 666.1,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 996.0,
+    "us": 983.9,
     "variant": "tape (copy)"
    }
   },
   "mesh.pretty": {
    "nlohmann json_document": {
-    "us": 678.3,
+    "us": 645.5,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 818.2,
+    "us": 804.3,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 1122.0,
-    "variant": "insitu (copy)"
+    "us": 1119.1,
+    "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 690.9,
+    "us": 685.9,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 753.0,
+    "us": 862.2,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 803.8,
+    "us": 801.3,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 1085.8,
+    "us": 1088.0,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 1049.5,
+    "us": 1054.3,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 908.3,
+    "us": 912.9,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 1358.1,
+    "us": 1350.7,
     "variant": "tape (copy)"
    }
   },
   "numbers": {
    "nlohmann json_document": {
-    "us": 54.8,
+    "us": 54.2,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 86.7,
+    "us": 93.3,
     "variant": "accept"
    },
    "yyjson": {
@@ -2792,73 +2792,73 @@
     "variant": "read (raw numbers)"
    },
    "simdjson": {
-    "us": 101.3,
+    "us": 101.0,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 78.1,
+    "us": 78.9,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 50.2,
+    "us": 52.1,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 161.3,
+    "us": 164.7,
     "variant": "SAX (default precision)"
    },
    "serde_json": {
-    "us": 107.5,
+    "us": 107.4,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 91.3,
+    "us": 99.1,
     "variant": "IgnoredAny"
    },
    "simd-json": {
-    "us": 146.0,
+    "us": 144.0,
     "variant": "tape (copy)"
    }
   },
   "random": {
    "nlohmann json_document": {
-    "us": 240.1,
+    "us": 239.7,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 350.7,
+    "us": 339.1,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 317.4,
+    "us": 316.6,
     "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 161.7,
+    "us": 163.9,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 438.4,
+    "us": 428.9,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 695.0,
+    "us": 694.7,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 970.9,
+    "us": 659.9,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 494.4,
+    "us": 497.5,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 241.2,
+    "us": 244.6,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 450.9,
+    "us": 471.4,
     "variant": "tape (copy)"
    }
   },
@@ -2868,19 +2868,19 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 4.5,
+    "us": 4.2,
     "variant": "accept"
    },
    "yyjson": {
     "us": 5.0,
-    "variant": "insitu (copy)"
+    "variant": "read"
    },
    "simdjson": {
-    "us": 2.7,
+    "us": 2.8,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 6.5,
+    "us": 6.9,
     "variant": "validate_json"
    },
    "Boost.JSON": {
@@ -2888,7 +2888,7 @@
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 10.5,
+    "us": 7.6,
     "variant": "insitu (copy)"
    },
    "serde_json": {
@@ -2900,87 +2900,87 @@
     "variant": "Value"
    },
    "simd-json": {
-    "us": 6.0,
+    "us": 6.2,
     "variant": "tape (copy)"
    }
   },
   "semanticscholar-corpus": {
    "nlohmann json_document": {
-    "us": 2218.9,
+    "us": 2229.0,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 2411.6,
+    "us": 2303.8,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 4277.9,
+    "us": 4302.3,
     "variant": "read"
    },
    "simdjson": {
-    "us": 3417.6,
+    "us": 3531.0,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 4942.2,
+    "us": 4854.3,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 3838.0,
+    "us": 3829.9,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 14303.3,
+    "us": 8813.9,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 3883.2,
+    "us": 3922.0,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 3054.2,
+    "us": 3123.0,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 5289.9,
+    "us": 5293.5,
     "variant": "tape (copy)"
    }
   },
   "tree-pretty": {
    "nlohmann json_document": {
-    "us": 10.0,
+    "us": 10.1,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 16.8,
+    "us": 16.3,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 11.9,
+    "us": 11.7,
     "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 8.2,
+    "us": 7.9,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 20.8,
+    "us": 23.4,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 24.9,
+    "us": 25.0,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 36.9,
-    "variant": "SAX (default precision)"
+    "us": 32.5,
+    "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 21.1,
+    "us": 20.8,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 14.9,
+    "us": 15.2,
     "variant": "Value"
    },
    "simd-json": {
@@ -2994,7 +2994,7 @@
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 3.0,
+    "us": 2.9,
     "variant": "accept"
    },
    "yyjson": {
@@ -3006,15 +3006,15 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 5.7,
+    "us": 5.8,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 3.8,
+    "us": 3.7,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 15.1,
+    "us": 9.7,
     "variant": "insitu (copy)"
    },
    "serde_json": {
@@ -3022,7 +3022,7 @@
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 4.2,
+    "us": 4.3,
     "variant": "Value"
    },
    "simd-json": {
@@ -3032,11 +3032,11 @@
   },
   "twitter_api_response": {
    "nlohmann json_document": {
-    "us": 3.5,
+    "us": 3.4,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 4.9,
+    "us": 4.8,
     "variant": "accept"
    },
    "yyjson": {
@@ -3044,19 +3044,19 @@
     "variant": "read"
    },
    "simdjson": {
-    "us": 3.0,
+    "us": 3.1,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 7.8,
+    "us": 8.5,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 7.6,
+    "us": 7.7,
     "variant": "SAX"
    },
    "RapidJSON": {
-    "us": 18.3,
+    "us": 12.0,
     "variant": "insitu (copy)"
    },
    "serde_json": {
@@ -3064,29 +3064,29 @@
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 6.4,
+    "us": 6.5,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 7.7,
+    "us": 7.6,
     "variant": "tape (copy)"
    }
   },
   "twitter_timeline": {
    "nlohmann json_document": {
-    "us": 13.7,
+    "us": 14.1,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 16.6,
+    "us": 15.1,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 15.7,
-    "variant": "read"
+    "us": 15.6,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 12.9,
+    "us": 12.8,
     "variant": "DOM"
    },
    "Glaze": {
@@ -3094,19 +3094,19 @@
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 21.2,
+    "us": 21.0,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 66.3,
+    "us": 45.6,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 23.0,
+    "us": 22.9,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 23.0,
+    "us": 22.8,
     "variant": "Value"
    },
    "simd-json": {
@@ -3116,57 +3116,57 @@
   },
   "twitterescaped": {
    "nlohmann json_document": {
-    "us": 190.3,
+    "us": 193.5,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 324.5,
+    "us": 214.8,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 259.0,
-    "variant": "read"
+    "us": 254.6,
+    "variant": "insitu (copy)"
    },
    "simdjson": {
-    "us": 200.9,
+    "us": 200.1,
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 467.4,
+    "us": 467.8,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 400.9,
+    "us": 390.7,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 858.7,
+    "us": 587.7,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 367.7,
+    "us": 372.1,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 319.5,
+    "us": 320.0,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 496.5,
+    "us": 495.4,
     "variant": "tape (copy)"
    }
   },
   "update-center": {
    "nlohmann json_document": {
-    "us": 185.0,
+    "us": 184.4,
     "variant": "accept"
    },
    "nlohmann json": {
-    "us": 205.6,
+    "us": 199.0,
     "variant": "accept"
    },
    "yyjson": {
-    "us": 255.5,
+    "us": 260.2,
     "variant": "read (raw numbers)"
    },
    "simdjson": {
@@ -3174,27 +3174,27 @@
     "variant": "DOM"
    },
    "Glaze": {
-    "us": 455.7,
+    "us": 454.2,
     "variant": "validate_json"
    },
    "Boost.JSON": {
-    "us": 230.1,
+    "us": 228.7,
     "variant": "SAX (numbers: none)"
    },
    "RapidJSON": {
-    "us": 922.1,
+    "us": 584.6,
     "variant": "insitu (copy)"
    },
    "serde_json": {
-    "us": 279.9,
+    "us": 279.6,
     "variant": "from_utf8 + IgnoredAny"
    },
    "sonic-rs": {
-    "us": 214.8,
+    "us": 211.8,
     "variant": "Value"
    },
    "simd-json": {
-    "us": 352.5,
+    "us": 354.1,
     "variant": "tape (copy)"
    }
   }

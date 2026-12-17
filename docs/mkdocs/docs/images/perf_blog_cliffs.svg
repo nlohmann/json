@@ -1,6 +1,6 @@
 <svg class="nj-fig nj-charts nj-charts--blog" viewBox="0 0 600 380" role="img" aria-labelledby="nj-blog-cliffs nj-blog-cliffs-d" xmlns="http://www.w3.org/2000/svg">
 <title id="nj-blog-cliffs">Operations that grew quadratically or worse: time with 3.12.0 and 3.13.0, log scale</title>
-<desc id="nj-blog-cliffs-d">Dot plot on a logarithmic time axis, less is better; an arrow leads from each 3.12.0 time to the 3.13.0 time. diff() 64k numbers vs []: 4131 ms to 11.2 ms; diff() 20k objects vs half: 134 ms to 7.16 ms; parse() callback, 32k objects: 826 ms to 7.67 ms; operator&lt; nested 24 deep: 53.8 ms to 0.004 ms; operator&lt; citm, 10x: 270 ms to 3.78 ms; flatten() citm, ordered_json: 261 ms to 1.59 ms; to_bson() 200 deep, 100x: 19.6 ms to 0.392 ms; push_back() 100k, diagnostics: 1515 ms to 0.936 ms; at(i) 10k, diagnostics: 30.4 ms to 0.0095 ms.</desc>
+<desc id="nj-blog-cliffs-d">Dot plot on a logarithmic time axis, less is better; an arrow leads from each 3.12.0 time to the 3.13.0 time. diff() 64k numbers vs []: 4166 ms to 11.1 ms; diff() 20k objects vs half: 132 ms to 7.17 ms; parse() callback, 32k objects: 830 ms to 7.95 ms; operator&lt; nested 24 deep: 54.5 ms to 0.004 ms; operator&lt; citm, 10x: 268 ms to 3.91 ms; flatten() citm, ordered_json: 257 ms to 1.6 ms; to_bson() 200 deep, 100x: 19.9 ms to 0.399 ms; push_back() 100k, diagnostics: 1525 ms to 0.938 ms; at(i) 10k, diagnostics: 30.7 ms to 0.0097 ms.</desc>
 <line class="nj-charts-grid" x1="250" y1="30" x2="250" y2="336"/>
 <text class="nj-charts-tick" x="250" y="352">1 µs</text>
 <line class="nj-charts-grid" x1="297.857" y1="30" x2="297.857" y2="336"/>
@@ -22,48 +22,48 @@
 <circle class="nj-charts-ojson-dot" cx="250" cy="14" r="5"/><text class="nj-charts-leg" x="260" y="18.5">3.12.0</text>
 <circle class="nj-charts-json-dot" cx="330" cy="14" r="5"/><text class="nj-charts-leg" x="340" y="18.5">3.13.0</text>
 <text class="nj-charts-rowlabel" x="240" y="52" text-anchor="end">diff() 64k numbers vs []</text>
-<line class="nj-charts-axis" x1="560.625" y1="48" x2="450.784" y2="48" marker-end="url(#nj-blog-cliffs-head)"/>
-<circle class="nj-charts-ojson-dot" cx="566.625" cy="48" r="5"><title>diff() 64k numbers vs [], 3.12.0: 4131 ms</title></circle>
-<circle class="nj-charts-json-dot" cx="443.784" cy="48" r="5"><title>diff() 64k numbers vs [], 3.13.0: 11.2 ms</title></circle>
-<text class="nj-charts-factor" x="505.205" y="41">369&#215;</text>
+<line class="nj-charts-axis" x1="560.801" y1="48" x2="450.598" y2="48" marker-end="url(#nj-blog-cliffs-head)"/>
+<circle class="nj-charts-ojson-dot" cx="566.801" cy="48" r="5"><title>diff() 64k numbers vs [], 3.12.0: 4166 ms</title></circle>
+<circle class="nj-charts-json-dot" cx="443.598" cy="48" r="5"><title>diff() 64k numbers vs [], 3.13.0: 11.1 ms</title></circle>
+<text class="nj-charts-factor" x="505.199" y="41">375&#215;</text>
 <text class="nj-charts-rowlabel" x="240" y="86" text-anchor="end">diff() 20k objects vs half</text>
-<line class="nj-charts-axis" x1="489.369" y1="82" x2="441.485" y2="82" marker-end="url(#nj-blog-cliffs-head)"/>
-<circle class="nj-charts-ojson-dot" cx="495.369" cy="82" r="5"><title>diff() 20k objects vs half, 3.12.0: 134 ms</title></circle>
-<circle class="nj-charts-json-dot" cx="434.485" cy="82" r="5"><title>diff() 20k objects vs half, 3.13.0: 7.16 ms</title></circle>
-<text class="nj-charts-factor" x="464.927" y="75">19&#215;</text>
+<line class="nj-charts-axis" x1="489.056" y1="82" x2="441.514" y2="82" marker-end="url(#nj-blog-cliffs-head)"/>
+<circle class="nj-charts-ojson-dot" cx="495.056" cy="82" r="5"><title>diff() 20k objects vs half, 3.12.0: 132 ms</title></circle>
+<circle class="nj-charts-json-dot" cx="434.514" cy="82" r="5"><title>diff() 20k objects vs half, 3.13.0: 7.17 ms</title></circle>
+<text class="nj-charts-factor" x="464.785" y="75">18&#215;</text>
 <text class="nj-charts-rowlabel" x="240" y="120" text-anchor="end">parse() callback, 32k objects</text>
-<line class="nj-charts-axis" x1="527.17" y1="116" x2="442.915" y2="116" marker-end="url(#nj-blog-cliffs-head)"/>
-<circle class="nj-charts-ojson-dot" cx="533.17" cy="116" r="5"><title>parse() callback, 32k objects, 3.12.0: 826 ms</title></circle>
-<circle class="nj-charts-json-dot" cx="435.915" cy="116" r="5"><title>parse() callback, 32k objects, 3.13.0: 7.67 ms</title></circle>
-<text class="nj-charts-factor" x="484.542" y="109">108&#215;</text>
+<line class="nj-charts-axis" x1="527.27" y1="116" x2="443.66" y2="116" marker-end="url(#nj-blog-cliffs-head)"/>
+<circle class="nj-charts-ojson-dot" cx="533.27" cy="116" r="5"><title>parse() callback, 32k objects, 3.12.0: 830 ms</title></circle>
+<circle class="nj-charts-json-dot" cx="436.66" cy="116" r="5"><title>parse() callback, 32k objects, 3.13.0: 7.95 ms</title></circle>
+<text class="nj-charts-factor" x="484.965" y="109">104&#215;</text>
 <text class="nj-charts-rowlabel" x="240" y="154" text-anchor="end">operator&lt; nested 24 deep</text>
-<line class="nj-charts-axis" x1="470.402" y1="150" x2="285.813" y2="150" marker-end="url(#nj-blog-cliffs-head)"/>
-<circle class="nj-charts-ojson-dot" cx="476.402" cy="150" r="5"><title>operator&lt; nested 24 deep, 3.12.0: 53.8 ms</title></circle>
+<line class="nj-charts-axis" x1="470.67" y1="150" x2="285.813" y2="150" marker-end="url(#nj-blog-cliffs-head)"/>
+<circle class="nj-charts-ojson-dot" cx="476.67" cy="150" r="5"><title>operator&lt; nested 24 deep, 3.12.0: 54.5 ms</title></circle>
 <circle class="nj-charts-json-dot" cx="278.813" cy="150" r="5"><title>operator&lt; nested 24 deep, 3.13.0: 0.004 ms</title></circle>
-<text class="nj-charts-factor" x="377.607" y="143">13450&#215;</text>
+<text class="nj-charts-factor" x="377.742" y="143">13625&#215;</text>
 <text class="nj-charts-rowlabel" x="240" y="188" text-anchor="end">operator&lt; citm, 10x</text>
-<line class="nj-charts-axis" x1="503.93" y1="184" x2="428.209" y2="184" marker-end="url(#nj-blog-cliffs-head)"/>
-<circle class="nj-charts-ojson-dot" cx="509.93" cy="184" r="5"><title>operator&lt; citm, 10x, 3.12.0: 270 ms</title></circle>
-<circle class="nj-charts-json-dot" cx="421.209" cy="184" r="5"><title>operator&lt; citm, 10x, 3.13.0: 3.78 ms</title></circle>
-<text class="nj-charts-factor" x="465.569" y="177">71&#215;</text>
+<line class="nj-charts-axis" x1="503.775" y1="184" x2="428.911" y2="184" marker-end="url(#nj-blog-cliffs-head)"/>
+<circle class="nj-charts-ojson-dot" cx="509.775" cy="184" r="5"><title>operator&lt; citm, 10x, 3.12.0: 268 ms</title></circle>
+<circle class="nj-charts-json-dot" cx="421.911" cy="184" r="5"><title>operator&lt; citm, 10x, 3.13.0: 3.91 ms</title></circle>
+<text class="nj-charts-factor" x="465.843" y="177">69&#215;</text>
 <text class="nj-charts-rowlabel" x="240" y="222" text-anchor="end">flatten() citm, ordered_json</text>
-<line class="nj-charts-axis" x1="503.225" y1="218" x2="410.21" y2="218" marker-end="url(#nj-blog-cliffs-head)"/>
-<circle class="nj-charts-ojson-dot" cx="509.225" cy="218" r="5"><title>flatten() citm, ordered_json, 3.12.0: 261 ms</title></circle>
-<circle class="nj-charts-json-dot" cx="403.21" cy="218" r="5"><title>flatten() citm, ordered_json, 3.13.0: 1.59 ms</title></circle>
-<text class="nj-charts-factor" x="456.217" y="211">164&#215;</text>
+<line class="nj-charts-axis" x1="502.904" y1="218" x2="410.34" y2="218" marker-end="url(#nj-blog-cliffs-head)"/>
+<circle class="nj-charts-ojson-dot" cx="508.904" cy="218" r="5"><title>flatten() citm, ordered_json, 3.12.0: 257 ms</title></circle>
+<circle class="nj-charts-json-dot" cx="403.34" cy="218" r="5"><title>flatten() citm, ordered_json, 3.13.0: 1.6 ms</title></circle>
+<text class="nj-charts-factor" x="456.122" y="211">161&#215;</text>
 <text class="nj-charts-rowlabel" x="240" y="256" text-anchor="end">to_bson() 200 deep, 100x</text>
-<line class="nj-charts-axis" x1="449.415" y1="252" x2="381.107" y2="252" marker-end="url(#nj-blog-cliffs-head)"/>
-<circle class="nj-charts-ojson-dot" cx="455.415" cy="252" r="5"><title>to_bson() 200 deep, 100x, 3.12.0: 19.6 ms</title></circle>
-<circle class="nj-charts-json-dot" cx="374.107" cy="252" r="5"><title>to_bson() 200 deep, 100x, 3.13.0: 0.392 ms</title></circle>
-<text class="nj-charts-factor" x="414.761" y="245">50&#215;</text>
+<line class="nj-charts-axis" x1="449.731" y1="252" x2="381.475" y2="252" marker-end="url(#nj-blog-cliffs-head)"/>
+<circle class="nj-charts-ojson-dot" cx="455.731" cy="252" r="5"><title>to_bson() 200 deep, 100x, 3.12.0: 19.9 ms</title></circle>
+<circle class="nj-charts-json-dot" cx="374.475" cy="252" r="5"><title>to_bson() 200 deep, 100x, 3.13.0: 0.399 ms</title></circle>
+<text class="nj-charts-factor" x="415.103" y="245">50&#215;</text>
 <text class="nj-charts-rowlabel" x="240" y="290" text-anchor="end">push_back() 100k, diagnostics</text>
-<line class="nj-charts-axis" x1="539.777" y1="286" x2="399.197" y2="286" marker-end="url(#nj-blog-cliffs-head)"/>
-<circle class="nj-charts-ojson-dot" cx="545.777" cy="286" r="5"><title>push_back() 100k, diagnostics, 3.12.0: 1515 ms</title></circle>
-<circle class="nj-charts-json-dot" cx="392.197" cy="286" r="5"><title>push_back() 100k, diagnostics, 3.13.0: 0.936 ms</title></circle>
-<text class="nj-charts-factor" x="468.987" y="279">1619&#215;</text>
+<line class="nj-charts-axis" x1="539.914" y1="286" x2="399.241" y2="286" marker-end="url(#nj-blog-cliffs-head)"/>
+<circle class="nj-charts-ojson-dot" cx="545.914" cy="286" r="5"><title>push_back() 100k, diagnostics, 3.12.0: 1525 ms</title></circle>
+<circle class="nj-charts-json-dot" cx="392.241" cy="286" r="5"><title>push_back() 100k, diagnostics, 3.13.0: 0.938 ms</title></circle>
+<text class="nj-charts-factor" x="469.077" y="279">1626&#215;</text>
 <text class="nj-charts-rowlabel" x="240" y="324" text-anchor="end">at(i) 10k, diagnostics</text>
-<line class="nj-charts-axis" x1="458.538" y1="320" x2="303.791" y2="320" marker-end="url(#nj-blog-cliffs-head)"/>
-<circle class="nj-charts-ojson-dot" cx="464.538" cy="320" r="5"><title>at(i) 10k, diagnostics, 3.12.0: 30.4 ms</title></circle>
-<circle class="nj-charts-json-dot" cx="296.791" cy="320" r="5"><title>at(i) 10k, diagnostics, 3.13.0: 0.0095 ms</title></circle>
-<text class="nj-charts-factor" x="380.664" y="313">3200&#215;</text>
+<line class="nj-charts-axis" x1="458.742" y1="320" x2="304.224" y2="320" marker-end="url(#nj-blog-cliffs-head)"/>
+<circle class="nj-charts-ojson-dot" cx="464.742" cy="320" r="5"><title>at(i) 10k, diagnostics, 3.12.0: 30.7 ms</title></circle>
+<circle class="nj-charts-json-dot" cx="297.224" cy="320" r="5"><title>at(i) 10k, diagnostics, 3.13.0: 0.0097 ms</title></circle>
+<text class="nj-charts-factor" x="380.983" y="313">3165&#215;</text>
 </svg>
