@@ -18,7 +18,7 @@
 #ifndef INCLUDE_NLOHMANN_JSON_HPP_
 #define INCLUDE_NLOHMANN_JSON_HPP_
 
-#include <algorithm> // all_of, find, for_each, none_of
+#include <algorithm> // all_of, find, for_each, lower_bound, none_of, sort
 #include <array> // array
 #include <cmath> // isnan
 #include <cstddef> // nullptr_t, ptrdiff_t, size_t
@@ -2103,16 +2103,22 @@ public:
     /// @brief placeholder for the sorted member index when object order is kept
     struct empty_object_order_index {};
     /// @brief tag for whether ignore-order lookup builds a sorted member index
+    /// @note only ordered_map objects whose key type has operator< use the sorted
+    ///       index; an ordered_map key type without operator<, or another
+    ///       vector-backed object type without capacity(), falls back to the
+    ///       linear find() below
     using object_order_index_tag = std::integral_constant < bool,
           detail::is_ordered_map<object_t>::value && detail::has_less<typename object_t::key_type>::value >;
 
     /// @brief find the member @a key in @a rhs_object when object member order
     ///        is ignored, using a sorted index when find() is a linear scan
-    template<bool UseSortedIndex>
+    /// @note object types outside @ref object_order_index_tag use the linear
+    ///       find() overload instead, so a reordered comparison with large
+    ///       objects of those types can be O(n^2)
     static const basic_json* find_member_ignoring_order(const object_t& rhs_object,
             const typename object_t::key_type& key,
             std::vector<const typename object_t::value_type*>& sorted,
-            std::true_type /*linear find*/)
+            std::true_type /*sorted index*/)
     {
         if (sorted.empty())
         {
@@ -2128,22 +2134,26 @@ public:
                 return lhs_entry->first < rhs_entry->first;
             });
         }
-        const auto found = std::lower_bound(sorted.begin(), sorted.end(), key,
+        const auto first = std::lower_bound(sorted.begin(), sorted.end(), key,
                                             [](const typename object_t::value_type * entry,
                                                const typename object_t::key_type & wanted)
         {
             return entry->first < wanted;
         });
-        if (found == sorted.end() || !((*found)->first == key))
+        // operator< may consider keys equivalent that are not equal, so check
+        // the whole equivalent range for an exact match
+        for (auto it = first; it != sorted.end() && !(key < (*it)->first); ++it)
         {
-            return nullptr;
+            if ((*it)->first == key)
+            {
+                return &(*it)->second;
+            }
         }
-        return &(*found)->second;
+        return nullptr;
     }
 
     /// @brief find the member @a key in @a rhs_object when object member order
     ///        is ignored and no sorted key index is used
-    template<bool UseSortedIndex>
     static const basic_json* find_member_ignoring_order(const object_t& rhs_object,
             const typename object_t::key_type& key,
             std::vector<const typename object_t::value_type*>& /*sorted*/,
@@ -2198,7 +2208,7 @@ public:
             std::true_type /*ignore member order*/)
     {
         static_assert(!Ordered, "ignoring object order is only defined for equality");
-        const auto* found = find_member_ignoring_order<object_order_index_tag::value>(rhs_object, key, sorted,
+        const auto* found = find_member_ignoring_order(rhs_object, key, sorted,
                             object_order_index_tag {});
         if (found == nullptr)
         {
@@ -2224,17 +2234,22 @@ public:
     With @a IgnoreObjectOrder (only valid for equality), object members are
     compared regardless of their order: the two objects are walked in lockstep
     while their keys match, and members whose keys differ are looked up by key.
+    Object types outside @ref object_order_index_tag look members up with a
+    linear find(), so a reordered comparison can be O(n^2) for those types.
 
-    Note that the stack this walks with is allocated, while the comparison
-    operators are noexcept and the container comparison this replaces allocated
-    nothing. Failing that allocation therefore ends the process rather than
+    Note that the stack this walks with is allocated, as is the sorted member
+    index when @a IgnoreObjectOrder builds one. The comparison operators are
+    noexcept and the container comparison this replaces allocated nothing, so
+    for those comparisons failing an allocation ends the process rather than
     throwing. It only arises for values nested past the bound, and only when
     memory has run out - where the same comparison used to exhaust the call
     stack instead - but it is a way to fail that the operators did not have.
+    With @a IgnoreObjectOrder, the caller is not noexcept and an allocation
+    failure propagates as std::bad_alloc.
     */
     template<bool Ordered, bool IgnoreObjectOrder = false>
     static compare_result compare_iteratively(const_reference lhs, const_reference rhs,
-            const bool unordered_compares_equal) noexcept
+            const bool unordered_compares_equal) noexcept(!IgnoreObjectOrder)
     {
         static_assert(!IgnoreObjectOrder || !Ordered, "ignoring object order is only defined for equality");
 
@@ -5709,7 +5724,7 @@ public:
     // scalars inline and fall through to these
     template<bool IgnoreObjectOrder = false>
     JSON_HEDLEY_NEVER_INLINE
-    static bool equal_general(const_reference lhs, const_reference rhs) noexcept
+    static bool equal_general(const_reference lhs, const_reference rhs) noexcept(!IgnoreObjectOrder)
     {
 #ifdef __GNUC__
         JSON_HEDLEY_DIAGNOSTIC_PUSH
@@ -5843,11 +5858,10 @@ public:
     template<bool IgnoreObjectOrder>
     static bool equal_object_members(const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
     {
-        return equal_object_members_impl<IgnoreObjectOrder>(lhs, rhs, depth,
-                std::integral_constant<bool, IgnoreObjectOrder> {});
+        return equal_object_members_impl(lhs, rhs, depth,
+                                         std::integral_constant<bool, IgnoreObjectOrder> {});
     }
 
-    template<bool IgnoreObjectOrder>
     static bool equal_object_members_impl(const_reference lhs, const_reference rhs,
                                           std::size_t depth, std::false_type /*keep member order*/) noexcept
     {
@@ -5873,7 +5887,6 @@ public:
         return true;
     }
 
-    template<bool IgnoreObjectOrder>
     static bool equal_object_members_impl(const_reference lhs, const_reference rhs,
                                           std::size_t depth, std::true_type /*ignore member order*/)
     {
@@ -5906,7 +5919,7 @@ public:
         std::vector<const typename object_t::value_type*> sorted;
         for (; it_a != a.cend(); ++it_a)
         {
-            const auto* found = find_member_ignoring_order<object_order_index_tag::value>(b, it_a->first, sorted,
+            const auto* found = find_member_ignoring_order(b, it_a->first, sorted,
                                 object_order_index_tag {});
             if (found == nullptr)
             {
@@ -5930,16 +5943,14 @@ public:
     template<bool IgnoreObjectOrder = false>
     static bool equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other containers*/) noexcept(!IgnoreObjectOrder)
     {
-        return equal_dispatch_other<IgnoreObjectOrder>(lhs, rhs, std::integral_constant<bool, IgnoreObjectOrder> {});
+        return equal_dispatch_other(lhs, rhs, std::integral_constant<bool, IgnoreObjectOrder> {});
     }
 
-    template<bool IgnoreObjectOrder>
     static bool equal_dispatch_other(const_reference lhs, const_reference rhs, std::false_type /*keep member order*/) noexcept
     {
         return equal_general(lhs, rhs);
     }
 
-    template<bool IgnoreObjectOrder>
     static bool equal_dispatch_other(const_reference lhs, const_reference rhs, std::true_type /*ignore member order*/)
     {
         return equal_bounded<true>(lhs, rhs, 0);
@@ -7231,10 +7242,9 @@ public:
     /// @note object equality ignores member order (RFC 6902, Section 4.6)
     static bool patch_test_equal(const_reference lhs, const_reference rhs)
     {
-        return patch_test_equal_dispatch<equal_bounded_containers::value>(lhs, rhs, equal_bounded_containers {});
+        return patch_test_equal_dispatch(lhs, rhs, equal_bounded_containers {});
     }
 
-    template<bool StandardContainers>
     static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*standard containers*/)
     {
         // std::map orders its members by key, so operator== already ignores
@@ -7242,7 +7252,6 @@ public:
         return lhs == rhs;
     }
 
-    template<bool StandardContainers>
     static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other containers*/)
     {
         return equal_dispatch<true>(lhs, rhs, std::false_type {});
