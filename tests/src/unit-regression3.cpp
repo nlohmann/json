@@ -77,6 +77,14 @@ using nlohmann::ordered_json;
     #include <ranges>
 #endif
 
+/////////////////////////////////////////////////////////////////////
+// for #6234
+/////////////////////////////////////////////////////////////////////
+// (<intrin.h> of MinGW-w64 before 12 does not compile with Clang 19 and newer)
+#if defined(__MINGW32__) && (defined(__x86_64__) || defined(__i386__)) && (!defined(__clang__) || __clang_major__ < 19)
+    #include <intrin.h>
+#endif
+
 // NLOHMANN_JSON_SERIALIZE_ENUM uses a static std::pair
 DOCTEST_CLANG_SUPPRESS_WARNING_PUSH
 DOCTEST_CLANG_SUPPRESS_WARNING("-Wexit-time-destructors")
@@ -967,6 +975,15 @@ TEST_CASE("issue #6111 - Reading a map with enum keys from a wrong type says 'ty
                          "[json.exception.type_error.302] type must be array or object, but is string", nlohmann::json::type_error&);
     CHECK_THROWS_WITH_AS(nlohmann::json(123).get_to(m),
                          "[json.exception.type_error.302] type must be array or object, but is number", nlohmann::json::type_error&);
+}
+#endif
+
+#if defined(__MINGW32__) && (defined(__x86_64__) || defined(__i386__)) && (!defined(__clang__) || __clang_major__ < 19)
+TEST_CASE("issue #6234 - <intrin.h> can be included after json.hpp with MinGW-w64")
+{
+    std::array<int, 4> regs {{}};
+    __cpuid(regs.data(), 0);
+    CHECK(regs[0] > 0);
 }
 #endif
 

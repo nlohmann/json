@@ -63,8 +63,8 @@
     // modules drops the target attribute from functions it reads from a module
     // interface and then rejects the intrinsics: "needs isa option -mssse3")
     // <cpuid.h> of GCC before 11 has no include guard, and json.hpp and
-    // json_view.hpp both include it
-    #ifndef NLOHMANN_JSON_CPUID_INCLUDED
+    // json_view.hpp both include it; it also clashes with MinGW's <intrin.h>
+    #if !defined(NLOHMANN_JSON_CPUID_INCLUDED) && !defined(__MINGW32__)
         #define NLOHMANN_JSON_CPUID_INCLUDED
         #include <cpuid.h>
     #endif
@@ -91,7 +91,7 @@
 // Not with NVIDIA HPC (nvc++ defines __GNUC__ but declares the AVX2 intrinsics
 // only when the translation unit is compiled for AVX2).
 #if JSON_SCAN_SSE2 && !defined(NLOHMANN_JSON_NO_TARGET_ATTRIBUTE) && !defined(__NVCOMPILER) && !(defined(_WIN32) && !defined(__clang__)) && ((defined(__clang__) && __clang_major__ >= 4) || (defined(__GNUC__) && !defined(__clang__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9)) && !defined(__cpp_modules)))
-    #ifndef NLOHMANN_JSON_CPUID_INCLUDED
+    #if !defined(NLOHMANN_JSON_CPUID_INCLUDED) && !defined(__MINGW32__)
         #define NLOHMANN_JSON_CPUID_INCLUDED
         #include <cpuid.h>
     #endif
@@ -178,6 +178,11 @@ inline bool cpu_ssse3() noexcept
     std::array<int, 4> regs {{}};
     __cpuid(regs.data(), 1);
     return (static_cast<unsigned>(regs[2]) & (1u << 9u)) != 0;
+#elif defined(__MINGW32__)
+#if !defined(__clang__) || __clang_major__ >= 6
+    __builtin_cpu_init();
+#endif
+    return __builtin_cpu_supports("ssse3") != 0;
 #else
     unsigned eax = 0;
     unsigned ebx = 0;
@@ -209,7 +214,12 @@ JSON_HEDLEY_ALWAYS_INLINE bool cpu_has_ssse3() noexcept
 /// where the library has no AVX2 code
 inline bool cpu_avx2() noexcept
 {
-#if JSON_SCAN_AVX2_DISPATCH
+#if JSON_SCAN_AVX2_DISPATCH && defined(__MINGW32__)
+#if !defined(__clang__) || __clang_major__ >= 6
+    __builtin_cpu_init();
+#endif
+    return __builtin_cpu_supports("avx2") != 0;
+#elif JSON_SCAN_AVX2_DISPATCH
     unsigned eax = 0;
     unsigned ebx = 0;
     unsigned ecx = 0;
