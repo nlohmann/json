@@ -966,6 +966,13 @@ struct has_capacity : std::integral_constant<bool, is_detected<detect_capacity, 
 template <typename T>
 struct is_ordered_map : has_capacity<T> {};
 
+template<typename T>
+using detect_less = decltype(std::declval<const T&>() < std::declval<const T&>());
+
+// type trait to check if a type has operator<
+template<typename T>
+struct has_less : std::integral_constant<bool, is_detected<detect_less, T>::value> {};
+
 // whether T is a specialization of nlohmann::ordered_map, which only ever
 // appends members, so they can only move when its capacity changes
 template<typename T>

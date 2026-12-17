@@ -42,9 +42,11 @@ using nlohmann::ordered_json;
     using namespace nlohmann::literals; // NOLINT(google-build-using-namespace)
 #endif
 
+#include <cctype>
 #include <cstdio>
 #include <list>
 #include <map>
+#include <string>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -956,6 +958,395 @@ TEST_CASE("issue #5317 - nested indefinite-length CBOR string chunks are rejecte
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0x7F, 0x7F, 0x61, 0x61, 0xFF, 0xFF})), "[json.exception.parse_error.113] parse error at byte 2: syntax error while parsing CBOR string: indefinite-length string is not allowed inside indefinite-length string; last byte: 0x7F", json::parse_error&);
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0x5F, 0x5F, 0x41, 0x61, 0xFF, 0xFF})), "[json.exception.parse_error.113] parse error at byte 2: syntax error while parsing CBOR binary: indefinite-length binary array is not allowed inside indefinite-length binary array; last byte: 0x5F", json::parse_error&);
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0xA1, 0x7F, 0x7F, 0xFF, 0xFF, 0x01})), "[json.exception.parse_error.113] parse error at byte 3: syntax error while parsing CBOR string: indefinite-length string is not allowed inside indefinite-length string; last byte: 0x7F", json::parse_error&);
+}
+
+TEST_CASE("issue #6237 - JSON Patch test compares object members regardless of order")
+{
+    const auto doc = ordered_json::parse(R"({"task":{"priority":1,"status":"open"}})");
+    const auto patch = ordered_json::parse(R"([
+      {"op":"test","path":"/task","value":{"status":"open","priority":1}},
+      {"op":"replace","path":"/task/status","value":"closed"}
+    ])");
+    const auto result = doc.patch(patch);
+    CHECK(result == ordered_json({{"task", {{"priority", 1}, {"status", "closed"}}}}));
+
+    const auto nested_doc = ordered_json::parse(R"({"a":{"b":{"x":1,"y":2},"c":[{"m":1,"n":2}]}})");
+    const auto nested_patch = ordered_json::parse(R"([
+      {"op":"test","path":"/a","value":{"c":[{"n":2,"m":1}],"b":{"y":2,"x":1}}}
+    ])");
+    CHECK_NOTHROW(nested_doc.patch(nested_patch));
+
+    const auto failing_values =
+    {
+        R"({"c":[{"m":1,"n":2}],"b":{"y":2,"x":1},"extra":true})",
+        R"({"c":[{"m":1,"n":2}],"b":{"y":2,"z":1}})",
+        R"({"c":[{"m":1,"n":2}],"b":{"y":2,"x":3}})",
+        R"({"c":[{"m":1,"n":2},{"m":3,"n":4}],"b":{"y":2,"x":1}})",
+        R"({"c":[{"m":1,"n":3}],"b":{"y":2,"x":1}})"
+    };
+    for (const char* value : failing_values)
+    {
+        const auto mismatched_patch = ordered_json::parse(
+                                          std::string(R"([{"op":"test","path":"/a","value":)") + value + "}]");
+        CHECK_THROWS_AS(nested_doc.patch(mismatched_patch), ordered_json::other_error);
+    }
+
+    const auto escaped_doc = ordered_json::parse(R"({"a/b":{"x":1,"y":2}})");
+    const auto escaped_patch = ordered_json::parse(R"([
+      {"op":"test","path":"/a~1b","value":{"y":2,"x":1}}
+    ])");
+    CHECK_NOTHROW(escaped_doc.patch(escaped_patch));
+
+    CHECK_FALSE(ordered_json({{"a", 1}, {"b", 2}}) == ordered_json({{"b", 2}, {"a", 1}}));
+}
+
+TEST_CASE("issue #6237 - JSON Patch test on deeply nested values")
+{
+    const std::size_t depth = 2000;
+    const std::string opening(depth, '[');
+    const std::string closing(depth, ']');
+    const std::string prefix = R"([{"op":"test","path":"","value":)";
+
+    const std::string deep_doc = opening + "0" + closing;
+    const auto doc = ordered_json::parse(deep_doc);
+    const auto equal_patch = ordered_json::parse(prefix + deep_doc + "}]");
+    CHECK_NOTHROW(doc.patch(equal_patch));
+
+    const std::string other_doc = opening + "1" + closing;
+    const auto unequal_patch = ordered_json::parse(prefix + other_doc + "}]");
+    CHECK_THROWS_AS(doc.patch(unequal_patch), ordered_json::other_error);
+
+    const std::size_t levels = 1000;
+    std::string object_prefix;
+    for (std::size_t i = 0; i < levels; ++i)
+    {
+        object_prefix += R"({"a":)";
+    }
+    const std::string object_closing(levels, '}');
+    const auto object_doc = ordered_json::parse(object_prefix + R"({"x":1,"y":2})" + object_closing);
+    const auto object_patch = ordered_json::parse(prefix + object_prefix + R"({"y":2,"x":1})" + object_closing + "}]");
+    CHECK_NOTHROW(object_doc.patch(object_patch));
+
+    const auto missing_patch = ordered_json::parse(prefix + object_prefix + R"({"y":2,"z":1})" + object_closing + "}]");
+    CHECK_THROWS_AS(object_doc.patch(missing_patch), ordered_json::other_error);
+
+    const auto changed_patch = ordered_json::parse(prefix + object_prefix + R"({"y":3,"x":1})" + object_closing + "}]");
+    CHECK_THROWS_AS(object_doc.patch(changed_patch), ordered_json::other_error);
+}
+
+TEST_CASE("issue #6237 - JSON Patch test on large objects")
+{
+    const std::size_t members = 10000;
+    const auto make_object = [&](const bool reversed)
+    {
+        std::string object = "{";
+        for (std::size_t n = 0; n < members; ++n)
+        {
+            const std::size_t i = reversed ? members - 1 - n : n;
+            if (n != 0)
+            {
+                object += ',';
+            }
+            object += R"("k)";
+            object += std::to_string(i);
+            object += R"(":)";
+            object += std::to_string(i);
+        }
+        object += '}';
+        return object;
+    };
+
+    const std::string value = make_object(false);
+    const auto doc = ordered_json::parse(value);
+    const auto prefix = std::string(R"([{"op":"test","path":"","value":)");
+
+    const auto same_order_patch = ordered_json::parse(prefix + value + "}]");
+    CHECK_NOTHROW(doc.patch(same_order_patch));
+
+    const auto reversed_patch = ordered_json::parse(prefix + make_object(true) + "}]");
+    CHECK_NOTHROW(doc.patch(reversed_patch));
+}
+
+namespace
+{
+// An object type without capacity(), so the ignore-order lookup uses find().
+// Its comparator can reverse the enumeration order of two equal objects.
+template<class Key>
+class reverse_key_less
+{
+  public:
+    explicit reverse_key_less(const bool reverse = false) noexcept
+        : m_reverse(reverse)
+    {}
+
+    bool operator()(const Key& lhs, const Key& rhs) const
+    {
+        return m_reverse ? rhs < lhs : lhs < rhs;
+    }
+
+  private:
+    bool m_reverse = false;
+};
+
+template<class Key, class Value, class Compare, class Allocator>
+class unordered_object_type : public std::map<Key, Value, reverse_key_less<Key>, Allocator>
+{
+  public:
+    using base_type = std::map<Key, Value, reverse_key_less<Key>, Allocator>;
+    using base_type::base_type;
+
+    friend bool operator==(const unordered_object_type& lhs, const unordered_object_type& rhs)
+    {
+        if (lhs.size() != rhs.size())
+        {
+            return false;
+        }
+        for (const auto& entry : lhs)
+        {
+            const auto it = rhs.find(entry.first);
+            if (it == rhs.end() || !(it->second == entry.second))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+};
+
+using unordered_test_json = nlohmann::json::with_object_t<unordered_object_type>;
+
+// key type whose < is case-insensitive but whose == is case-sensitive, so
+// several keys can fall in one equivalence class of <
+class case_key
+{
+  public:
+    case_key() = default;
+    case_key(const char* value)
+        : m_value(value)
+    {}
+    case_key(std::string value)
+        : m_value(std::move(value))
+    {}
+
+    operator std::string() const
+    {
+        return m_value;
+    }
+
+    const char* data() const noexcept
+    {
+        return m_value.data();
+    }
+
+    friend bool operator==(const case_key& lhs, const case_key& rhs)
+    {
+        return lhs.m_value == rhs.m_value;
+    }
+
+    friend bool operator!=(const case_key& lhs, const case_key& rhs)
+    {
+        return !(lhs == rhs);
+    }
+
+    friend bool operator<(const case_key& lhs, const case_key& rhs)
+    {
+        return std::lexicographical_compare(lhs.m_value.begin(), lhs.m_value.end(),
+                                            rhs.m_value.begin(), rhs.m_value.end(),
+                                            [](const unsigned char a, const unsigned char b)
+        {
+            return std::tolower(a) < std::tolower(b);
+        });
+    }
+
+  private:
+    std::string m_value;
+};
+
+// key type without operator<, so an ordered_map with this key uses find()
+class no_less_key
+{
+  public:
+    no_less_key() = default;
+    no_less_key(const char* value)
+        : m_value(value)
+    {}
+    no_less_key(std::string value)
+        : m_value(std::move(value))
+    {}
+
+    operator std::string() const
+    {
+        return m_value;
+    }
+
+    const char* data() const noexcept
+    {
+        return m_value.data();
+    }
+
+    friend bool operator==(const no_less_key& lhs, const no_less_key& rhs)
+    {
+        return lhs.m_value == rhs.m_value;
+    }
+
+    friend bool operator!=(const no_less_key& lhs, const no_less_key& rhs)
+    {
+        return !(lhs == rhs);
+    }
+
+  private:
+    std::string m_value;
+};
+
+template<class Key, class Value, class Compare, class Allocator>
+using case_ordered_map = nlohmann::ordered_map<case_key, Value, Compare,
+      typename std::allocator_traits<Allocator>::template rebind_alloc<std::pair<const case_key, Value>>>;
+      using case_test_json = nlohmann::json::with_object_t<case_ordered_map>;
+
+      template<class Key, class Value, class Compare, class Allocator>
+      using no_less_ordered_map = nlohmann::ordered_map<no_less_key, Value, Compare,
+          typename std::allocator_traits<Allocator>::template rebind_alloc<std::pair<const no_less_key, Value>>>;
+          using no_less_test_json = nlohmann::json::with_object_t<no_less_ordered_map>;
+
+          template<class Json>
+          Json make_order_test_patch(Json value)
+{
+    using key_type = typename Json::object_t::key_type;
+    Json operation = Json::object();
+    operation[key_type("op")] = "test";
+    operation[key_type("path")] = "";
+    operation[key_type("value")] = std::move(value);
+    Json patch = Json::array();
+    patch.push_back(std::move(operation));
+    return patch;
+}
+
+template<class Json>
+Json wrap_in_arrays(Json value, const std::size_t depth)
+{
+    for (std::size_t i = 0; i < depth; ++i)
+    {
+        Json array = Json::array();
+        array.push_back(std::move(value));
+        value = std::move(array);
+    }
+    return value;
+}
+} // namespace
+
+TEST_CASE("issue #6237 - JSON Patch test on an object type that uses find()")
+{
+    using key_type = unordered_test_json::object_t::key_type;
+    const std::size_t beyond = nlohmann::detail::recursion_depth_limit() + 10;
+
+    const auto make_document = [](const bool reverse)
+    {
+        unordered_test_json doc = unordered_test_json::object_t(reverse_key_less<key_type>(reverse));
+        doc[key_type("a")] = 1;
+        doc[key_type("b")] = 2;
+        return doc;
+    };
+
+    SECTION("below the recursion depth limit")
+    {
+        const auto doc = make_document(true);
+        const auto value = make_document(false);
+        const auto patch = make_order_test_patch(value);
+        CHECK_NOTHROW(doc.patch(patch));
+
+        unordered_test_json missing = unordered_test_json::object_t(reverse_key_less<key_type>(false));
+        missing[key_type("a")] = 1;
+        const auto failing_patch = make_order_test_patch(missing);
+        CHECK_THROWS_AS(doc.patch(failing_patch), unordered_test_json::other_error);
+    }
+
+    SECTION("beyond the recursion depth limit")
+    {
+        const auto doc = wrap_in_arrays(make_document(true), beyond);
+        const auto value = wrap_in_arrays(make_document(false), beyond);
+        const auto patch = make_order_test_patch(value);
+        CHECK_NOTHROW(doc.patch(patch));
+
+        unordered_test_json missing = unordered_test_json::object_t(reverse_key_less<key_type>(false));
+        missing[key_type("a")] = 1;
+        const auto failing_patch = make_order_test_patch(wrap_in_arrays(missing, beyond));
+        CHECK_THROWS_AS(doc.patch(failing_patch), unordered_test_json::other_error);
+    }
+}
+
+TEST_CASE("issue #6237 - JSON Patch test on an ordered_map with a key type without operator<")
+{
+    using key_type = no_less_test_json::object_t::key_type;
+    const std::size_t beyond = nlohmann::detail::recursion_depth_limit() + 10;
+
+    const auto make_document = [](const bool reverse)
+    {
+        no_less_test_json doc = no_less_test_json::object();
+        if (reverse)
+        {
+            doc[key_type("b")] = 2;
+            doc[key_type("a")] = 1;
+        }
+        else
+        {
+            doc[key_type("a")] = 1;
+            doc[key_type("b")] = 2;
+        }
+        return doc;
+    };
+
+    SECTION("below the recursion depth limit")
+    {
+        const auto doc = make_document(true);
+        const auto value = make_document(false);
+        CHECK_NOTHROW(doc.patch(make_order_test_patch(value)));
+    }
+
+    SECTION("beyond the recursion depth limit")
+    {
+        const auto doc = wrap_in_arrays(make_document(true), beyond);
+        const auto value = wrap_in_arrays(make_document(false), beyond);
+        CHECK_NOTHROW(doc.patch(make_order_test_patch(value)));
+    }
+}
+
+TEST_CASE("issue #6237 - JSON Patch test scans equivalent keys in an ordered_map")
+{
+    using key_type = case_test_json::object_t::key_type;
+    const std::size_t beyond = nlohmann::detail::recursion_depth_limit() + 10;
+
+    const auto make_document = [](const bool reverse, const int second)
+    {
+        case_test_json doc = case_test_json::object();
+        if (reverse)
+        {
+            doc[key_type("a")] = second;
+            doc[key_type("A")] = 1;
+        }
+        else
+        {
+            doc[key_type("A")] = 1;
+            doc[key_type("a")] = second;
+        }
+        return doc;
+    };
+
+    SECTION("below the recursion depth limit")
+    {
+        const auto doc = make_document(false, 2);
+        CHECK_NOTHROW(doc.patch(make_order_test_patch(make_document(true, 2))));
+        CHECK_THROWS_AS(doc.patch(make_order_test_patch(make_document(true, 3))), case_test_json::other_error);
+    }
+
+    SECTION("beyond the recursion depth limit")
+    {
+        const auto doc = wrap_in_arrays(make_document(false, 2), beyond);
+        const auto value = wrap_in_arrays(make_document(true, 2), beyond);
+        CHECK_NOTHROW(doc.patch(make_order_test_patch(value)));
+
+        const auto failing = wrap_in_arrays(make_document(true, 3), beyond);
+        CHECK_THROWS_AS(doc.patch(make_order_test_patch(failing)), case_test_json::other_error);
+    }
 }
 
 #ifndef SKIP_TESTS_FOR_ENUM_SERIALIZATION
