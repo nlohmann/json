@@ -849,28 +849,31 @@ TEST_CASE("regression tests 1")
                 file << str;
             }
 
-            std::ifstream stream("test.json", std::ifstream::in);
-            json val;
-
-            size_t i = 0;
-            while (stream.peek() != EOF)
+            // close the stream before removing the file: Windows cannot remove an open file
             {
-                CAPTURE(i)
-                CHECK_NOTHROW(stream >> val);
+                std::ifstream stream("test.json", std::ifstream::in);
+                json val;
 
-                CHECK(i < 2);
-
-                if (i == 0)
+                size_t i = 0;
+                while (stream.peek() != EOF)
                 {
-                    CHECK(val == json({{"one", 1}, {"two", 2}}));
-                }
+                    CAPTURE(i)
+                    CHECK_NOTHROW(stream >> val);
 
-                if (i == 1)
-                {
-                    CHECK(val == json({{"three", 3}}));
-                }
+                    CHECK(i < 2);
 
-                ++i;
+                    if (i == 0)
+                    {
+                        CHECK(val == json({{"one", 1}, {"two", 2}}));
+                    }
+
+                    if (i == 1)
+                    {
+                        CHECK(val == json({{"three", 3}}));
+                    }
+
+                    ++i;
+                }
             }
 
             static_cast<void>(std::remove("test.json"));
