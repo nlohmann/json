@@ -11,8 +11,8 @@
      older points are from 10-27, 11-03, 11-07 and 11-23), the compile times (2 × 5 rounds), Appendix D (9 runs), the stream
      gap, the allocator check, and the comparison: on the Mac with Apple clang (2 runs), GCC 16 and Clang 23 (1 run
      each) and Rust (1 run), on x86-64 with GCC 16.2, GCC 13.4, Clang 23 and Rust (2 runs each, Rust 1, on an EC2
-     c7i.metal-24xl), the held-out files and JSONTestSuite on both. Still from develop 322063822f (11-23): the Intel
-     MacBook Pro column of Appendix B and the Intel numbers in the text, as that machine is no longer available. Not
+     c7i.metal-24xl), the held-out files and JSONTestSuite on both. The Intel MacBook Pro check
+     (Appendix B's Intel column and the Intel numbers in the text) ran again on 12-18 with the same develop. Not
      measured again: the check with link-time optimization in "Conformance" (Appendix E, 11-03) and the numbers the
      theme sections quote from pull requests. -->
 
@@ -77,7 +77,7 @@ The rows above are chosen to show the range. All 184 benchmarks of the suite:
 B](#b-3120-against-3130).</p>
 
 The median benchmark got 3.0× as fast. On an Intel MacBook Pro (Skylake), the median is 3.1×, but parsing
-floating-point numbers gained more (`canada.json` 7.1× instead of 4.0×) and writing integers less (`dump()` 1.5–2.2×
+floating-point numbers gained more (`canada.json` 7.2× instead of 4.0×) and writing integers less (`dump()` 1.7–2.6×
 instead of 2.3–3.9×); [Appendix B](#b-3120-against-3130) has both columns. Copying and comparing values gained the
 least, and the largest gains come from fixing algorithms rather than tuning them (theme
 <a class="nj-theme" href="#theme-7" title="theme 7">7</a>).
@@ -1755,23 +1755,23 @@ The rows of the first chart:
 | workload | 3.12.0 | 3.13.0 | speedup | Intel |
 | --- | --: | --: | --: | --: |
 | `json::parse()` of `twitter.json` | 3.23 ms | 0.865 ms | 3.7× | 2.9× |
-| `json::parse()` of `citm_catalog.json` | 7.33 ms | 1.42 ms | 5.2× | 4.0× |
-| `json::parse()` of `canada.json` | 15.1 ms | 3.74 ms | 4.0× | 7.1× |
-| `json::parse()` of `canada.json`, indented by 4 spaces | 34.0 ms | 4.55 ms | 7.5× | 8.5× |
-| `ordered_json::parse()` of `citm_catalog.json` | 11.0 ms | 1.31 ms | 8.4× | 8.2× |
+| `json::parse()` of `citm_catalog.json` | 7.33 ms | 1.42 ms | 5.2× | 4.2× |
+| `json::parse()` of `canada.json` | 15.1 ms | 3.74 ms | 4.0× | 7.2× |
+| `json::parse()` of `canada.json`, indented by 4 spaces | 34.0 ms | 4.55 ms | 7.5× | 8.7× |
+| `ordered_json::parse()` of `citm_catalog.json` | 11.0 ms | 1.31 ms | 8.4× | 8.3× |
 | `json::parse()` of `twitter.json` from an `std::ifstream` | 3.39 ms | 1.39 ms | 2.4× | 2.3× |
-| `json::parse()` of `citm_catalog.json` from a `FILE*` | 34.8 ms | 2.36 ms | 14.8× | 10.3× |
-| `json::accept()` of `citm_catalog.json` | 6.44 ms | 0.473 ms | 13.6× | 14.6× |
-| `dump()` of `twitter.json` | 1.41 ms | 0.200 ms | 7.0× | 6.0× |
-| `dump()` of `canada.json` | 6.78 ms | 2.24 ms | 3.0× | 3.4× |
-| `dump(4)` of `citm_catalog.json` | 1.94 ms | 0.403 ms | 4.8× | 3.9× |
-| `to_cbor()` of `twitter.json` | 0.639 ms | 0.144 ms | 4.4× | 6.6× |
-| `from_cbor()` of `twitter.json` from memory | 3.07 ms | 0.870 ms | 3.5× | 3.3× |
-| `from_cbor()` of `twitter.json` from a `FILE*` | 9.98 ms | 1.09 ms | 9.1× | 8.6× |
-| `diff()` of `canada.json` with every eighth scalar changed | 38.6 ms | 3.74 ms | 10.3× | 11.3× |
-| iterating over every value of `canada.json` | 0.877 ms | 0.448 ms | 1.96× | 1.91× |
-| copying `citm_catalog.json` and destroying the copy | 1.63 ms | 1.47 ms | 1.11× | 1.09× |
-| `==` of `citm_catalog.json` and a copy | 0.261 ms | 0.258 ms | 1.01× | 0.90× |
+| `json::parse()` of `citm_catalog.json` from a `FILE*` | 34.8 ms | 2.36 ms | 14.8× | 16.2× |
+| `json::accept()` of `citm_catalog.json` | 6.44 ms | 0.473 ms | 13.6× | 14.5× |
+| `dump()` of `twitter.json` | 1.41 ms | 0.200 ms | 7.0× | 6.5× |
+| `dump()` of `canada.json` | 6.78 ms | 2.24 ms | 3.0× | 3.6× |
+| `dump(4)` of `citm_catalog.json` | 1.94 ms | 0.403 ms | 4.8× | 4.3× |
+| `to_cbor()` of `twitter.json` | 0.639 ms | 0.144 ms | 4.4× | 6.7× |
+| `from_cbor()` of `twitter.json` from memory | 3.07 ms | 0.870 ms | 3.5× | 3.1× |
+| `from_cbor()` of `twitter.json` from a `FILE*` | 9.98 ms | 1.09 ms | 9.1× | 8.4× |
+| `diff()` of `canada.json` with every eighth scalar changed | 38.6 ms | 3.74 ms | 10.3× | 11.0× |
+| iterating over every value of `canada.json` | 0.877 ms | 0.448 ms | 1.96× | 1.81× |
+| copying `citm_catalog.json` and destroying the copy | 1.63 ms | 1.47 ms | 1.11× | 1.07× |
+| `==` of `citm_catalog.json` and a copy | 0.261 ms | 0.258 ms | 1.01× | 0.98× |
 
 <p class="nj-table-caption" markdown>Time per call with 3.12.0 and 3.13.0, Google Benchmark suite on an Apple M1 Max,
 median of 12 runs; the speedup is the old time divided by the new one. The Intel column is the speedup on the Intel
@@ -1782,190 +1782,190 @@ the timer for that).</p>
 
     | benchmark | 3.12.0 | 3.13.0 | speedup | Intel |
     | --- | --: | --: | --: | --: |
-    | `Accept/canada` | 12.8 ms | 1.29 ms | 9.90× | 27.3× |
-    | `Accept/citm_catalog` | 6.44 ms | 473 µs | 13.6× | 14.6× |
-    | `Accept/floats` | 114 ms | 17.2 ms | 6.63× | 17.6× |
-    | `Accept/jeopardy` | 219 ms | 28.1 ms | 7.79× | 11.7× |
-    | `Accept/signed_ints` | 116 ms | 23.2 ms | 4.98× | 6.08× |
-    | `Accept/small_signed_ints` | 56.7 ms | 13.4 ms | 4.24× | 5.86× |
-    | `Accept/twitter` | 2.49 ms | 232 µs | 10.7× | 15.4× |
-    | `Accept/unsigned_ints` | 115 ms | 23.1 ms | 4.97× | 6.31× |
-    | `BinaryToCbor/1024` | 313 ns | 107 ns | 2.92× | 3.80× |
-    | `BinaryToCbor/128` | 256 ns | 116 ns | 2.20× | 2.23× |
-    | `BinaryToCbor/16384` | 979 ns | 417 ns | 2.35× | 3.41× |
-    | `BinaryToCbor/16` | 248 ns | 49.7 ns | 4.98× | 6.14× |
-    | `BinaryToCbor/2048` | 342 ns | 126 ns | 2.71× | 3.64× |
-    | `BinaryToCbor/256` | 279 ns | 91.3 ns | 3.06× | 3.19× |
-    | `BinaryToCbor/32768` | 1.60 µs | 857 ns | 1.87× | 1.89× |
-    | `BinaryToCbor/32` | 251 ns | 50.7 ns | 4.96× | 6.07× |
-    | `BinaryToCbor/4096` | 407 ns | 172 ns | 2.37× | 3.51× |
-    | `BinaryToCbor/512` | 309 ns | 101 ns | 3.05× | 3.00× |
-    | `BinaryToCbor/64` | 255 ns | 84.7 ns | 3.01× | 3.73× |
-    | `BinaryToCbor/8192` | 531 ns | 251 ns | 2.11× | 3.31× |
-    | `BinaryToCbor/8` | 245 ns | 49.5 ns | 4.96× | 6.07× |
-    | `Copy/canada` | 3.69 ms | 2.91 ms | 1.27× | 1.19× |
-    | `Copy/citm_catalog` | 1.63 ms | 1.47 ms | 1.11× | 1.09× |
+    | `Accept/canada` | 12.8 ms | 1.29 ms | 9.90× | 28.0× |
+    | `Accept/citm_catalog` | 6.44 ms | 473 µs | 13.6× | 14.5× |
+    | `Accept/floats` | 114 ms | 17.2 ms | 6.63× | 15.9× |
+    | `Accept/jeopardy` | 219 ms | 28.1 ms | 7.79× | 11.5× |
+    | `Accept/signed_ints` | 116 ms | 23.2 ms | 4.98× | 6.33× |
+    | `Accept/small_signed_ints` | 56.7 ms | 13.4 ms | 4.24× | 5.87× |
+    | `Accept/twitter` | 2.49 ms | 232 µs | 10.7× | 13.9× |
+    | `Accept/unsigned_ints` | 115 ms | 23.1 ms | 4.97× | 6.67× |
+    | `BinaryToCbor/1024` | 313 ns | 107 ns | 2.92× | 3.77× |
+    | `BinaryToCbor/128` | 256 ns | 116 ns | 2.20× | 2.28× |
+    | `BinaryToCbor/16384` | 979 ns | 417 ns | 2.35× | 3.53× |
+    | `BinaryToCbor/16` | 248 ns | 49.7 ns | 4.98× | 6.32× |
+    | `BinaryToCbor/2048` | 342 ns | 126 ns | 2.71× | 3.69× |
+    | `BinaryToCbor/256` | 279 ns | 91.3 ns | 3.06× | 3.28× |
+    | `BinaryToCbor/32768` | 1.60 µs | 857 ns | 1.87× | 2.16× |
+    | `BinaryToCbor/32` | 251 ns | 50.7 ns | 4.96× | 6.11× |
+    | `BinaryToCbor/4096` | 407 ns | 172 ns | 2.37× | 3.55× |
+    | `BinaryToCbor/512` | 309 ns | 101 ns | 3.05× | 2.97× |
+    | `BinaryToCbor/64` | 255 ns | 84.7 ns | 3.01× | 3.77× |
+    | `BinaryToCbor/8192` | 531 ns | 251 ns | 2.11× | 3.38× |
+    | `BinaryToCbor/8` | 245 ns | 49.5 ns | 4.96× | 6.11× |
+    | `Copy/canada` | 3.69 ms | 2.91 ms | 1.27× | 1.16× |
+    | `Copy/citm_catalog` | 1.63 ms | 1.47 ms | 1.11× | 1.07× |
     | `Copy/twitter` | 811 µs | 735 µs | 1.10× | 1.08× |
-    | `CopyAssign/canada` | 3.73 ms | 2.96 ms | 1.26× | 1.18× |
-    | `CopyAssign/citm_catalog` | 1.66 ms | 1.52 ms | 1.10× | 1.14× |
-    | `CopyAssign/twitter` | 816 µs | 758 µs | 1.08× | 1.06× |
-    | `CopyOnly/canada` | 1.54 ms | 1.54 ms | 1.00× | 0.985× |
-    | `CopyOnly/citm_catalog` | 752 µs | 795 µs | 0.946× | 0.951× |
-    | `CopyOnly/twitter` | 406 µs | 406 µs | 1.00× | 0.996× |
-    | `CopyRing/canada` | 3.73 ms | 2.95 ms | 1.26× | 1.16× |
-    | `CopyRing/citm_catalog` | 1.72 ms | 1.58 ms | 1.09× | 1.20× |
-    | `CopyRing/twitter` | 870 µs | 800 µs | 1.09× | 1.11× |
-    | `DestroyOnly/canada` | 2.15 ms | 1.39 ms | 1.55× | 1.36× |
-    | `DestroyOnly/citm_catalog` | 889 µs | 685 µs | 1.30× | 1.20× |
-    | `DestroyOnly/twitter` | 403 µs | 327 µs | 1.23× | 1.15× |
-    | `Diff/canada` | 38.6 ms | 3.74 ms | 10.3× | 11.3× |
-    | `Diff/citm_catalog` | 6.85 ms | 1.10 ms | 6.24× | 7.92× |
-    | `Diff/twitter` | 4.91 ms | 646 µs | 7.60× | 8.66× |
-    | `Dump/canada / -` | 6.78 ms | 2.24 ms | 3.03× | 3.36× |
-    | `Dump/canada / 4` | 9.00 ms | 2.99 ms | 3.02× | 2.99× |
-    | `Dump/citm_catalog / -` | 1.39 ms | 281 µs | 4.95× | 4.06× |
-    | `Dump/citm_catalog / 4` | 1.94 ms | 403 µs | 4.81× | 3.88× |
-    | `Dump/floats / -` | 63.9 ms | 23.6 ms | 2.71× | 2.60× |
-    | `Dump/floats / 4` | 72.3 ms | 24.5 ms | 2.94× | 2.77× |
-    | `Dump/jeopardy / -` | 203 ms | 30.1 ms | 6.74× | 3.68× |
-    | `Dump/jeopardy / 4` | 221 ms | 33.7 ms | 6.56× | 2.59× |
-    | `Dump/signed_ints / -` | 23.9 ms | 10.5 ms | 2.27× | 1.46× |
-    | `Dump/signed_ints / 4` | 32.4 ms | 11.0 ms | 2.93× | 2.00× |
-    | `Dump/small_signed_ints / -` | 18.0 ms | 7.93 ms | 2.27× | 1.78× |
-    | `Dump/small_signed_ints / 4` | 25.3 ms | 8.53 ms | 2.97× | 2.10× |
-    | `Dump/twitter / -` | 1.41 ms | 200 µs | 7.04× | 5.96× |
-    | `Dump/twitter / 4` | 1.60 ms | 229 µs | 6.97× | 5.47× |
-    | `Dump/unsigned_ints / -` | 23.8 ms | 7.81 ms | 3.05× | 1.58× |
-    | `Dump/unsigned_ints / 4` | 32.0 ms | 8.28 ms | 3.87× | 2.17× |
-    | `Equal/canada` | 458 µs | 340 µs | 1.35× | 1.23× |
-    | `Equal/citm_catalog` | 261 µs | 258 µs | 1.01× | 0.896× |
-    | `Equal/twitter` | 138 µs | 129 µs | 1.07× | 1.03× |
-    | `Flatten/canada` | 28.7 ms | 11.2 ms | 2.57× | 2.61× |
-    | `Flatten/citm_catalog` | 6.46 ms | 3.02 ms | 2.14× | 2.45× |
-    | `Flatten/twitter` | 3.52 ms | 2.05 ms | 1.72× | 2.18× |
-    | `FlattenOrdered/citm_catalog` | 255 ms | 1.40 ms | 183× | 211× |
-    | `FlattenOrdered/twitter` | 49.9 ms | 877 µs | 56.9× | 55.4× |
-    | `FromBinaryBuffer/bjdata / canada` | 8.13 ms | 4.25 ms | 1.92× | 2.06× |
-    | `FromBinaryBuffer/bjdata / twitter` | 3.14 ms | 885 µs | 3.55× | 3.13× |
-    | `FromBinaryBuffer/bjdata_optimized / canada` | 8.58 ms | 2.44 ms | 3.52× | 3.51× |
-    | `FromBinaryBuffer/bjdata_optimized / twitter` | 3.15 ms | 879 µs | 3.59× | 3.16× |
+    | `CopyAssign/canada` | 3.73 ms | 2.96 ms | 1.26× | 1.17× |
+    | `CopyAssign/citm_catalog` | 1.66 ms | 1.52 ms | 1.10× | 1.11× |
+    | `CopyAssign/twitter` | 816 µs | 758 µs | 1.08× | 1.07× |
+    | `CopyOnly/canada` | 1.54 ms | 1.54 ms | 1.00× | 0.975× |
+    | `CopyOnly/citm_catalog` | 752 µs | 795 µs | 0.946× | 0.942× |
+    | `CopyOnly/twitter` | 406 µs | 406 µs | 1.00× | 1.01× |
+    | `CopyRing/canada` | 3.73 ms | 2.95 ms | 1.26× | 1.18× |
+    | `CopyRing/citm_catalog` | 1.72 ms | 1.58 ms | 1.09× | 1.15× |
+    | `CopyRing/twitter` | 870 µs | 800 µs | 1.09× | 1.09× |
+    | `DestroyOnly/canada` | 2.15 ms | 1.39 ms | 1.55× | 1.35× |
+    | `DestroyOnly/citm_catalog` | 889 µs | 685 µs | 1.30× | 1.18× |
+    | `DestroyOnly/twitter` | 403 µs | 327 µs | 1.23× | 1.14× |
+    | `Diff/canada` | 38.6 ms | 3.74 ms | 10.3× | 11.0× |
+    | `Diff/citm_catalog` | 6.85 ms | 1.10 ms | 6.24× | 7.97× |
+    | `Diff/twitter` | 4.91 ms | 646 µs | 7.60× | 8.98× |
+    | `Dump/canada / -` | 6.78 ms | 2.24 ms | 3.03× | 3.63× |
+    | `Dump/canada / 4` | 9.00 ms | 2.99 ms | 3.02× | 3.07× |
+    | `Dump/citm_catalog / -` | 1.39 ms | 281 µs | 4.95× | 4.28× |
+    | `Dump/citm_catalog / 4` | 1.94 ms | 403 µs | 4.81× | 4.31× |
+    | `Dump/floats / -` | 63.9 ms | 23.6 ms | 2.71× | 2.73× |
+    | `Dump/floats / 4` | 72.3 ms | 24.5 ms | 2.94× | 2.89× |
+    | `Dump/jeopardy / -` | 203 ms | 30.1 ms | 6.74× | 4.80× |
+    | `Dump/jeopardy / 4` | 221 ms | 33.7 ms | 6.56× | 3.34× |
+    | `Dump/signed_ints / -` | 23.9 ms | 10.5 ms | 2.27× | 1.69× |
+    | `Dump/signed_ints / 4` | 32.4 ms | 11.0 ms | 2.93× | 2.31× |
+    | `Dump/small_signed_ints / -` | 18.0 ms | 7.93 ms | 2.27× | 1.82× |
+    | `Dump/small_signed_ints / 4` | 25.3 ms | 8.53 ms | 2.97× | 2.47× |
+    | `Dump/twitter / -` | 1.41 ms | 200 µs | 7.04× | 6.47× |
+    | `Dump/twitter / 4` | 1.60 ms | 229 µs | 6.97× | 6.16× |
+    | `Dump/unsigned_ints / -` | 23.8 ms | 7.81 ms | 3.05× | 1.88× |
+    | `Dump/unsigned_ints / 4` | 32.0 ms | 8.28 ms | 3.87× | 2.59× |
+    | `Equal/canada` | 458 µs | 340 µs | 1.35× | 1.10× |
+    | `Equal/citm_catalog` | 261 µs | 258 µs | 1.01× | 0.984× |
+    | `Equal/twitter` | 138 µs | 129 µs | 1.07× | 1.10× |
+    | `Flatten/canada` | 28.7 ms | 11.2 ms | 2.57× | 2.64× |
+    | `Flatten/citm_catalog` | 6.46 ms | 3.02 ms | 2.14× | 2.49× |
+    | `Flatten/twitter` | 3.52 ms | 2.05 ms | 1.72× | 2.20× |
+    | `FlattenOrdered/citm_catalog` | 255 ms | 1.40 ms | 183× | 209× |
+    | `FlattenOrdered/twitter` | 49.9 ms | 877 µs | 56.9× | 55.5× |
+    | `FromBinaryBuffer/bjdata / canada` | 8.13 ms | 4.25 ms | 1.92× | 2.01× |
+    | `FromBinaryBuffer/bjdata / twitter` | 3.14 ms | 885 µs | 3.55× | 3.04× |
+    | `FromBinaryBuffer/bjdata_optimized / canada` | 8.58 ms | 2.44 ms | 3.52× | 3.53× |
+    | `FromBinaryBuffer/bjdata_optimized / twitter` | 3.15 ms | 879 µs | 3.59× | 3.13× |
     | `FromBinaryBuffer/bson / canada` | 9.32 ms | 4.58 ms | 2.04× | 2.13× |
-    | `FromBinaryBuffer/bson / citm_catalog` | 3.89 ms | 1.70 ms | 2.29× | 2.64× |
-    | `FromBinaryBuffer/bson / twitter` | 3.11 ms | 935 µs | 3.33× | 3.24× |
-    | `FromBinaryBuffer/cbor / canada` | 8.31 ms | 2.11 ms | 3.93× | 3.87× |
-    | `FromBinaryBuffer/cbor / citm_catalog` | 3.70 ms | 1.32 ms | 2.81× | 3.03× |
-    | `FromBinaryBuffer/cbor / floats` | 29.2 ms | 5.41 ms | 5.40× | 3.66× |
-    | `FromBinaryBuffer/cbor / jeopardy` | 360 ms | 99.3 ms | 3.62× | 3.80× |
-    | `FromBinaryBuffer/cbor / signed_ints` | 36.0 ms | 9.74 ms | 3.70× | 2.53× |
-    | `FromBinaryBuffer/cbor / twitter` | 3.07 ms | 870 µs | 3.52× | 3.25× |
-    | `FromBinaryBuffer/msgpack / canada` | 8.28 ms | 2.10 ms | 3.95× | 3.92× |
-    | `FromBinaryBuffer/msgpack / citm_catalog` | 3.70 ms | 1.29 ms | 2.87× | 3.07× |
-    | `FromBinaryBuffer/msgpack / jeopardy` | 357 ms | 95.0 ms | 3.75× | 3.98× |
-    | `FromBinaryBuffer/msgpack / twitter` | 3.06 ms | 846 µs | 3.61× | 3.27× |
-    | `FromBinaryBuffer/ubjson / canada` | 8.15 ms | 4.24 ms | 1.92× | 2.12× |
-    | `FromBinaryBuffer/ubjson / citm_catalog` | 3.82 ms | 1.64 ms | 2.32× | 2.57× |
-    | `FromBinaryBuffer/ubjson / jeopardy` | 367 ms | 100 ms | 3.66× | 3.71× |
-    | `FromBinaryBuffer/ubjson / twitter` | 3.15 ms | 881 µs | 3.57× | 3.17× |
-    | `FromBinaryBuffer/ubjson_optimized / canada` | 8.44 ms | 2.40 ms | 3.52× | 3.53× |
-    | `FromBinaryBuffer/ubjson_optimized / twitter` | 3.15 ms | 868 µs | 3.63× | 3.16× |
-    | `FromBinaryFile/bjdata / twitter` | 10.5 ms | 1.49 ms | 7.05× | 7.22× |
-    | `FromBinaryFile/bson / twitter` | 10.2 ms | 1.26 ms | 8.09× | 8.17× |
-    | `FromBinaryFile/cbor / canada` | 14.4 ms | 2.47 ms | 5.84× | 5.71× |
-    | `FromBinaryFile/cbor / twitter` | 9.98 ms | 1.09 ms | 9.12× | 8.65× |
+    | `FromBinaryBuffer/bson / citm_catalog` | 3.89 ms | 1.70 ms | 2.29× | 2.68× |
+    | `FromBinaryBuffer/bson / twitter` | 3.11 ms | 935 µs | 3.33× | 3.16× |
+    | `FromBinaryBuffer/cbor / canada` | 8.31 ms | 2.11 ms | 3.93× | 3.84× |
+    | `FromBinaryBuffer/cbor / citm_catalog` | 3.70 ms | 1.32 ms | 2.81× | 3.00× |
+    | `FromBinaryBuffer/cbor / floats` | 29.2 ms | 5.41 ms | 5.40× | 3.85× |
+    | `FromBinaryBuffer/cbor / jeopardy` | 360 ms | 99.3 ms | 3.62× | 3.70× |
+    | `FromBinaryBuffer/cbor / signed_ints` | 36.0 ms | 9.74 ms | 3.70× | 2.52× |
+    | `FromBinaryBuffer/cbor / twitter` | 3.07 ms | 870 µs | 3.52× | 3.07× |
+    | `FromBinaryBuffer/msgpack / canada` | 8.28 ms | 2.10 ms | 3.95× | 3.90× |
+    | `FromBinaryBuffer/msgpack / citm_catalog` | 3.70 ms | 1.29 ms | 2.87× | 3.06× |
+    | `FromBinaryBuffer/msgpack / jeopardy` | 357 ms | 95.0 ms | 3.75× | 3.84× |
+    | `FromBinaryBuffer/msgpack / twitter` | 3.06 ms | 846 µs | 3.61× | 3.20× |
+    | `FromBinaryBuffer/ubjson / canada` | 8.15 ms | 4.24 ms | 1.92× | 2.08× |
+    | `FromBinaryBuffer/ubjson / citm_catalog` | 3.82 ms | 1.64 ms | 2.32× | 2.52× |
+    | `FromBinaryBuffer/ubjson / jeopardy` | 367 ms | 100 ms | 3.66× | 3.65× |
+    | `FromBinaryBuffer/ubjson / twitter` | 3.15 ms | 881 µs | 3.57× | 3.04× |
+    | `FromBinaryBuffer/ubjson_optimized / canada` | 8.44 ms | 2.40 ms | 3.52× | 3.54× |
+    | `FromBinaryBuffer/ubjson_optimized / twitter` | 3.15 ms | 868 µs | 3.63× | 3.11× |
+    | `FromBinaryFile/bjdata / twitter` | 10.5 ms | 1.49 ms | 7.05× | 7.28× |
+    | `FromBinaryFile/bson / twitter` | 10.2 ms | 1.26 ms | 8.09× | 8.09× |
+    | `FromBinaryFile/cbor / canada` | 14.4 ms | 2.47 ms | 5.84× | 5.72× |
+    | `FromBinaryFile/cbor / twitter` | 9.98 ms | 1.09 ms | 9.12× | 8.43× |
     | `FromBinaryFile/ubjson / canada` | 13.7 ms | 6.46 ms | 2.11× | 2.50× |
-    | `FromBinaryFile/ubjson / twitter` | 10.5 ms | 1.49 ms | 7.03× | 7.26× |
-    | `FromBinaryShape/containers / bjdata` | 14.4 ms | 7.05 ms | 2.04× | 1.98× |
-    | `FromBinaryShape/containers / bson` | 17.2 ms | 7.83 ms | 2.20× | 2.14× |
-    | `FromBinaryShape/containers / cbor` | 13.8 ms | 4.01 ms | 3.45× | 3.56× |
-    | `FromBinaryShape/containers / msgpack` | 13.8 ms | 3.93 ms | 3.52× | 3.56× |
-    | `FromBinaryShape/containers / ubjson_optimized` | 14.9 ms | 4.53 ms | 3.29× | 3.23× |
+    | `FromBinaryFile/ubjson / twitter` | 10.5 ms | 1.49 ms | 7.03× | 7.25× |
+    | `FromBinaryShape/containers / bjdata` | 14.4 ms | 7.05 ms | 2.04× | 2.00× |
+    | `FromBinaryShape/containers / bson` | 17.2 ms | 7.83 ms | 2.20× | 2.13× |
+    | `FromBinaryShape/containers / cbor` | 13.8 ms | 4.01 ms | 3.45× | 3.42× |
+    | `FromBinaryShape/containers / msgpack` | 13.8 ms | 3.93 ms | 3.52× | 3.45× |
+    | `FromBinaryShape/containers / ubjson_optimized` | 14.9 ms | 4.53 ms | 3.29× | 3.19× |
     | `FromBinaryShape/containers / ubjson` | 14.4 ms | 7.15 ms | 2.01× | 2.00× |
     | `FromBinaryShape/nested / bjdata` | 95.5 µs | 38.3 µs | 2.50× | 2.56× |
-    | `FromBinaryShape/nested / bson` | 102 µs | 43.3 µs | 2.35× | 2.53× |
-    | `FromBinaryShape/nested / cbor` | 93.8 µs | 35.4 µs | 2.65× | 2.68× |
-    | `FromBinaryShape/nested / msgpack` | 91.3 µs | 35.2 µs | 2.60× | 2.65× |
-    | `FromBinaryShape/nested / ubjson` | 95.3 µs | 38.2 µs | 2.49× | 2.61× |
-    | `FromBinaryShape/scalars / bjdata` | 24.8 ms | 11.5 ms | 2.16× | 2.19× |
-    | `FromBinaryShape/scalars / cbor` | 25.7 ms | 5.60 ms | 4.58× | 3.72× |
-    | `FromBinaryShape/scalars / msgpack` | 24.5 ms | 5.43 ms | 4.52× | 3.59× |
-    | `FromBinaryShape/scalars / ubjson` | 24.8 ms | 11.5 ms | 2.15× | 2.01× |
-    | `FromBinaryShape/singles / msgpack` | 9.86 ms | 3.94 ms | 2.51× | 2.75× |
-    | `FromBinaryShape/singles / cbor` | 9.81 ms | 3.96 ms | 2.48× | 2.69× |
-    | `FromCborChunkedString/10000 chunks` | 90.8 µs | 61.5 µs | 1.48× | 1.45× |
-    | `FromMsgpack/canada` | 14.3 ms | 2.38 ms | 6.03× | 5.59× |
-    | `FromMsgpack/citm_catalog` | 9.02 ms | 1.66 ms | 5.44× | 5.81× |
-    | `FromMsgpack/floats` | 59.7 ms | 28.5 ms | 2.10× | 2.87× |
-    | `FromMsgpack/jeopardy` | 1.14 s | 115 ms | 9.93× | 10.4× |
-    | `FromMsgpack/signed_ints` | 63.5 ms | 32.8 ms | 1.94× | 2.46× |
-    | `FromMsgpack/small_signed_ints` | 63.2 ms | 33.7 ms | 1.88× | 2.42× |
-    | `FromMsgpack/twitter` | 9.92 ms | 1.00 ms | 9.88× | 8.95× |
-    | `FromMsgpack/unsigned_ints` | 56.5 ms | 27.9 ms | 2.02× | 2.83× |
-    | `GetArray<std::array<int, 1000>>` | 2.24 µs | 646 ns | 3.47× | 5.78× |
-    | `GetArray<std::deque<int>>` | 8.21 µs | 1.17 µs | 7.05× | 4.40× |
+    | `FromBinaryShape/nested / bson` | 102 µs | 43.3 µs | 2.35× | 2.49× |
+    | `FromBinaryShape/nested / cbor` | 93.8 µs | 35.4 µs | 2.65× | 2.59× |
+    | `FromBinaryShape/nested / msgpack` | 91.3 µs | 35.2 µs | 2.60× | 2.60× |
+    | `FromBinaryShape/nested / ubjson` | 95.3 µs | 38.2 µs | 2.49× | 2.56× |
+    | `FromBinaryShape/scalars / bjdata` | 24.8 ms | 11.5 ms | 2.16× | 2.18× |
+    | `FromBinaryShape/scalars / cbor` | 25.7 ms | 5.60 ms | 4.58× | 3.84× |
+    | `FromBinaryShape/scalars / msgpack` | 24.5 ms | 5.43 ms | 4.52× | 3.72× |
+    | `FromBinaryShape/scalars / ubjson` | 24.8 ms | 11.5 ms | 2.15× | 1.97× |
+    | `FromBinaryShape/singles / msgpack` | 9.86 ms | 3.94 ms | 2.51× | 2.69× |
+    | `FromBinaryShape/singles / cbor` | 9.81 ms | 3.96 ms | 2.48× | 2.64× |
+    | `FromCborChunkedString/10000 chunks` | 90.8 µs | 61.5 µs | 1.48× | 1.60× |
+    | `FromMsgpack/canada` | 14.3 ms | 2.38 ms | 6.03× | 5.73× |
+    | `FromMsgpack/citm_catalog` | 9.02 ms | 1.66 ms | 5.44× | 5.74× |
+    | `FromMsgpack/floats` | 59.7 ms | 28.5 ms | 2.10× | 2.84× |
+    | `FromMsgpack/jeopardy` | 1.14 s | 115 ms | 9.93× | 10.2× |
+    | `FromMsgpack/signed_ints` | 63.5 ms | 32.8 ms | 1.94× | 2.51× |
+    | `FromMsgpack/small_signed_ints` | 63.2 ms | 33.7 ms | 1.88× | 2.44× |
+    | `FromMsgpack/twitter` | 9.92 ms | 1.00 ms | 9.88× | 8.68× |
+    | `FromMsgpack/unsigned_ints` | 56.5 ms | 27.9 ms | 2.02× | 2.86× |
+    | `GetArray<std::array<int, 1000>>` | 2.24 µs | 646 ns | 3.47× | 3.95× |
+    | `GetArray<std::deque<int>>` | 8.21 µs | 1.17 µs | 7.05× | 3.25× |
     | `GetArray<std::set<int>>` | 59.3 µs | 41.9 µs | 1.42× | 1.33× |
-    | `GetArray<std::vector<int>>` | 6.70 µs | 672 ns | 9.98× | 4.00× |
-    | `GetMap/citm_catalog` | 3.41 ms | 2.43 ms | 1.40× | 1.49× |
-    | `GetVectorDouble/floats` | 6.73 ms | 651 µs | 10.3× | 2.93× |
-    | `GetVectorInt/signed_ints` | 8.03 ms | 3.47 ms | 2.31× | 1.96× |
-    | `Iterate/canada` | 877 µs | 448 µs | 1.96× | 1.91× |
-    | `Iterate/citm_catalog` | 300 µs | 156 µs | 1.92× | 1.62× |
-    | `Iterate/twitter` | 89.1 µs | 56.9 µs | 1.57× | 1.33× |
-    | `JsonPointerAt/citm_catalog` | 1.85 ms | 1.14 ms | 1.63× | 1.45× |
-    | `JsonPointerAt/twitter` | 795 µs | 585 µs | 1.36× | 1.11× |
-    | `JsonPointerContains/citm_catalog` | 2.73 ms | 1.25 ms | 2.18× | 2.37× |
-    | `JsonPointerContains/twitter` | 1.32 ms | 610 µs | 2.17× | 1.97× |
-    | `JsonPointerParse/citm_catalog` | 5.77 ms | 2.20 ms | 2.62× | 3.64× |
-    | `JsonPointerParse/twitter` | 2.49 ms | 1.00 ms | 2.48× | 3.12× |
-    | `JsonPointerToString/citm_catalog` | 6.61 ms | 1.91 ms | 3.46× | 4.29× |
-    | `JsonPointerToString/twitter` | 2.15 ms | 817 µs | 2.63× | 2.64× |
-    | `ParseFILE/canada` | 52.9 ms | 5.97 ms | 8.86× | 8.91× |
-    | `ParseFILE/citm_catalog` | 34.8 ms | 2.36 ms | 14.8× | 10.3× |
-    | `ParseFILE/twitter` | 13.7 ms | 1.36 ms | 10.1× | 7.95× |
-    | `ParseFile/canada` | 17.4 ms | 6.16 ms | 2.83× | 4.76× |
-    | `ParseFile/citm_catalog` | 7.91 ms | 2.57 ms | 3.08× | 2.95× |
-    | `ParseFile/floats` | 130 ms | 49.4 ms | 2.62× | 5.72× |
-    | `ParseFile/jeopardy` | 328 ms | 158 ms | 2.08× | 2.18× |
-    | `ParseFile/signed_ints` | 128 ms | 47.0 ms | 2.71× | 3.23× |
-    | `ParseFile/small_signed_ints` | 64.1 ms | 33.1 ms | 1.94× | 2.56× |
-    | `ParseFile/twitter` | 3.39 ms | 1.39 ms | 2.44× | 2.35× |
-    | `ParseFile/unsigned_ints` | 124 ms | 46.6 ms | 2.65× | 3.07× |
-    | `ParseIndented/canada / 4` | 34.0 ms | 4.55 ms | 7.46× | 8.52× |
-    | `ParseIndented/citm_catalog / 4` | 7.24 ms | 1.42 ms | 5.10× | 4.06× |
-    | `ParseIndented/jeopardy / 4` | 337 ms | 111 ms | 3.05× | 2.79× |
-    | `ParseIndented/twitter / 4` | 3.62 ms | 919 µs | 3.94× | 2.82× |
-    | `ParseStreamValues/ndjson` | 7.12 ms | 3.72 ms | 1.91× | 2.00× |
-    | `ParseStreamValues/numbers` | 1.90 ms | 387 µs | 4.89× | 5.90× |
-    | `ParseString/canada` | 15.1 ms | 3.74 ms | 4.05× | 7.05× |
-    | `ParseString/citm_catalog` | 7.33 ms | 1.42 ms | 5.16× | 4.04× |
-    | `ParseString/floats` | 120 ms | 24.7 ms | 4.84× | 9.44× |
-    | `ParseString/jeopardy` | 306 ms | 107 ms | 2.87× | 2.73× |
-    | `ParseString/signed_ints` | 121 ms | 28.9 ms | 4.17× | 4.36× |
-    | `ParseString/small_signed_ints` | 60.8 ms | 17.8 ms | 3.41× | 3.64× |
+    | `GetArray<std::vector<int>>` | 6.70 µs | 672 ns | 9.98× | 5.11× |
+    | `GetMap/citm_catalog` | 3.41 ms | 2.43 ms | 1.40× | 1.42× |
+    | `GetVectorDouble/floats` | 6.73 ms | 651 µs | 10.3× | 3.07× |
+    | `GetVectorInt/signed_ints` | 8.03 ms | 3.47 ms | 2.31× | 2.11× |
+    | `Iterate/canada` | 877 µs | 448 µs | 1.96× | 1.81× |
+    | `Iterate/citm_catalog` | 300 µs | 156 µs | 1.92× | 1.64× |
+    | `Iterate/twitter` | 89.1 µs | 56.9 µs | 1.57× | 1.34× |
+    | `JsonPointerAt/citm_catalog` | 1.85 ms | 1.14 ms | 1.63× | 1.48× |
+    | `JsonPointerAt/twitter` | 795 µs | 585 µs | 1.36× | 1.06× |
+    | `JsonPointerContains/citm_catalog` | 2.73 ms | 1.25 ms | 2.18× | 2.43× |
+    | `JsonPointerContains/twitter` | 1.32 ms | 610 µs | 2.17× | 1.96× |
+    | `JsonPointerParse/citm_catalog` | 5.77 ms | 2.20 ms | 2.62× | 3.70× |
+    | `JsonPointerParse/twitter` | 2.49 ms | 1.00 ms | 2.48× | 3.21× |
+    | `JsonPointerToString/citm_catalog` | 6.61 ms | 1.91 ms | 3.46× | 4.58× |
+    | `JsonPointerToString/twitter` | 2.15 ms | 817 µs | 2.63× | 2.74× |
+    | `ParseFILE/canada` | 52.9 ms | 5.97 ms | 8.86× | 11.7× |
+    | `ParseFILE/citm_catalog` | 34.8 ms | 2.36 ms | 14.8× | 16.2× |
+    | `ParseFILE/twitter` | 13.7 ms | 1.36 ms | 10.1× | 10.2× |
+    | `ParseFile/canada` | 17.4 ms | 6.16 ms | 2.83× | 4.83× |
+    | `ParseFile/citm_catalog` | 7.91 ms | 2.57 ms | 3.08× | 3.00× |
+    | `ParseFile/floats` | 130 ms | 49.4 ms | 2.62× | 5.79× |
+    | `ParseFile/jeopardy` | 328 ms | 158 ms | 2.08× | 2.24× |
+    | `ParseFile/signed_ints` | 128 ms | 47.0 ms | 2.71× | 3.51× |
+    | `ParseFile/small_signed_ints` | 64.1 ms | 33.1 ms | 1.94× | 2.63× |
+    | `ParseFile/twitter` | 3.39 ms | 1.39 ms | 2.44× | 2.34× |
+    | `ParseFile/unsigned_ints` | 124 ms | 46.6 ms | 2.65× | 3.52× |
+    | `ParseIndented/canada / 4` | 34.0 ms | 4.55 ms | 7.46× | 8.68× |
+    | `ParseIndented/citm_catalog / 4` | 7.24 ms | 1.42 ms | 5.10× | 4.17× |
+    | `ParseIndented/jeopardy / 4` | 337 ms | 111 ms | 3.05× | 2.91× |
+    | `ParseIndented/twitter / 4` | 3.62 ms | 919 µs | 3.94× | 2.83× |
+    | `ParseStreamValues/ndjson` | 7.12 ms | 3.72 ms | 1.91× | 2.06× |
+    | `ParseStreamValues/numbers` | 1.90 ms | 387 µs | 4.89× | 6.16× |
+    | `ParseString/canada` | 15.1 ms | 3.74 ms | 4.05× | 7.16× |
+    | `ParseString/citm_catalog` | 7.33 ms | 1.42 ms | 5.16× | 4.22× |
+    | `ParseString/floats` | 120 ms | 24.7 ms | 4.84× | 9.77× |
+    | `ParseString/jeopardy` | 306 ms | 107 ms | 2.87× | 2.87× |
+    | `ParseString/signed_ints` | 121 ms | 28.9 ms | 4.17× | 4.23× |
+    | `ParseString/small_signed_ints` | 60.8 ms | 17.8 ms | 3.41× | 3.66× |
     | `ParseString/twitter` | 3.23 ms | 865 µs | 3.74× | 2.92× |
-    | `ParseString/unsigned_ints` | 120 ms | 28.5 ms | 4.20× | 4.34× |
-    | `ParseStringOrdered/canada` | 15.2 ms | 3.79 ms | 4.01× | 7.20× |
-    | `ParseStringOrdered/citm_catalog` | 11.0 ms | 1.31 ms | 8.40× | 8.20× |
-    | `ParseStringOrdered/jeopardy` | 365 ms | 94.7 ms | 3.86× | 3.82× |
-    | `ParseStringOrdered/twitter` | 4.40 ms | 737 µs | 5.97× | 6.07× |
-    | `Patch/canada` | 10.1 ms | 3.41 ms | 2.96× | 2.42× |
+    | `ParseString/unsigned_ints` | 120 ms | 28.5 ms | 4.20× | 4.91× |
+    | `ParseStringOrdered/canada` | 15.2 ms | 3.79 ms | 4.01× | 7.11× |
+    | `ParseStringOrdered/citm_catalog` | 11.0 ms | 1.31 ms | 8.40× | 8.33× |
+    | `ParseStringOrdered/jeopardy` | 365 ms | 94.7 ms | 3.86× | 4.06× |
+    | `ParseStringOrdered/twitter` | 4.40 ms | 737 µs | 5.97× | 7.05× |
+    | `Patch/canada` | 10.1 ms | 3.41 ms | 2.96× | 2.47× |
     | `Patch/citm_catalog` | 2.55 ms | 1.63 ms | 1.57× | 1.41× |
-    | `Patch/twitter` | 1.49 ms | 872 µs | 1.71× | 1.47× |
-    | `SaxParse/canada` | 12.9 ms | 2.54 ms | 5.06× | 11.6× |
-    | `SaxParse/citm_catalog` | 6.45 ms | 665 µs | 9.70× | 9.37× |
-    | `SaxParse/twitter` | 2.50 ms | 337 µs | 7.40× | 8.16× |
-    | `ToCbor/canada` | 1.38 ms | 550 µs | 2.52× | 2.18× |
-    | `ToCbor/citm_catalog` | 1.03 ms | 257 µs | 4.00× | 5.67× |
-    | `ToCbor/floats` | 8.98 ms | 1.84 ms | 4.87× | 2.32× |
-    | `ToCbor/jeopardy` | 71.7 ms | 21.0 ms | 3.41× | 2.93× |
-    | `ToCbor/signed_ints` | 11.5 ms | 2.74 ms | 4.18× | 2.13× |
-    | `ToCbor/small_signed_ints` | 10.3 ms | 2.38 ms | 4.33× | 3.00× |
-    | `ToCbor/twitter` | 639 µs | 144 µs | 4.44× | 6.63× |
-    | `ToCbor/unsigned_ints` | 8.07 ms | 2.75 ms | 2.94× | 1.65× |
-    | `ToJsonStrings/copy` | 5.90 ms | 5.59 ms | 1.05× | 1.07× |
-    | `ToJsonStrings/move` | 5.90 ms | 3.05 ms | 1.93× | 1.86× |
-    | `Unflatten/canada` | 41.2 ms | 10.9 ms | 3.79× | 4.29× |
-    | `Unflatten/citm_catalog` | 9.81 ms | 3.59 ms | 2.73× | 3.28× |
-    | `Unflatten/twitter` | 4.64 ms | 2.24 ms | 2.08× | 2.34× |
+    | `Patch/twitter` | 1.49 ms | 872 µs | 1.71× | 1.48× |
+    | `SaxParse/canada` | 12.9 ms | 2.54 ms | 5.06× | 11.8× |
+    | `SaxParse/citm_catalog` | 6.45 ms | 665 µs | 9.70× | 9.14× |
+    | `SaxParse/twitter` | 2.50 ms | 337 µs | 7.40× | 8.14× |
+    | `ToCbor/canada` | 1.38 ms | 550 µs | 2.52× | 2.28× |
+    | `ToCbor/citm_catalog` | 1.03 ms | 257 µs | 4.00× | 5.72× |
+    | `ToCbor/floats` | 8.98 ms | 1.84 ms | 4.87× | 2.60× |
+    | `ToCbor/jeopardy` | 71.7 ms | 21.0 ms | 3.41× | 3.17× |
+    | `ToCbor/signed_ints` | 11.5 ms | 2.74 ms | 4.18× | 2.27× |
+    | `ToCbor/small_signed_ints` | 10.3 ms | 2.38 ms | 4.33× | 3.08× |
+    | `ToCbor/twitter` | 639 µs | 144 µs | 4.44× | 6.68× |
+    | `ToCbor/unsigned_ints` | 8.07 ms | 2.75 ms | 2.94× | 1.79× |
+    | `ToJsonStrings/copy` | 5.90 ms | 5.59 ms | 1.05× | 1.05× |
+    | `ToJsonStrings/move` | 5.90 ms | 3.05 ms | 1.93× | 1.79× |
+    | `Unflatten/canada` | 41.2 ms | 10.9 ms | 3.79× | 4.35× |
+    | `Unflatten/citm_catalog` | 9.81 ms | 3.59 ms | 2.73× | 3.27× |
+    | `Unflatten/twitter` | 4.64 ms | 2.24 ms | 2.08× | 2.37× |
 
 ### C. The timeline
 
@@ -2549,7 +2549,7 @@ because 3.12.0 has no BON8.
 | suite | 3 rounds × 4 repetitions per version, random interleaving, each round of a version started only when the load average was below 5 and repeated when it rose above 8 while running (macOS's indexing kept the load up; two rounds were repeated, and the kept ones peaked at 4.5–6.8); every round was within 0.8% of its version's median; the median of all 12 |
 | noise | the coefficient of variation was 3% or less for 177 of the 184 rows with 3.12.0 and 173 with 3.13.0, and at most 4.9% and 6.1% |
 | inputs | the files of [Appendix A](#a-test-files), and number-heavy files |
-| Intel check | the suite again on a MacBook Pro (15-inch, 2016) with an Intel Core i7-6920HQ (Skylake, 4 cores), macOS 12.0.1, Apple clang 13, the same flags with C++11; 4 rounds × 4 repetitions per version, started below a load of 3, repeated above 4; the first round of each version dropped (3.13.0's was 4.1% slower than the others); the coefficient of variation was 3% or less for 162 rows with 3.12.0 and 153 of 184 with 3.13.0, so single rows are less reliable than on the M1 Max; geometric mean 3.28×, and two rows below 1× in every round: `==` of `citm_catalog.json` and a copy (0.90×) and copying it without destroying the copy (0.95×); copying `canada.json` and `twitter.json` that way is within noise of 1× |
+| Intel check | the suite again on a MacBook Pro (15-inch, 2016) with an Intel Core i7-6920HQ (Skylake, 4 cores), macOS 12.0.1, Apple clang 13, the same flags with C++11; 4 rounds × 4 repetitions per version, started below a load of 3, repeated above 4; the first round of each version dropped (3.13.0's was 4.0% slower than the others); the coefficient of variation was 3% or less for 171 rows with 3.12.0 and 168 of 184 with 3.13.0, so single rows are less reliable than on the M1 Max; geometric mean 3.35×, and three rows below 1× in every round: `==` of `citm_catalog.json` and a copy (0.98×) and copying `citm_catalog.json` (0.94×) or `canada.json` (0.97×) without destroying the copy; copying `twitter.json` that way is within noise of 1× |
 
 <p class="nj-table-caption" markdown>Setup of the Google Benchmark comparison of 3.12.0 and 3.13.0.</p>
 
