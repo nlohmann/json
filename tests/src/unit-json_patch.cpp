@@ -3012,4 +3012,17 @@ TEST_CASE("JSON patch - long object keys in the resolve_plain fast path")
     const json nested_patch = json::array({{{"op", "replace"}, {"path", path + path}, {"value", 4}}});
     nested.patch_inplace(nested_patch);
     CHECK(nested[key][key] == 4);
+
+    // a patch with several operations reuses the token buffer and takes the
+    // copying lookup instead of the string_view one
+    json batch_doc = {{key, 1}};
+    batch_doc[key + "b"] = 2;
+    const json batch_patch = json::array(
+    {
+        {{"op", "replace"}, {"path", path}, {"value", 5}},
+        {{"op", "replace"}, {"path", path + "b"}, {"value", 6}}
+    });
+    batch_doc.patch_inplace(batch_patch);
+    CHECK(batch_doc[key] == 5);
+    CHECK(batch_doc[key + "b"] == 6);
 }

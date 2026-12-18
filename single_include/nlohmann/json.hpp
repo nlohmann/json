@@ -29150,6 +29150,13 @@ class json_pointer
     {
         const string_t* path = nullptr;
         std::vector<std::pair<std::size_t, BasicJsonType*>> steps{};
+        // Whether every object lookup should copy the reference token into the
+        // caller's buffer instead of comparing it as a std::string_view. Set by
+        // callers whose patch has several operations: the buffer is then reused
+        // and the copy is cheap, while comparing std::string with
+        // std::string_view measured slower than that copy on MSVC's std::map
+        // (see #6241). Not reset by reset(): it is a property of the whole call.
+        bool prefer_copy = false;
 
         void reset() noexcept
         {
@@ -29260,23 +29267,7 @@ class json_pointer
 
             if (ptr->is_object())
             {
-#ifdef JSON_HAS_CPP_17
-                // With a transparent comparator (the default under C++17), the object can be
-                // searched with a std::string_view directly, so the reference token does not
-                // have to be copied into the reused buffer first (see issue #6241).
-                if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
-                              typename BasicJsonType::object_t::key_type,
-                              std::string_view, true, false>::value)
-                {
-                    const auto it = ptr->m_data.m_value.object->find(std::string_view(begin, static_cast<std::size_t>(end - begin)));
-                    if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
-                    {
-                        return nullptr;
-                    }
-                    ptr = &it->second;
-                }
-                else
-#endif
+                const auto find_token = [&]() -> BasicJsonType *
                 {
                     token.clear();
                     token.append(begin, static_cast<std::size_t>(end - begin));
@@ -29285,7 +29276,47 @@ class json_pointer
                     {
                         return nullptr;
                     }
-                    ptr = &it->second;
+                    return &it->second;
+                };
+#ifdef JSON_HAS_CPP_17
+                // With a transparent comparator (the default under C++17), the object can be
+                // searched with a std::string_view directly, so the reference token does not
+                // have to be copied into the reused buffer first (see issue #6241). When the
+                // patch has several operations, the buffer is reused and the copy is cheap;
+                // comparing std::string with std::string_view was slower than that copy on
+                // MSVC's std::map, so callers then ask for the copy with prefer_copy.
+                if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
+                              typename BasicJsonType::object_t::key_type,
+                              std::string_view, true, false>::value)
+                {
+                    if (!cache.prefer_copy)
+                    {
+                        const auto it = ptr->m_data.m_value.object->find(std::string_view(begin, static_cast<std::size_t>(end - begin)));
+                        if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
+                        {
+                            return nullptr;
+                        }
+                        ptr = &it->second;
+                    }
+                    else
+                    {
+                        BasicJsonType* const found = find_token();
+                        if (JSON_HEDLEY_UNLIKELY(found == nullptr))
+                        {
+                            return nullptr;
+                        }
+                        ptr = found;
+                    }
+                }
+                else
+#endif
+                {
+                    BasicJsonType* const found = find_token();
+                    if (JSON_HEDLEY_UNLIKELY(found == nullptr))
+                    {
+                        return nullptr;
+                    }
+                    ptr = found;
                 }
             }
             else if (ptr->is_array())
@@ -48562,6 +48593,11 @@ public:
         // false, with nothing changed, for all others
         string_t token;
         typename json_pointer::template plain_steps<basic_json> steps;
+        // With several operations, the token buffer is reused and copying into it is
+        // cheaper than comparing std::string with std::string_view on MSVC's std::map;
+        // a single operation cannot reuse the buffer, so it avoids the allocation
+        // instead (see #6241).
+        steps.prefer_copy = json_patch.size() > 1;
         const auto try_plain = [&result, &token, &steps](patch_operations operation, const string_t& path, const patch_members & members, const basic_json & val)
         {
             if (path.empty())
