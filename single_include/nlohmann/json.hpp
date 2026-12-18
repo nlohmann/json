@@ -3947,6 +3947,7 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 
+#include <functional> // hash
 #include <limits> // numeric_limits
 #include <map> // map, multimap
 #include <string> // char_traits
@@ -4414,6 +4415,21 @@ using actual_object_comparator_t = typename actual_object_comparator<BasicJsonTy
 
 template<typename T>
 using detect_key_comp = decltype(std::declval<const T&>().key_comp());
+
+// whether ObjectType appends a member with a KeyType key without checking
+// whether the key is new (e.g., ordered_map::emplace_new_key)
+template<typename ObjectType, typename KeyType>
+using detect_emplace_new_key = decltype(std::declval<ObjectType&>().emplace_new_key(
+        std::declval<const KeyType&>(), std::declval<typename ObjectType::mapped_type>()));
+
+// whether std::hash can hash a KeyType
+//
+// note VS 2015 static-asserts on std::hash of a type it cannot hash instead of
+// reporting a substitution failure, so only name this behind a check that keeps
+// other key types away from it on that compiler (see detect_indexable_keys and
+// detect_hashable_object_key)
+template<typename KeyType>
+using detect_std_hash = decltype(std::hash<KeyType>()(std::declval<const KeyType&>()));
 
 // whether ObjectType can be constructed from a pair of Iterator together with
 // a copy of its own comparator, the way std::map can: it needs a nested
@@ -8083,28 +8099,17 @@ struct external_constructor<value_t::array>
 #endif
 };
 
-/// an object type that appends members without checking whether the key is
-/// new (e.g., ordered_map::emplace_new_key)
-template<typename ObjectType>
-using detect_emplace_new_key_t = decltype(std::declval<ObjectType&>().emplace_new_key(
-                                     std::declval<const typename ObjectType::key_type&>(),
-                                     std::declval<typename ObjectType::mapped_type>()));
-
-/// whether std::hash can hash a key
-template<typename Key>
-using detect_std_hash_t = decltype(std::hash<Key>()(std::declval<const Key&>()));
-
 // std::hash is only named once the object type appends by key: VS 2015
 // static-asserts on std::hash of a type without one instead of reporting a
 // substitution failure, so it cannot be named even in a detection idiom and
 // the primary template alone reports not hashable on that compiler
-template<typename ObjectType, bool = is_detected<detect_emplace_new_key_t, ObjectType>::value>
+template<typename ObjectType, bool = is_detected<detect_emplace_new_key, ObjectType, typename ObjectType::key_type>::value>
 struct detect_hashable_object_key : std::false_type {};
 
 #if !defined(_MSC_VER) || _MSC_VER != 1900
 template<typename ObjectType>
 struct detect_hashable_object_key<ObjectType, true>
-    : is_detected<detect_std_hash_t, typename ObjectType::key_type> {};
+    : is_detected<detect_std_hash, typename ObjectType::key_type> {};
 #endif
 
 /// how to build an object from an element range:
@@ -8117,7 +8122,7 @@ struct detect_hashable_object_key<ObjectType, true>
 /// 2: like 1, but the key type has no std::hash: emplace one by one, so that
 ///    the object type's own (linear) key check drops repeated keys
 template < typename ObjectType, typename Source,
-           bool = is_detected<detect_emplace_new_key_t, ObjectType>::value &&
+           bool = is_detected<detect_emplace_new_key, ObjectType, typename ObjectType::key_type>::value &&
            !is_detected<insert_result_second_t, Source>::value >
 struct object_range_kind : std::integral_constant < int, 0> {};
 template<typename ObjectType, typename Source>
@@ -17056,6 +17061,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/meta/detected.hpp>
 
+// #include <nlohmann/detail/meta/type_traits.hpp>
+
 // #include <nlohmann/detail/string_concat.hpp>
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
@@ -17651,17 +17658,14 @@ class object_key_index
 /// whether objects keep their elements in a vector and a key can be hashed,
 /// so that a big object can find the keys it has in a hash table instead of
 /// searching all of them
-template<typename ObjectType, typename StringType>
-using detect_emplace_new_key = decltype(std::declval<ObjectType&>().emplace_new_key(std::declval<const StringType&>(), std::declval<typename ObjectType::mapped_type>()));
-template<typename StringType>
-using detect_hash = decltype(std::hash<StringType>()(std::declval<const StringType&>()));
-// std::hash is only named once the object can hold the keys in a vector:
-// VS 2015 static-asserts on std::hash of a type without one instead of
-// reporting a substitution failure
+///
+/// std::hash is only named once the object can hold the keys in a vector:
+/// VS 2015 static-asserts on std::hash of a type without one instead of
+/// reporting a substitution failure (see detect_std_hash)
 template<typename ObjectType, typename StringType, bool = is_detected<detect_emplace_new_key, ObjectType, StringType>::value>
 struct detect_indexable_keys : std::false_type {};
 template<typename ObjectType, typename StringType>
-struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_hash, StringType> {};
+struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_std_hash, StringType> {};
 
 /// the number of keys from which an object looks them up in a hash table
 JSON_INLINE_VARIABLE constexpr std::size_t key_index_threshold = 64;

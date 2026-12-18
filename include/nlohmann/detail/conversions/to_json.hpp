@@ -257,28 +257,17 @@ struct external_constructor<value_t::array>
 #endif
 };
 
-/// an object type that appends members without checking whether the key is
-/// new (e.g., ordered_map::emplace_new_key)
-template<typename ObjectType>
-using detect_emplace_new_key_t = decltype(std::declval<ObjectType&>().emplace_new_key(
-                                     std::declval<const typename ObjectType::key_type&>(),
-                                     std::declval<typename ObjectType::mapped_type>()));
-
-/// whether std::hash can hash a key
-template<typename Key>
-using detect_std_hash_t = decltype(std::hash<Key>()(std::declval<const Key&>()));
-
 // std::hash is only named once the object type appends by key: VS 2015
 // static-asserts on std::hash of a type without one instead of reporting a
 // substitution failure, so it cannot be named even in a detection idiom and
 // the primary template alone reports not hashable on that compiler
-template<typename ObjectType, bool = is_detected<detect_emplace_new_key_t, ObjectType>::value>
+template<typename ObjectType, bool = is_detected<detect_emplace_new_key, ObjectType, typename ObjectType::key_type>::value>
 struct detect_hashable_object_key : std::false_type {};
 
 #if !defined(_MSC_VER) || _MSC_VER != 1900
 template<typename ObjectType>
 struct detect_hashable_object_key<ObjectType, true>
-    : is_detected<detect_std_hash_t, typename ObjectType::key_type> {};
+    : is_detected<detect_std_hash, typename ObjectType::key_type> {};
 #endif
 
 /// how to build an object from an element range:
@@ -291,7 +280,7 @@ struct detect_hashable_object_key<ObjectType, true>
 /// 2: like 1, but the key type has no std::hash: emplace one by one, so that
 ///    the object type's own (linear) key check drops repeated keys
 template < typename ObjectType, typename Source,
-           bool = is_detected<detect_emplace_new_key_t, ObjectType>::value &&
+           bool = is_detected<detect_emplace_new_key, ObjectType, typename ObjectType::key_type>::value &&
            !is_detected<insert_result_second_t, Source>::value >
 struct object_range_kind : std::integral_constant < int, 0> {};
 template<typename ObjectType, typename Source>
