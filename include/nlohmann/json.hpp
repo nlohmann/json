@@ -7232,7 +7232,7 @@ public:
         string_t token;
         typename json_pointer::template plain_steps<basic_json> steps;
         // With several operations, the token buffer is reused and copying into it is
-        // cheaper than comparing std::string with std::string_view on MSVC's std::map;
+        // cheaper than comparing std::string with std::string_view on MSVC and libc++;
         // a single operation cannot reuse the buffer, so it avoids the allocation
         // instead (see #6241).
         steps.prefer_copy = json_patch.size() > 1;

@@ -2979,8 +2979,10 @@ TEST_CASE("JSON patch - time is linear for long paths that share a prefix")
 TEST_CASE("JSON patch - long object keys in the resolve_plain fast path")
 {
     // Issue #6241: keys longer than the small-string buffer exercise the
-    // std::string_view lookup in resolve_plain(); json and ordered_json must
-    // give the same result, and escaped tokens must still take the slow path.
+    // std::string_view lookup in resolve_plain() under JSON_HAS_CPP_17 (the
+    // mention of the macro also makes CMake build this test as
+    // test-json_patch_cpp17); json and ordered_json must give the same result,
+    // and escaped tokens must still take the slow path.
     const std::string key(64, 'k');
     const std::string path = "/" + key;
     const json patch = json::array({{{"op", "replace"}, {"path", path}, {"value", 2}}});

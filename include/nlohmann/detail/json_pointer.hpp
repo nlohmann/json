@@ -1307,7 +1307,7 @@ class json_pointer
         // caller's buffer instead of comparing it as a std::string_view. Set by
         // callers whose patch has several operations: the buffer is then reused
         // and the copy is cheap, while comparing std::string with
-        // std::string_view measured slower than that copy on MSVC's std::map
+        // std::string_view measured slower than that copy on MSVC and libc++
         // (see #6241). Not reset by reset(): it is a property of the whole call.
         bool prefer_copy = false;
 
@@ -1434,15 +1434,15 @@ class json_pointer
 #ifdef JSON_HAS_CPP_17
                 // With a transparent comparator (the default under C++17), the object can be
                 // searched with a std::string_view directly, so the reference token does not
-                // have to be copied into the reused buffer first (see issue #6241). When the
-                // patch has several operations, the buffer is reused and the copy is cheap;
-                // comparing std::string with std::string_view was slower than that copy on
-                // MSVC's std::map, so callers then ask for the copy with prefer_copy.
+                // have to be copied first (see issue #6241). Only take this path when the copy
+                // would allocate (the token is longer than token.capacity()) and the buffer is
+                // not reused across operations: comparing std::string with std::string_view
+                // was measured slower than the copy on MSVC and libc++.
                 if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
                               typename BasicJsonType::object_t::key_type,
                               std::string_view, true, false>::value)
                 {
-                    if (!cache.prefer_copy)
+                    if (!cache.prefer_copy && static_cast<std::size_t>(end - begin) > token.capacity())
                     {
                         const auto it = ptr->m_data.m_value.object->find(std::string_view(begin, static_cast<std::size_t>(end - begin)));
                         if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
