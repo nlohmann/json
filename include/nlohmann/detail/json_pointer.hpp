@@ -1437,10 +1437,12 @@ class json_pointer
                 // have to be copied first (see issue #6241). Only take this path when the copy
                 // would allocate (the token is longer than token.capacity()) and the buffer is
                 // not reused across operations: comparing std::string with std::string_view
-                // was measured slower than the copy on MSVC and libc++.
+                // was measured slower than the copy on MSVC and libc++. A string type without
+                // capacity() (not required by StringType, see #5994) keeps the copying path.
                 if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
                               typename BasicJsonType::object_t::key_type,
-                              std::string_view, true, false>::value)
+                              std::string_view, true, false>::value
+                              && detail::has_capacity<string_t>::value)
                 {
                     if (!cache.prefer_copy && static_cast<std::size_t>(end - begin) > token.capacity())
                     {
