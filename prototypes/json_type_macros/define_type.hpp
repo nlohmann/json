@@ -14,6 +14,8 @@
 //   base(BaseType)    serialize the base class first (was NLOHMANN_DEFINE_DERIVED_TYPE_*);
 //                     the base may contain commas (base(pair_like<int, int>))
 // members: a member name, or (member, "json key") (was *_WITH_NAMES); both may be mixed.
+// nlohmann_json_options(...) is the same as options(...) and works even where a user macro
+// named options exists (that macro would be expanded before the detection sees it).
 //
 //   NLOHMANN_JSON_ENUM(Enum, [options(strict),] (Enum::a, "a"), (Enum::b, "b"), ...)
 //   strict: throw on values without a mapping (was NLOHMANN_JSON_SERIALIZE_ENUM_STRICT)
@@ -151,7 +153,7 @@ struct define_enum_check_options
 template<typename Options>
 struct define_type_check_options
 {
-    static_assert(!Options::strict, "strict is an option of NLOHMANN_JSON_ENUM only");
+    static_assert(!Options::strict, "strict is reserved for types (rejecting unknown keys) and not implemented yet; for now it is an option of NLOHMANN_JSON_ENUM only");
 };
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END
@@ -261,12 +263,14 @@ NLOHMANN_JSON_NAMESPACE_END
 // NLOHMANN_JSON_DT_IS_OPTS_CHECK lets MSVC's traditional preprocessor expand the pasted
 // probe before it is checked.)
 #define NLOHMANN_JSON_DT_IS_OPTS_options(...) ~, 1
+#define NLOHMANN_JSON_DT_IS_OPTS_nlohmann_json_options(...) ~, 1
 #define NLOHMANN_JSON_DT_IS_OPTS_0(x) NLOHMANN_JSON_DT_IS_OPTS_CHECK(NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_IS_OPTS_, x))
 #define NLOHMANN_JSON_DT_IS_OPTS_CHECK(p) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_CHECK(p))
 #define NLOHMANN_JSON_DT_IS_OPTS_1(x) 0
 #define NLOHMANN_JSON_DT_IS_OPTS(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_IS_OPTS_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
-// options(a, b) -> (a, b)
+// options(a, b) or nlohmann_json_options(a, b) -> (a, b)
 #define NLOHMANN_JSON_DT_STRIP_options(...) (__VA_ARGS__)
+#define NLOHMANN_JSON_DT_STRIP_nlohmann_json_options(...) (__VA_ARGS__)
 // the argument after Type (a trailing ~ so that "..." is never empty)
 #define NLOHMANN_JSON_DT_SECOND_ARG(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_SECOND(__VA_ARGS__, ~))
 

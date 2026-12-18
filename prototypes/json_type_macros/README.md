@@ -15,6 +15,9 @@ enum class Color { red, green };
 NLOHMANN_JSON_ENUM(Color, options(strict), (Color::red, "red"), (Color::green, "green"))
 ```
 
+`nlohmann_json_options(...)` is the same as `options(...)`. Use it where a macro named `options` exists, which
+would be expanded before the type macros can recognize the short spelling.
+
 This is a prototype for discussion, not a supported API: names, options and spelling may change.
 
 ## Files
@@ -25,6 +28,7 @@ This is a prototype for discussion, not a supported API: names, options and spel
 | `gen_equiv.py` | writes `equiv.cpp`: every old type macro next to its new spelling, decoded from `json` and `json_view` (569 checks) |
 | `enum_equiv.cpp` | `NLOHMANN_JSON_ENUM` against both enum macros (192 checks) |
 | `bitfield.cpp` | bit-field members with `options(defaults)` |
+| `options_macro.cpp` | `nlohmann_json_options(...)` next to a user macro named `options` |
 
 ## Running the tests
 
@@ -33,13 +37,13 @@ From the repository root (the prototype needs `develop`, which has `json_view`):
 ```sh
 cd prototypes/json_type_macros
 python3 gen_equiv.py
-for t in equiv enum_equiv bitfield; do
+for t in equiv enum_equiv bitfield options_macro; do
     c++ -std=c++11 -Wall -Wextra -pedantic -I ../../include $t.cpp -o $t && ./$t
 done
 ```
 
 Expected output: `36 variant pairs, 569 checks, 0 failures` and `4 enum pairs, 192 checks, 0 failures`;
-`bitfield` prints nothing and exits with 0.
+`bitfield` and `options_macro` print nothing and exit with 0.
 
 `SMALL=1 python3 gen_equiv.py` writes `equiv_small.cpp`, a variant without `json_view` and with three inputs, small
 enough for Compiler Explorer's MSVC.

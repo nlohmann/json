@@ -1,0 +1,61 @@
+// SPDX-FileCopyrightText: 2013-2026 Niels Lohmann <https://nlohmann.me>
+// SPDX-License-Identifier: MIT
+
+// nlohmann_json_options(...) is the same as options(...) and still works when the user
+// defines a function-like macro named options, which breaks the short spelling
+#include "define_type.hpp"
+#include <string>
+
+struct Base { int base_val = 5; };
+NLOHMANN_JSON_TYPE(Base, base_val)
+
+// short spelling, before the user macro exists
+struct ShortA { int a = 1; int b = 2; };
+NLOHMANN_JSON_TYPE(ShortA, options(defaults), a, (b, "B"))
+
+// a user macro named options: from here on, options(...) is the user's
+#define options(...) user_options(__VA_ARGS__)
+static int user_options(int x) { return x + 1; }
+
+struct LongA { int a = 1; int b = 2; };
+NLOHMANN_JSON_TYPE(LongA, nlohmann_json_options(defaults), a, (b, "B"))
+struct LongDerived : Base { int d = 3; };
+NLOHMANN_JSON_TYPE(LongDerived, nlohmann_json_options(base(Base)), d)
+struct LongOnly { int o = 7; };
+NLOHMANN_JSON_TYPE(LongOnly, nlohmann_json_options(only_serialize), o)
+struct LongIntrusive { int i = 4; NLOHMANN_JSON_TYPE_INTRUSIVE(LongIntrusive, nlohmann_json_options(defaults), i) };
+struct OptionsMember { int options = 6; };  // not followed by "(", so the user macro is not expanded
+NLOHMANN_JSON_TYPE(OptionsMember, options)
+enum class Color { red, green };
+NLOHMANN_JSON_ENUM(Color, nlohmann_json_options(strict), (Color::red, "red"), (Color::green, "green"))
+
+#undef NDEBUG
+#include <cassert>
+int main()
+{
+    using nlohmann::json;
+    const json in = json::parse(R"({"a":5})");
+    const auto s = in.get<ShortA>();
+    const auto l = in.get<LongA>();
+    assert(s.a == 5 && s.b == 2 && l.a == 5 && l.b == 2);
+    assert(json(ShortA{}).dump() == json(LongA{}).dump());
+    assert(json(LongDerived{}).dump() == R"({"base_val":5,"d":3})");
+    assert(json::parse(R"({"base_val":8,"d":9})").get<LongDerived>().base_val == 8);
+    assert(json(LongOnly{}).dump() == R"({"o":7})");
+    assert((!nlohmann::detail::has_from_json<json, LongOnly>::value));
+    assert(json::parse("{}").get<LongIntrusive>().i == 4);
+    assert(json(OptionsMember{}).dump() == R"({"options":6})");
+    assert(json::parse(R"("green")").get<Color>() == Color::green);
+    bool threw = false;
+    try
+    {
+        static_cast<void>(json::parse(R"("blue")").get<Color>());
+    }
+    catch (const json::exception&)
+    {
+        threw = true;
+    }
+    assert(threw);
+    assert(options(1) == 2);  // the user's macro still works
+    return 0;
+}
