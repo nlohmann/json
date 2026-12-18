@@ -26,6 +26,10 @@
 #include <utility> // move
 #include <vector> // vector
 
+#ifdef JSON_HAS_CPP_17
+    #include <string_view> // string_view
+#endif
+
 #include <nlohmann/detail/exceptions.hpp>
 #include <nlohmann/detail/macro_scope.hpp>
 #include <nlohmann/detail/meta/cpp_future.hpp>
@@ -1409,14 +1413,33 @@ class json_pointer
 
             if (ptr->is_object())
             {
-                token.clear();
-                token.append(begin, static_cast<std::size_t>(end - begin));
-                const auto it = ptr->m_data.m_value.object->find(token);
-                if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
+#ifdef JSON_HAS_CPP_17
+                // With a transparent comparator (the default under C++17), the object can be
+                // searched with a std::string_view directly, so the reference token does not
+                // have to be copied into the reused buffer first (see issue #6241).
+                if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
+                              typename BasicJsonType::object_t::key_type,
+                              std::string_view, true, false>::value)
                 {
-                    return nullptr;
+                    const auto it = ptr->m_data.m_value.object->find(std::string_view(begin, static_cast<std::size_t>(end - begin)));
+                    if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
+                    {
+                        return nullptr;
+                    }
+                    ptr = &it->second;
                 }
-                ptr = &it->second;
+                else
+#endif
+                {
+                    token.clear();
+                    token.append(begin, static_cast<std::size_t>(end - begin));
+                    const auto it = ptr->m_data.m_value.object->find(token);
+                    if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
+                    {
+                        return nullptr;
+                    }
+                    ptr = &it->second;
+                }
             }
             else if (ptr->is_array())
             {
