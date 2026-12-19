@@ -100,7 +100,8 @@ int main()
     }
     assert(threw);
 
-    // a width that does not fit in int is rejected, too (#6265)
+    // a width that does not fit in int is rejected, too (#6265); INT_MAX itself is accepted
+    assert(fmt::format("{:2147483647}", nlohmann::json(1)) == "1");
     threw = false;
     try
     {
