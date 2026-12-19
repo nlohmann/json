@@ -28,7 +28,9 @@ NLOHMANN_JSON_ENUM(Color, options(strict), (Color::red, "red"), (Color::green, "
 Every form takes up to 64 members, with or without options, and enums take up to 64 pairs.
 
 Inside a class, both macros need `options(intrusive)`: the generated functions are then friends, so the
-class's members and member enums may be private, and member enums of class templates work.
+class's members and member enums may be private, and member enums of class templates work. Without it, both
+macros fail at compile time with an error that names `..._inside_a_class_needs_options_intrusive`. (Today's
+`NLOHMANN_JSON_SERIALIZE_ENUM` inside a class compiles and silently writes integers, see #3715.)
 
 `nlohmann_json_options(...)` is the same as `options(...)`. Use it where a macro named `options` exists, which
 would be expanded before the type macros can recognize the short spelling.

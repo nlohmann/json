@@ -40,6 +40,21 @@ struct define_type_opt_defaults {};
 struct define_type_opt_only_serialize {};
 struct define_type_opt_strict {};
 struct define_type_opt_intrusive {};  // read by the preprocessor (friend or inline), no flag
+// named by a using-declaration in the non-intrusive forms: fine at namespace scope, an error
+// inside a class, so a forgotten options(intrusive) fails at the macro. Without it, an enum
+// would silently be written as its underlying integer, and a type would fail only at its
+// first conversion.
+// The hint is a namespace so that Clang, GCC and MSVC all print it; the struct's name is what
+// the using-declaration brings into the user's namespace, so it must not be a common word,
+// and differs between the two so that a type and an enum in one namespace don't clash.
+namespace NLOHMANN_JSON_TYPE_inside_a_class_needs_options_intrusive
+{
+struct nlohmann_json_type_scope_check {};
+}  // namespace NLOHMANN_JSON_TYPE_inside_a_class_needs_options_intrusive
+namespace NLOHMANN_JSON_ENUM_inside_a_class_needs_options_intrusive
+{
+struct nlohmann_json_enum_scope_check {};
+}  // namespace NLOHMANN_JSON_ENUM_inside_a_class_needs_options_intrusive
 template<typename Base> struct define_type_opt_base
 {
     using type = Base;
@@ -290,11 +305,17 @@ NLOHMANN_JSON_NAMESPACE_END
 #define NLOHMANN_JSON_DT_FRIEND_0 inline
 #define NLOHMANN_JSON_DT_FRIEND_1 friend
 #define NLOHMANN_JSON_DT_FRIEND(Options) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_FRIEND_, NLOHMANN_JSON_DT_HAS_INTRUSIVE(Options))
+// the scope check: nothing with intrusive, the using-declaration without (the full name is
+// passed, not TYPE or ENUM, which could be user macros)
+#define NLOHMANN_JSON_DT_SCOPE_0(Check, Name) using ::nlohmann::detail::Check::Name;
+#define NLOHMANN_JSON_DT_SCOPE_1(Check, Name)
+#define NLOHMANN_JSON_DT_SCOPE(Check, Name, Options) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_SCOPE_, NLOHMANN_JSON_DT_HAS_INTRUSIVE(Options))(Check, Name)
 
 #define NLOHMANN_JSON_DT_TO_TEMPLATE template<typename BasicJsonType, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_basic_json<BasicJsonType>::value, int> = 0>
 #define NLOHMANN_JSON_DT_FROM_TEMPLATE(Options) template<typename BasicJsonType, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_basic_json_or_view<BasicJsonType>::value && !NLOHMANN_JSON_DT_OPTS(Options)::only_serialize, int> = 0>
 
 #define NLOHMANN_JSON_DT_MEMBERS(Friend, Type, Options, ...) \
+    NLOHMANN_JSON_DT_SCOPE(NLOHMANN_JSON_TYPE_inside_a_class_needs_options_intrusive, nlohmann_json_type_scope_check, Options) \
     NLOHMANN_JSON_DT_TO_TEMPLATE Friend void to_json(BasicJsonType& nlohmann_json_j, const Type& nlohmann_json_t) \
     { \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
@@ -313,6 +334,7 @@ NLOHMANN_JSON_NAMESPACE_END
 // no members: today's *_EMPTY forms (an empty object, or the base alone; a no-op
 // noexcept from_json() unless there is a base)
 #define NLOHMANN_JSON_DT_EMPTY(Friend, Type, Options) \
+    NLOHMANN_JSON_DT_SCOPE(NLOHMANN_JSON_TYPE_inside_a_class_needs_options_intrusive, nlohmann_json_type_scope_check, Options) \
     NLOHMANN_JSON_DT_TO_TEMPLATE Friend void to_json(BasicJsonType& nlohmann_json_j, const Type& nlohmann_json_t) \
     { \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
@@ -370,6 +392,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #define NLOHMANN_JSON_EN_TABLE(...) { NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_EN_PAIR, __VA_ARGS__)) }
 
 #define NLOHMANN_JSON_EN_BODY(Friend, ENUM_TYPE, Options, ...) \
+    NLOHMANN_JSON_DT_SCOPE(NLOHMANN_JSON_ENUM_inside_a_class_needs_options_intrusive, nlohmann_json_enum_scope_check, Options) \
     template<typename BasicJsonType> \
     Friend void to_json(BasicJsonType& j, const ENUM_TYPE& e) \
     { \
