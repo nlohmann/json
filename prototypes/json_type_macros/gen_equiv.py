@@ -91,6 +91,57 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(IntPair, first, second)
 struct FromTemplateBase : Pair<int, int> { int extra = 0; };
 NLOHMANN_JSON_TYPE(FromTemplateBase, options(base(Pair<int, int>)), extra)
 class Private { int secret = 3; public: int get() const { return secret; } NLOHMANN_JSON_TYPE(Private, options(intrusive), secret) };''')
+# the most members each form takes: 64, with or without options; 63 is the largest count
+# that goes through NLOHMANN_JSON_PASTE alone, 64 the first that needs the split in front of it
+import json as pyjson
+wide_checks = []
+for count in [63, 64]:
+    for w, opts in enumerate([[], ['defaults'], ['only_serialize'], ['intrusive'], ['base(Base)'],
+                              ['intrusive', 'defaults', 'base(Base)', 'only_serialize'], ['nlohmann_json_options:defaults', 'intrusive']]):
+        t = 'Wide%d_%d' % (count, w)
+        long_form = opts and opts[0].startswith('nlohmann_json_options:')
+        opts = [o.split(':')[-1] for o in opts]
+        opts_s = (('nlohmann_json_options(' if long_form else 'options(') + ', '.join(opts) + '), ') if opts else ''
+        # every third member renamed, so plain and named members are mixed
+        members = ', '.join(('(m%d, "K%d")' % (i, i)) if i % 3 == 1 else ('m%d' % i) for i in range(count))
+        fields = ' '.join('int m%d = %d;' % (i, i) for i in range(count))
+        macro = 'NLOHMANN_JSON_TYPE(%s, %s%s)' % (t, opts_s, members)
+        base = ' : Base' if 'base(Base)' in opts else ''
+        if 'intrusive' in opts:
+            out.append('struct %s%s { %s %s };' % (t, base, fields, macro))
+        else:
+            out.append('struct %s%s { %s };\n%s' % (t, base, fields, macro))
+        key = lambda i: ('K%d' % i) if i % 3 == 1 else ('m%d' % i)
+        dflt = {key(i): i for i in range(count)}
+        changed = {key(i): i + 100 for i in range(count)}
+        if base:
+            dflt['base_val'] = 5
+            changed['base_val'] = 105
+        dump = lambda d: pyjson.dumps(d, sort_keys=True, separators=(',', ':'))
+        lit = lambda d: 'R"(' + dump(d) + ')"'
+        # only_serialize with a base: Base's from_json still accepts the derived type, as with
+        # NLOHMANN_DEFINE_DERIVED_TYPE_*_ONLY_SERIALIZE
+        c = ['    { const char* name = "%s";' % macro[:60].replace('"', "'"),
+             '      CHECK_EQ(json(%s{}).dump(), std::string(%s), "to_json, %d members");' % (t, lit(dflt), count),
+             '      CHECK_EQ(std::to_string(has_from<%s>::value), std::string("%d"), "has from_json");' % (t, 0 if 'only_serialize' in opts and not base else 1)]
+        if 'only_serialize' not in opts:
+            for view in (['false'] if SMALL else ['false', 'true']):
+                c.append('      CHECK_EQ(decode<%s>(%s, %s), std::string(%s), "from_json, %d members");' % (t, lit(changed), view, lit(changed), count))
+            if 'defaults' in opts:
+                c.append('      CHECK_EQ(decode<%s>("{}", false), std::string(%s), "defaults");' % (t, lit(dflt)))
+            else:
+                c.append('      CHECK_EQ(decode<%s>("{}", false).substr(0, 4), std::string("EXC "), "missing key");' % t)
+        c.append('    }')
+        wide_checks += c
+# enums with 64 pairs
+for strict in [0, 1]:
+    e = 'WideEnum%d' % strict
+    out.append('enum class %s { %s };' % (e, ', '.join('e%d' % i for i in range(64))))
+    out.append('NLOHMANN_JSON_ENUM(%s, %s%s)' % (e, 'options(strict), ' if strict else '', ', '.join('(%s::e%d, "e%d")' % (e, i, i) for i in range(64))))
+    wide_checks += ['    { const char* name = "%s";' % e,
+                    '      CHECK_EQ(json(%s::e63).dump(), std::string(R"("e63")"), "to_json of the 64th pair");' % e,
+                    '      CHECK_EQ(std::to_string(static_cast<int>(json("e63").get<%s>())), std::string("63"), "from_json of the 64th pair");' % e,
+                    '    }']
 out.append('int main()\n{')
 out += checks
 out.append('''    { const char* name = "extras";
@@ -104,6 +155,7 @@ out.append('''    { const char* name = "extras";
       CHECK_EQ(json(OptsOnly{}).dump(), std::string(R"({"base_val":5})"), "options without members");
       CHECK_EQ(std::to_string(json::parse(R"({"base_val":8})").get<OptsOnly>().base_val), std::string("8"), "options without members, from_json");
     }''')
+out += wide_checks
 out.append('    std::printf("%d variant pairs, %d checks, %d failures\\n", ' + str(n) + ', g_checks, g_failures);\n    return g_failures != 0;\n}')
 open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'equiv_small.cpp' if SMALL else 'equiv.cpp'), 'w').write('\n'.join(out) + '\n')
 print(n, 'variant pairs')

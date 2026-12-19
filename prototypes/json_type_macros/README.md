@@ -17,6 +17,8 @@ enum class Color { red, green };
 NLOHMANN_JSON_ENUM(Color, options(strict), (Color::red, "red"), (Color::green, "green"))
 ```
 
+Every form takes up to 64 members, with or without options, and enums take up to 64 pairs.
+
 `nlohmann_json_options(...)` is the same as `options(...)`. Use it where a macro named `options` exists, which
 would be expanded before the type macros can recognize the short spelling.
 
@@ -27,7 +29,7 @@ This is a prototype for discussion, not a supported API: names, options and spel
 | File | Content |
 | --- | --- |
 | `define_type.hpp` | the two macros and their helpers |
-| `gen_equiv.py` | writes `equiv.cpp`: every old type macro next to its new spelling, decoded from `json` and `json_view` (569 checks) |
+| `gen_equiv.py` | writes `equiv.cpp`: every old type macro next to its new spelling, decoded from `json` and `json_view` (569 checks), plus types with 63 and 64 members and enums with 64 pairs (62 checks) |
 | `enum_equiv.cpp` | `NLOHMANN_JSON_ENUM` against both enum macros (192 checks) |
 | `bitfield.cpp` | bit-field members with `options(defaults)` |
 | `options_macro.cpp` | `nlohmann_json_options(...)` next to a user macro named `options` |
@@ -44,7 +46,7 @@ for t in equiv enum_equiv bitfield options_macro; do
 done
 ```
 
-Expected output: `36 variant pairs, 569 checks, 0 failures` and `4 enum pairs, 192 checks, 0 failures`;
+Expected output: `36 variant pairs, 631 checks, 0 failures` and `4 enum pairs, 192 checks, 0 failures`;
 `bitfield` and `options_macro` print nothing and exit with 0.
 
 `SMALL=1 python3 gen_equiv.py` writes `equiv_small.cpp`, a variant without `json_view` and with three inputs, small

@@ -23,8 +23,8 @@
 // The generated code is the code of the macros it replaces, statement by statement:
 // defaults is detected by the preprocessor and emits today's assignment (so bit-fields
 // work); the other options select helpers at compile time (tag dispatch).
-// C++11, no new dependencies; uses NLOHMANN_JSON_PASTE, NLOHMANN_JSON_EXPAND and the
-// zero-member dispatch NLOHMANN_JSON_DERIVED_TYPE_BODY of macro_scope.hpp.
+// C++11, no new dependencies; uses NLOHMANN_JSON_PASTE and NLOHMANN_JSON_EXPAND of
+// macro_scope.hpp. Every form takes up to 64 members (enums: 64 pairs).
 #pragma once
 #include <nlohmann/json.hpp>
 #include <type_traits>
@@ -181,6 +181,58 @@ NLOHMANN_JSON_NAMESPACE_END
 #define NLOHMANN_JSON_DT_OPTION(o) , NLOHMANN_JSON_OPT_ ## o
 #define NLOHMANN_JSON_DT_OPTIONS(...) ::nlohmann::detail::define_type_options_of<void NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_OPTION, __VA_ARGS__))>::type
 
+// ---- counting: up to 64 members, with or without options ---------------------------
+// NLOHMANN_JSON_PASTE of macro_scope.hpp takes 63 arguments and NLOHMANN_JSON_TYPE_BODY
+// counts 64, which leaves 63 members, or 62 after options(...). These helpers count up to
+// 70 arguments, so every form takes 64 members: Type, options(...) and 64 members are 66.
+#define NLOHMANN_JSON_DT_NTH(_1, _2, _3, _4, _5, _6, _7, _8, \
+        _9, _10, _11, _12, _13, _14, _15, _16, \
+        _17, _18, _19, _20, _21, _22, _23, _24, \
+        _25, _26, _27, _28, _29, _30, _31, _32, \
+        _33, _34, _35, _36, _37, _38, _39, _40, \
+        _41, _42, _43, _44, _45, _46, _47, _48, \
+        _49, _50, _51, _52, _53, _54, _55, _56, \
+        _57, _58, _59, _60, _61, _62, _63, _64, \
+        _65, _66, _67, _68, _69, _70, \
+        NAME, ...) NAME
+// Prefix ## EMPTY for one argument, Prefix ## MEMBERS for more (pasted in the table, as in
+// NLOHMANN_JSON_TYPE_BODY, so user macros named EMPTY or MEMBERS don't interfere)
+#define NLOHMANN_JSON_DT_BODY(Prefix, ...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_NTH(__VA_ARGS__, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, \
+        Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## MEMBERS, Prefix ## EMPTY, ~))
+// func(x) for each argument: NLOHMANN_JSON_PASTE up to 63, one more in front of it for 64
+#define NLOHMANN_JSON_DT_PASTE(func, ...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_NTH(__VA_ARGS__, \
+        NLOHMANN_JSON_DT_PASTE_TOO_MANY, NLOHMANN_JSON_DT_PASTE_TOO_MANY, NLOHMANN_JSON_DT_PASTE_TOO_MANY, NLOHMANN_JSON_DT_PASTE_TOO_MANY, \
+        NLOHMANN_JSON_DT_PASTE_TOO_MANY, NLOHMANN_JSON_DT_PASTE_TOO_MANY, NLOHMANN_JSON_DT_PASTE_64, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, \
+        NLOHMANN_JSON_PASTE, NLOHMANN_JSON_PASTE, ~)(func, __VA_ARGS__))
+#define NLOHMANN_JSON_DT_PASTE_64(func, v1, ...) func(v1) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(func, __VA_ARGS__))
+#define NLOHMANN_JSON_DT_PASTE_TOO_MANY(func, ...) NLOHMANN_JSON_at_most_64_members_or_enum_pairs
+
 // members: m or (m, "key"), told apart by whether the argument is parenthesized
 #define NLOHMANN_JSON_DT_CAT(a, b) NLOHMANN_JSON_DT_CAT_(a, b)
 #define NLOHMANN_JSON_DT_CAT_(a, b) a ## b
@@ -223,9 +275,9 @@ NLOHMANN_JSON_NAMESPACE_END
 #define NLOHMANN_JSON_DT_DEF(o) NLOHMANN_JSON_DT_DEF_ ## o
 #define NLOHMANN_JSON_DT_HAS_DEFAULTS_(...) NLOHMANN_JSON_DT_CHECK(NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_DEF, __VA_ARGS__)))
 #define NLOHMANN_JSON_DT_HAS_DEFAULTS(Options) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_HAS_DEFAULTS_ Options)
-// the selected per-member macro is computed before NLOHMANN_JSON_PASTE runs: MSVC's
+// the selected per-member macro is computed before NLOHMANN_JSON_DT_PASTE runs: MSVC's
 // traditional preprocessor miscounts a PASTE nested in PASTE's arguments
-#define NLOHMANN_JSON_DT_FROM_ALL(Sel, ...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(Sel, __VA_ARGS__))
+#define NLOHMANN_JSON_DT_FROM_ALL(Sel, ...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(Sel, __VA_ARGS__))
 #define NLOHMANN_JSON_DT_FROM_SEL(Options) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_FROM_, NLOHMANN_JSON_DT_HAS_DEFAULTS(Options))
 
 // is "intrusive" among the options? The same detection as for defaults. It must be the
@@ -253,7 +305,7 @@ NLOHMANN_JSON_NAMESPACE_END
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
         ::nlohmann::detail::define_type_to_base<typename nlohmann_json_options::base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
-        NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_TO, __VA_ARGS__)) \
+        NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_TO, __VA_ARGS__)) \
     } \
     NLOHMANN_JSON_DT_FROM_TEMPLATE(Options) Friend void from_json(const BasicJsonType& nlohmann_json_j, Type& nlohmann_json_t) \
     { \
@@ -279,8 +331,10 @@ NLOHMANN_JSON_NAMESPACE_END
     }
 
 // (Friend, Type, Options, members...) -> NLOHMANN_JSON_DT_MEMBERS or NLOHMANN_JSON_DT_EMPTY;
-// NLOHMANN_JSON_DERIVED_TYPE_BODY skips Type and counts what follows Options
-#define NLOHMANN_JSON_DT_DISPATCH(Friend, ...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DERIVED_TYPE_BODY(NLOHMANN_JSON_DT_, __VA_ARGS__)(Friend, __VA_ARGS__))
+// NLOHMANN_JSON_DT_SKIP_TYPE_BODY skips Type and counts Options and what follows it
+#define NLOHMANN_JSON_DT_SKIP_TYPE_BODY_(Prefix, Type, ...) NLOHMANN_JSON_DT_BODY(Prefix, __VA_ARGS__)
+#define NLOHMANN_JSON_DT_SKIP_TYPE_BODY(Prefix, ...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_SKIP_TYPE_BODY_(Prefix, __VA_ARGS__))
+#define NLOHMANN_JSON_DT_DISPATCH(Friend, ...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_SKIP_TYPE_BODY(NLOHMANN_JSON_DT_, __VA_ARGS__)(Friend, __VA_ARGS__))
 
 // ---- entry: is the argument after Type options(...)? ---------------------------
 // A parenthesized argument is a (member, "key"). Any other argument is pasted onto
@@ -310,14 +364,14 @@ NLOHMANN_JSON_NAMESPACE_END
 #define NLOHMANN_JSON_DT_ENTRY_STRIPPED(...) NLOHMANN_JSON_DT_DISPATCH(NLOHMANN_JSON_DT_FRIEND(NLOHMANN_JSON_DT_SECOND_ARG(__VA_ARGS__)), __VA_ARGS__)
 
 // (Type, ...) -> NLOHMANN_JSON_DT_ENTRY_EMPTY or NLOHMANN_JSON_DT_ENTRY_MEMBERS
-#define NLOHMANN_JSON_TYPE(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_TYPE_BODY(NLOHMANN_JSON_DT_ENTRY_, __VA_ARGS__)(__VA_ARGS__))
+#define NLOHMANN_JSON_TYPE(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_BODY(NLOHMANN_JSON_DT_ENTRY_, __VA_ARGS__)(__VA_ARGS__))
 
 // ---- enums: NLOHMANN_JSON_ENUM(E, [options(strict),] (E::a, "a"), (E::b, "b"), ...) ----------
 // Each pair is parenthesized like a (member, "key"), C++ name first; the generated functions are those of
 // NLOHMANN_JSON_SERIALIZE_ENUM, or with strict NLOHMANN_JSON_SERIALIZE_ENUM_STRICT.
 #define NLOHMANN_JSON_EN_PAIR_(e, ...) {e, __VA_ARGS__},
 #define NLOHMANN_JSON_EN_PAIR(p) NLOHMANN_JSON_EN_PAIR_ p
-#define NLOHMANN_JSON_EN_TABLE(...) { NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_EN_PAIR, __VA_ARGS__)) }
+#define NLOHMANN_JSON_EN_TABLE(...) { NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_EN_PAIR, __VA_ARGS__)) }
 
 #define NLOHMANN_JSON_EN_BODY(ENUM_TYPE, Options, ...) \
     template<typename BasicJsonType> \
