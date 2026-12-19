@@ -20,10 +20,11 @@
 #ifndef JSON_NO_IO
     #include <iosfwd> // ostream
 #endif  // JSON_NO_IO
-#include <iterator> // next
+#include <iterator> // bidirectional_iterator_tag, iterator_traits, next, prev
 #include <limits> // max
 #include <string> // string
-#include <utility> // move
+#include <type_traits> // is_base_of
+#include <utility> // move, pair
 #include <vector> // vector
 
 #include <nlohmann/detail/exceptions.hpp>
@@ -584,7 +585,8 @@ class json_pointer
     /// @brief object member access with a key that is only copied if it is inserted
     ///
     /// Objects that can find the position of a key and insert there
-    /// (std::map) search once, others look the key up and add it if it is missing.
+    /// (std::map) search once, others look the key up and add it if it is
+    /// missing (see @ref object_add).
     template<typename BasicJsonType>
     static auto object_member_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
     -> decltype(object.m_data.m_value.object->emplace_hint(object.m_data.m_value.object->lower_bound(key), key, nullptr), std::declval<BasicJsonType&>())
@@ -610,7 +612,7 @@ class json_pointer
         {
             return it->second;
         }
-        return object.operator[](key);
+        return object_add(object, key);
     }
 
     template<typename BasicJsonType>
@@ -629,13 +631,50 @@ class json_pointer
         return array.set_parent_after_insert(elements.back(), old_capacity);
     }
 
+    /*!
+    @brief insert @a key, which a lookup in @a members did not find, with a null value
+
+    Object types that can append a key known to be absent (ordered_map) do so
+    without searching for it again, which is linear for them. They must append
+    at the end, and a key their find() does not find must be absent; add_flattened,
+    the binary SAX DOM parser and the conversion from maps rely on the same.
+    Other object types use emplace(), which returns the member it finds if
+    the lookup and emplace() disagree (e.g. fifo_map).
+
+    @return an iterator to the member with @a key and whether it was inserted,
+            like emplace()
+    */
+    template<typename ObjectType, detail::enable_if_t<
+                 std::is_base_of<std::bidirectional_iterator_tag,
+                                 typename std::iterator_traits<typename ObjectType::iterator>::iterator_category>::value, int> = 0>
+    static auto object_emplace_missing_impl(ObjectType& members, const string_t& key, detail::priority_tag<1> /*unused*/)
+    -> decltype(members.emplace_new_key(key, nullptr), std::pair<typename ObjectType::iterator, bool>())
+    {
+        members.emplace_new_key(key, nullptr);
+        return {std::prev(members.end()), true};
+    }
+
+    template<typename ObjectType>
+    static auto object_emplace_missing_impl(ObjectType& members, const string_t& key, detail::priority_tag<0> /*unused*/)
+    -> decltype(members.emplace(key, nullptr))
+    {
+        return members.emplace(key, nullptr);
+    }
+
+    template<typename ObjectType>
+    static auto object_emplace_missing(ObjectType& members, const string_t& key)
+    -> decltype(object_emplace_missing_impl(members, key, detail::priority_tag<1> {}))
+    {
+        return object_emplace_missing_impl(members, key, detail::priority_tag<1> {});
+    }
+
     /// @brief add @a key, which is missing, to @a object
     template<typename BasicJsonType>
     static auto object_add_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
     -> decltype(object.m_data.m_value.object->emplace(key, nullptr), std::declval<BasicJsonType&>())
     {
         const auto old_capacity = object.container_capacity();
-        const auto it = object.m_data.m_value.object->emplace(key, nullptr).first;
+        const auto it = object_emplace_missing(*object.m_data.m_value.object, key).first;
         return object.set_parent_after_insert(it->second, old_capacity);
     }
 
@@ -1573,9 +1612,10 @@ class json_pointer
     @ref get_unchecked_rollback); all later tokens only change values created
     here.
 
-    If the emplace() of the object type finds a member that the lookup in @ref
-    get_unchecked did not find (the two disagree, e.g. for fifo_map), nothing
-    is inserted, and the walk continues with that member as in @ref
+    The key is inserted with @ref object_emplace_missing. If an object type
+    without emplace_new_key() finds a member in emplace() that the lookup in
+    @ref get_unchecked did not find (the two disagree, e.g. for fifo_map),
+    nothing is inserted, and the walk continues with that member as in @ref
     get_unchecked, which is what basic_json::operator[] does.
 
     @param[in] ptr    the value the reference token @a first is applied to
@@ -1601,7 +1641,7 @@ class json_pointer
         while (ptr->is_object())
         {
             const auto old_capacity = ptr->container_capacity();
-            const auto inserted = ptr->m_data.m_value.object->emplace(*token, nullptr);
+            const auto inserted = object_emplace_missing(*ptr->m_data.m_value.object, *token);
             if (JSON_HEDLEY_LIKELY(inserted.second))
             {
                 get_unchecked_rollback<BasicJsonType> rollback(ptr, inserted.first);
