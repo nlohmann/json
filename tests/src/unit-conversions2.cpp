@@ -985,9 +985,19 @@ TEST_CASE("std::tuple elements are converted in order")
         const json j = json::parse(R"([1,"x"])");
         // Element 1 is the first one that cannot be converted; the conversion
         // used to start at element 2 and report out_of_range.401 instead.
-#if JSON_DIAGNOSTICS
+        // The diagnostics macros prefix the message with the path and/or the
+        // byte range of the value that could not be converted.
+#if JSON_DIAGNOSTICS && JSON_DIAGNOSTIC_POSITIONS
+        CHECK_THROWS_WITH_AS((j.get<std::tuple<int, int, int>>()),
+                             "[json.exception.type_error.302] (/1) (bytes 3-6) type must be number, but is string",
+                             json::type_error&);
+#elif JSON_DIAGNOSTICS
         CHECK_THROWS_WITH_AS((j.get<std::tuple<int, int, int>>()),
                              "[json.exception.type_error.302] (/1) type must be number, but is string",
+                             json::type_error&);
+#elif JSON_DIAGNOSTIC_POSITIONS
+        CHECK_THROWS_WITH_AS((j.get<std::tuple<int, int, int>>()),
+                             "[json.exception.type_error.302] (bytes 3-6) type must be number, but is string",
                              json::type_error&);
 #else
         CHECK_THROWS_WITH_AS((j.get<std::tuple<int, int, int>>()),
