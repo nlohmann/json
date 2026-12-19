@@ -807,6 +807,24 @@ TEST_CASE("JSON pointers insert missing keys into ordered_map without searching 
         CHECK(j.dump().find(R"("b31":{"leaf":{"x":31}})") != std::string::npos);
     }
 
+    SECTION("operator[] with more than one reference token into a non-empty nested object")
+    {
+        counting_json j = {{"z", 1}, {"a", {{"p", 1}}}};
+        counting_map_calls::reset();
+
+        for (int i = 0; i < 32; ++i)
+        {
+            j[pointer("/a/k" + std::to_string(i) + "/x")] = i;
+        }
+
+        // two searches per key in get_unchecked: "a" in the root, the key in "a"
+        CHECK(counting_map_calls::find == 64);
+        CHECK(counting_map_calls::searching_emplace == 0);
+        CHECK(j["a"].size() == 33);
+        CHECK(j["a"].items().begin().key() == "p");
+        CHECK(j.dump().find(R"("k31":{"x":31})") != std::string::npos);
+    }
+
     SECTION("unflatten")
     {
         counting_json flat = counting_json::object();
@@ -895,17 +913,35 @@ TEST_CASE("JSON pointers insert into non-empty ordered_json objects")
         CHECK(j.dump() == R"({"a":1,"b":2,"":3})");
     }
 
-    SECTION("a throw after the key was appended to a full object leaves it unchanged")
+    SECTION("a throw after the key was appended leaves the object unchanged")
     {
         ordered_json j = {{"a", 1}};
-        // the next key makes the members move to a larger buffer
-        REQUIRE(j.get_ref<ordered_json::object_t&>().size() == j.get_ref<ordered_json::object_t&>().capacity());
-        const ordered_json before = j;
+        const auto& members = j.get_ref<ordered_json::object_t&>();
 
+        SECTION("the object has room for the key")
+        {
+            // add members until the buffer has room for one more
+            for (int i = 0; members.size() == members.capacity(); ++i)
+            {
+                j["f" + std::to_string(i)] = i;
+            }
+        }
+
+        SECTION("the key makes the members move to a larger buffer")
+        {
+            // fill the buffer; the next key then needs a larger one
+            for (int i = 0; members.size() != members.capacity(); ++i)
+            {
+                j["f" + std::to_string(i)] = i;
+            }
+        }
+
+        const ordered_json before = j;
         CHECK_THROWS_WITH_AS(j[pointer("/new/99999999999999999999999")] = 7,
                              "[json.exception.out_of_range.404] unresolved reference token '99999999999999999999999'", ordered_json::out_of_range&);
         CHECK(j == before);
-        CHECK(j.dump() == R"({"a":1})");
+        CHECK(j.dump() == before.dump());
+        CHECK_FALSE(j.contains("new"));
 #if JSON_DIAGNOSTICS
         CHECK_THROWS_WITH_AS(j.at("a").get<std::string>(),
                              "[json.exception.type_error.302] (/a) type must be string, but is number", ordered_json::type_error&);
