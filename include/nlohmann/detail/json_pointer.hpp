@@ -20,9 +20,10 @@
 #ifndef JSON_NO_IO
     #include <iosfwd> // ostream
 #endif  // JSON_NO_IO
-#include <iterator> // next, prev
+#include <iterator> // bidirectional_iterator_tag, iterator_traits, next, prev
 #include <limits> // max
 #include <string> // string
+#include <type_traits> // is_base_of
 #include <utility> // move
 #include <vector> // vector
 
@@ -602,7 +603,9 @@ class json_pointer
         return object.set_parent_after_insert(it->second, old_capacity);
     }
 
-    template<typename BasicJsonType>
+    template<typename BasicJsonType, detail::enable_if_t<
+                 std::is_base_of<std::bidirectional_iterator_tag,
+                                 typename std::iterator_traits<typename BasicJsonType::object_t::iterator>::iterator_category>::value, int> = 0>
     static auto object_member_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
     -> decltype(object.m_data.m_value.object->emplace_new_key(key, nullptr), std::declval<BasicJsonType&>())
     {
@@ -648,7 +651,9 @@ class json_pointer
     ///
     /// Any object_t providing emplace_new_key() (e.g. ordered_map) is assumed
     /// to append the new member at the end.
-    template<typename BasicJsonType>
+    template<typename BasicJsonType, detail::enable_if_t<
+                 std::is_base_of<std::bidirectional_iterator_tag,
+                                 typename std::iterator_traits<typename BasicJsonType::object_t::iterator>::iterator_category>::value, int> = 0>
     static auto object_add_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<2> /*unused*/)
     -> decltype(object.m_data.m_value.object->emplace_new_key(key, nullptr), std::declval<BasicJsonType&>())
     {
@@ -684,7 +689,9 @@ class json_pointer
     ///
     /// Any object_t providing emplace_new_key() (e.g. ordered_map) is assumed
     /// to append at the end and to agree between find() and emplace().
-    template<typename BasicJsonType>
+    template<typename BasicJsonType, detail::enable_if_t<
+                 std::is_base_of<std::bidirectional_iterator_tag,
+                                 typename std::iterator_traits<typename BasicJsonType::object_t::iterator>::iterator_category>::value, int> = 0>
     static auto object_emplace_new_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
     -> decltype(object.m_data.m_value.object->emplace_new_key(key, nullptr),
                 std::pair<typename BasicJsonType::object_t::iterator, bool>(object.m_data.m_value.object->end(), true))
