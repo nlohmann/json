@@ -7466,8 +7466,10 @@ public:
                     JSON_TRY
                     {
                         // check if "value" matches the one at "path"
-                        // the "path" location must exist - use at()
-                        success = (result.at(ptr) == get_value(members.value, "test", "value", false));
+                        // the "path" location must exist - use at(); it is read
+                        // before "value", so a missing location fails the test
+                        const basic_json& target = result.at(ptr);
+                        success = (target == get_value(members.value, "test", "value", false));
                     }
                     JSON_INTERNAL_CATCH (out_of_range&)
                     {
