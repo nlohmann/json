@@ -2974,3 +2974,31 @@ TEST_CASE("JSON patch - time is linear for long paths that share a prefix")
     CAPTURE(t_same)
     CHECK(linear);
 }
+
+
+TEST_CASE("JSON patch - long object keys in the resolve_plain fast path")
+{
+    // Issue #6241: keys longer than the small-string buffer exercise the
+    // std::string_view lookup in resolve_plain() under JSON_HAS_CPP_17 (the
+    // mention of the macro also makes CMake build this test as
+    // test-json_patch_cpp17); json and ordered_json must give the same result.
+    const std::string key(64, 'k');
+    const std::string path = "/" + key;
+    const json patch = json::array({{{"op", "replace"}, {"path", path}, {"value", 2}}});
+
+    json doc = {{key, 1}};
+    CHECK(doc.patch(patch)[key] == 2);
+    doc.patch_inplace(patch);
+    CHECK(doc[key] == 2);
+
+    nlohmann::ordered_json odoc = nlohmann::ordered_json::object();
+    odoc[key] = 1;
+    odoc.patch_inplace(patch);
+    CHECK(odoc[key] == 2);
+
+    // the missing key is reported the same way as before
+    const json empty = json::object();
+    CHECK_THROWS_WITH_AS(empty.patch(patch),
+                         "[json.exception.out_of_range.403] key 'kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk' not found",
+                         json::out_of_range&);
+}

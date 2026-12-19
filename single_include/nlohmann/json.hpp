@@ -27864,6 +27864,10 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <utility> // move
 #include <vector> // vector
 
+#ifdef JSON_HAS_CPP_17
+    #include <string_view> // string_view
+#endif
+
 // #include <nlohmann/detail/exceptions.hpp>
 
 // #include <nlohmann/detail/macro_scope.hpp>
@@ -29146,6 +29150,13 @@ class json_pointer
     {
         const string_t* path = nullptr;
         std::vector<std::pair<std::size_t, BasicJsonType*>> steps{};
+        // Whether every object lookup should copy the reference token into the
+        // caller's buffer instead of comparing it as a std::string_view. Set by
+        // callers whose patch has several operations: the buffer is then reused
+        // and the copy is cheap, while comparing std::string with
+        // std::string_view measured slower than that copy on MSVC and libc++
+        // (see #6241). Not reset by reset(): it is a property of the whole call.
+        bool prefer_copy = false;
 
         void reset() noexcept
         {
@@ -29256,14 +29267,43 @@ class json_pointer
 
             if (ptr->is_object())
             {
-                token.clear();
-                token.append(begin, static_cast<std::size_t>(end - begin));
-                const auto it = ptr->m_data.m_value.object->find(token);
-                if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
+                const auto find_object_member = [&]() -> BasicJsonType *
+                {
+#ifdef JSON_HAS_CPP_17
+                    // A std::string_view lookup avoids the token copy when the copy would allocate
+                    // and the buffer is not reused across operations; see #6241. Types without
+                    // capacity() keep the copying path (#5994).
+                    if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
+                                  typename BasicJsonType::object_t::key_type,
+                                  std::string_view, true, false>::value
+                                  && detail::has_capacity<string_t>::value)
+                    {
+                        if (!cache.prefer_copy && static_cast<std::size_t>(end - begin) > token.capacity())
+                        {
+                            const auto it = ptr->m_data.m_value.object->find(std::string_view(begin, static_cast<std::size_t>(end - begin)));
+                            if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
+                            {
+                                return nullptr;
+                            }
+                            return &it->second;
+                        }
+                    }
+#endif
+                    token.clear();
+                    token.append(begin, static_cast<std::size_t>(end - begin));
+                    const auto it = ptr->m_data.m_value.object->find(token);
+                    if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
+                    {
+                        return nullptr;
+                    }
+                    return &it->second;
+                };
+                BasicJsonType* const found = find_object_member();
+                if (JSON_HEDLEY_UNLIKELY(found == nullptr))
                 {
                     return nullptr;
                 }
-                ptr = &it->second;
+                ptr = found;
             }
             else if (ptr->is_array())
             {
@@ -48539,6 +48579,9 @@ public:
         // false, with nothing changed, for all others
         string_t token;
         typename json_pointer::template plain_steps<basic_json> steps;
+        // Batches reuse the token buffer; copying into it is cheaper than comparing
+        // std::string with std::string_view on MSVC and libc++; see #6241.
+        steps.prefer_copy = json_patch.size() > 1;
         const auto try_plain = [&result, &token, &steps](patch_operations operation, const string_t& path, const patch_members & members, const basic_json & val)
         {
             if (path.empty())

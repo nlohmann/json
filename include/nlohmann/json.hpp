@@ -7231,6 +7231,9 @@ public:
         // false, with nothing changed, for all others
         string_t token;
         typename json_pointer::template plain_steps<basic_json> steps;
+        // Batches reuse the token buffer; copying into it is cheaper than comparing
+        // std::string with std::string_view on MSVC and libc++; see #6241.
+        steps.prefer_copy = json_patch.size() > 1;
         const auto try_plain = [&result, &token, &steps](patch_operations operation, const string_t& path, const patch_members & members, const basic_json & val)
         {
             if (path.empty())

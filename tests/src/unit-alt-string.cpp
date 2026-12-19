@@ -7,6 +7,13 @@
 // SPDX-FileCopyrightText: 2018 Vitaliy Manushkin <agri@akamo.info>
 // SPDX-License-Identifier: MIT
 
+// cmake/test.cmake selects the C++ standard versions with which to build a
+// unit test based on the presence of JSON_HAS_CPP_<VERSION> macros.
+// When using macros that are only defined for particular versions of the standard
+// (e.g., JSON_HAS_FILESYSTEM for C++17 and up), please mention the corresponding
+// version macro in a comment close by, like this:
+// JSON_HAS_CPP_<VERSION> (do not remove; see note at top of file)
+
 #include "doctest_compatibility.h"
 
 #include <nlohmann/json.hpp>
@@ -18,6 +25,11 @@
 #include <utility>
 #include <vector>
 
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+#ifdef JSON_HAS_CPP_17
+    #include <string_view>
+#endif
+
 // NLOHMANN_JSON_SERIALIZE_ENUM_STRICT uses a static std::pair
 DOCTEST_CLANG_SUPPRESS_WARNING_PUSH
 DOCTEST_CLANG_SUPPRESS_WARNING("-Wexit-time-destructors")
@@ -25,6 +37,10 @@ DOCTEST_CLANG_SUPPRESS_WARNING("-Wexit-time-destructors")
 /* forward declarations */
 class alt_string;
 bool operator<(const char* op1, const alt_string& op2) noexcept; // NOLINT(misc-use-internal-linkage)
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+#ifdef JSON_HAS_CPP_17
+    bool operator<(std::string_view op1, const alt_string& op2) noexcept; // NOLINT(misc-use-internal-linkage)
+#endif
 void int_to_string(alt_string& target, std::size_t value); // NOLINT(misc-use-internal-linkage)
 
 /*
@@ -170,6 +186,18 @@ bool operator<(const char* op1, const alt_string& op2) noexcept
 {
     return op1 < op2.str_impl;
 }
+
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+#ifdef JSON_HAS_CPP_17
+// #5994: alt_string has no capacity(); together with its member template
+// operator<, this comparison makes it comparable with std::string_view in
+// both directions, so resolve_plain() considers its std::string_view path
+// (see #6241)
+bool operator<(const std::string_view op1, const alt_string& op2) noexcept // NOLINT(misc-use-internal-linkage)
+{
+    return op1 < std::string_view(op2.data(), op2.size());
+}
+#endif
 
 enum class alt_color { red, green }; // NOLINT(misc-use-internal-linkage)
 
@@ -568,6 +596,29 @@ TEST_CASE("alternative string type and std::u8string")
 
     // the array of code units written by versions before 3.13.0
     CHECK(alt_json::array({0x61, 0x62, 0x63}).get<std::u8string>() == s);
+}
+#endif
+
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+#ifdef JSON_HAS_CPP_17
+TEST_CASE("alternative string type without capacity() in json_pointer")
+{
+    // #6241: StringType need not provide capacity() (see #5994); a StringType
+    // that compares with std::string_view in both directions must stay on the
+    // copying path of resolve_plain() and still compile
+    const alt_string key(64, 'k');
+    alt_string path("/");
+    path.append(key);
+
+    alt_json doc = alt_json::object();
+    doc[key] = 1;
+
+    alt_json patch = alt_json::array();
+    patch.push_back(alt_json{{"op", "replace"}, {"path", path}, {"value", 2}});
+
+    CHECK(doc.patch(patch)[key] == 2);
+    doc.patch_inplace(patch);
+    CHECK(doc[key] == 2);
 }
 #endif
 
