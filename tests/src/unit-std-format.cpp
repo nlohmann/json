@@ -102,6 +102,36 @@ TEST_CASE("std::formatter<nlohmann::json>")
         CHECK_THROWS_AS(std::vformat("{:{}}", std::make_format_args(j, dynamic_width)), std::format_error); // dynamic width
     }
 
+    SECTION("a width that does not fit in int is rejected (#6265)")
+    {
+        // a scalar emits no indentation, so these checks never allocate a huge
+        // indent string, even if a width were accepted
+        const json j = 1;
+
+        // INT_MAX itself is still accepted, both at compile time and at runtime
+        CHECK(std::format("{:2147483647}", j) == "1");
+        CHECK(std::vformat("{:2147483647}", std::make_format_args(j)) == "1");
+        CHECK(std::format("{:2147483647}", json::array()) == "[]");
+
+        // widths just past INT_MAX: the last digit too large, and a prefix already too large
+        CHECK_THROWS_WITH_AS(std::vformat("{:2147483648}", std::make_format_args(j)), "invalid format args for nlohmann::json", std::format_error);
+        CHECK_THROWS_WITH_AS(std::vformat("{:2147483649}", std::make_format_args(j)), "invalid format args for nlohmann::json", std::format_error);
+        CHECK_THROWS_WITH_AS(std::vformat("{:2147483650}", std::make_format_args(j)), "invalid format args for nlohmann::json", std::format_error);
+        CHECK_THROWS_WITH_AS(std::vformat("{:21474836470}", std::make_format_args(j)), "invalid format args for nlohmann::json", std::format_error);
+
+        // widths that used to wrap around silently
+        CHECK_THROWS_WITH_AS(std::vformat("{:4294967298}", std::make_format_args(j)), "invalid format args for nlohmann::json", std::format_error);
+        CHECK_THROWS_WITH_AS(std::vformat("{:99999999999}", std::make_format_args(j)), "invalid format args for nlohmann::json", std::format_error);
+
+        // combined with '#' and fill-and-align
+        CHECK_THROWS_WITH_AS(std::vformat("{:#2147483648}", std::make_format_args(j)), "invalid format args for nlohmann::json", std::format_error);
+        CHECK_THROWS_WITH_AS(std::vformat("{:.>2147483648}", std::make_format_args(j)), "invalid format args for nlohmann::json", std::format_error);
+
+        // a very long width
+        const std::string long_width = "{:" + std::string(400, '9') + "}";
+        CHECK_THROWS_WITH_AS(std::vformat(long_width, std::make_format_args(j)), "invalid format args for nlohmann::json", std::format_error);
+    }
+
     SECTION("a format spec may run to the end of the parse context")
     {
         // std::format always hands parse() a range that still holds the closing
