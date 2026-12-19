@@ -29278,6 +29278,7 @@ class json_pointer
                     }
                     return &it->second;
                 };
+                bool searched_with_view = false;
 #ifdef JSON_HAS_CPP_17
                 // With a transparent comparator (the default under C++17), the object can be
                 // searched with a std::string_view directly, so the reference token does not
@@ -29299,19 +29300,11 @@ class json_pointer
                             return nullptr;
                         }
                         ptr = &it->second;
-                    }
-                    else
-                    {
-                        BasicJsonType* const found = find_token();
-                        if (JSON_HEDLEY_UNLIKELY(found == nullptr))
-                        {
-                            return nullptr;
-                        }
-                        ptr = found;
+                        searched_with_view = true;
                     }
                 }
-                else
 #endif
+                if (!searched_with_view)
                 {
                     BasicJsonType* const found = find_token();
                     if (JSON_HEDLEY_UNLIKELY(found == nullptr))

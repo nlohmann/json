@@ -37,6 +37,10 @@ DOCTEST_CLANG_SUPPRESS_WARNING("-Wexit-time-destructors")
 /* forward declarations */
 class alt_string;
 bool operator<(const char* op1, const alt_string& op2) noexcept; // NOLINT(misc-use-internal-linkage)
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+#ifdef JSON_HAS_CPP_17
+    bool operator<(std::string_view op1, const alt_string& op2) noexcept; // NOLINT(misc-use-internal-linkage)
+#endif
 void int_to_string(alt_string& target, std::size_t value); // NOLINT(misc-use-internal-linkage)
 
 /*
