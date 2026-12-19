@@ -704,3 +704,93 @@ TEST_CASE("JSON pointers on ordered_json")
         CHECK(expected.flatten().unflatten() == expected);
     }
 }
+
+TEST_CASE("JSON pointers insert into non-empty ordered_json objects")
+{
+    using pointer = ordered_json::json_pointer;
+
+    SECTION("operator[] keeps the order and does not duplicate existing keys")
+    {
+        ordered_json j = {{"z", 1}, {"a", {{"existing", 1}}}};
+
+        j[pointer("/a/existing")] = 99;
+        j[pointer("/a/new")] = 2;
+        j[pointer("/a/branch/leaf")] = 3;
+        j[pointer("/b")] = 4;
+
+        CHECK(j.dump() == R"({"z":1,"a":{"existing":99,"new":2,"branch":{"leaf":3}},"b":4})");
+        CHECK(j["a"].size() == 3);
+    }
+
+    SECTION("operator[] while the object grows")
+    {
+        ordered_json j = {{"z", 0}};
+        for (int i = 0; i < 32; ++i)
+        {
+            j[pointer("/k" + std::to_string(i))] = i;
+            j[pointer("/n" + std::to_string(i) + "/v")] = i;
+        }
+
+        CHECK(j.size() == 65);
+        CHECK(j.at(pointer("/k31")) == 31);
+        CHECK(j.at(pointer("/n31/v")) == 31);
+#if JSON_DIAGNOSTICS
+        CHECK_THROWS_WITH_AS(j.at(pointer("/k0")).get<std::string>(),
+                             "[json.exception.type_error.302] (/k0) type must be string, but is number", ordered_json::type_error&);
+        CHECK_THROWS_WITH_AS(j.at(pointer("/n31/v")).get<std::string>(),
+                             "[json.exception.type_error.302] (/n31/v) type must be string, but is number", ordered_json::type_error&);
+#endif
+    }
+
+    SECTION("unflatten while an object grows")
+    {
+        ordered_json flat = ordered_json::object();
+        for (int i = 0; i < 32; ++i)
+        {
+            flat["/shared/m" + std::to_string(i)] = i;
+        }
+
+        const ordered_json unflattened = flat.unflatten();
+
+        CHECK(unflattened.at("shared").size() == 32);
+        CHECK(unflattened.at("shared").items().begin().key() == "m0");
+        CHECK(unflattened.flatten() == flat);
+#if JSON_DIAGNOSTICS
+        CHECK_THROWS_WITH_AS(unflattened.at(pointer("/shared/m31")).get<std::string>(),
+                             "[json.exception.type_error.302] (/shared/m31) type must be string, but is number", ordered_json::type_error&);
+#endif
+    }
+
+    SECTION("an empty pointer and an empty key")
+    {
+        ordered_json j = {{"a", 1}};
+
+        j[pointer("")]["b"] = 2;
+        j[pointer("/")] = 3;
+
+        CHECK(j.dump() == R"({"a":1,"b":2,"":3})");
+    }
+
+    SECTION("a throw after the key was appended to a full object leaves it unchanged")
+    {
+        ordered_json j = {{"a", 1}};
+        // the next key makes the members move to a larger buffer
+        REQUIRE(j.get_ref<ordered_json::object_t&>().size() == j.get_ref<ordered_json::object_t&>().capacity());
+        const ordered_json before = j;
+
+        CHECK_THROWS_WITH_AS(j[pointer("/new/99999999999999999999999")] = 7,
+                             "[json.exception.out_of_range.404] unresolved reference token '99999999999999999999999'", ordered_json::out_of_range&);
+        CHECK(j == before);
+        CHECK(j.dump() == R"({"a":1})");
+#if JSON_DIAGNOSTICS
+        CHECK_THROWS_WITH_AS(j.at("a").get<std::string>(),
+                             "[json.exception.type_error.302] (/a) type must be string, but is number", ordered_json::type_error&);
+#endif
+    }
+
+    SECTION("a malformed pointer is rejected before anything is inserted")
+    {
+        CHECK_THROWS_WITH_AS(pointer("/~2"),
+                             "[json.exception.parse_error.108] parse error: escape character '~' must be followed with '0' or '1'", ordered_json::parse_error&);
+    }
+}
