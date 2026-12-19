@@ -14,8 +14,10 @@
 //                         the base may contain commas (base(pair_like<int, int>))
 //       members: a member name, or (member, "json key") (was *_WITH_NAMES); both may be mixed.
 //
-//   NLOHMANN_JSON_ENUM(Enum, [options(strict),] (Enum::a, "a"), (Enum::b, "b"), ...)
+//   NLOHMANN_JSON_ENUM(Enum, [options(opts...),] (Enum::a, "a"), (Enum::b, "b"), ...)
 //       strict            throw on values without a mapping (was NLOHMANN_JSON_SERIALIZE_ENUM_STRICT)
+//       intrusive         use inside the class that declares the enum: friend functions, so the
+//                         enum may be private or a member of a class template (new)
 //
 // nlohmann_json_options(...) is the same as options(...) and works even where a user macro
 // named options exists (that macro would be expanded before the detection sees it).
@@ -37,7 +39,7 @@ struct define_type_opt_none {};
 struct define_type_opt_defaults {};
 struct define_type_opt_only_serialize {};
 struct define_type_opt_strict {};
-struct define_type_opt_intrusive {};
+struct define_type_opt_intrusive {};  // read by the preprocessor (friend or inline), no flag
 template<typename Base> struct define_type_opt_base
 {
     using type = Base;
@@ -49,7 +51,6 @@ template<> struct define_type_options<>
     static constexpr bool defaults = false;
     static constexpr bool only_serialize = false;
     static constexpr bool strict = false;
-    static constexpr bool intrusive = false;
     using base = void;
 };
 template<typename Opt, typename... Rest> struct define_type_options<Opt, Rest...> : define_type_options<Rest...> {};
@@ -64,12 +65,6 @@ template<typename... Rest> struct define_type_options<define_type_opt_only_seria
 template<typename... Rest> struct define_type_options<define_type_opt_strict, Rest...> : define_type_options<Rest...>
 {
     static constexpr bool strict = true;
-};
-// intrusive itself is read by the preprocessor (friend or inline); the flag only lets
-// NLOHMANN_JSON_ENUM reject it
-template<typename... Rest> struct define_type_options<define_type_opt_intrusive, Rest...> : define_type_options<Rest...>
-{
-    static constexpr bool intrusive = true;
 };
 template<typename Base, typename... Rest> struct define_type_options<define_type_opt_base<Base>, Rest...> : define_type_options<Rest...>
 {
@@ -155,8 +150,8 @@ void define_enum_from_unknown(std::true_type /*strict*/, const BasicJsonType& j,
 template<typename Options>
 struct define_enum_check_options
 {
-    static_assert(!Options::defaults && !Options::only_serialize && !Options::intrusive && std::is_void<typename Options::base>::value,
-                  "NLOHMANN_JSON_ENUM takes only the option strict");
+    static_assert(!Options::defaults && !Options::only_serialize && std::is_void<typename Options::base>::value,
+                  "NLOHMANN_JSON_ENUM takes only the options strict and intrusive");
 };
 template<typename Options>
 struct define_type_check_options
@@ -366,44 +361,39 @@ NLOHMANN_JSON_NAMESPACE_END
 // (Type, ...) -> NLOHMANN_JSON_DT_ENTRY_EMPTY or NLOHMANN_JSON_DT_ENTRY_MEMBERS
 #define NLOHMANN_JSON_TYPE(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_BODY(NLOHMANN_JSON_DT_ENTRY_, __VA_ARGS__)(__VA_ARGS__))
 
-// ---- enums: NLOHMANN_JSON_ENUM(E, [options(strict),] (E::a, "a"), (E::b, "b"), ...) ----------
+// ---- enums: NLOHMANN_JSON_ENUM(E, [options(strict, intrusive),] (E::a, "a"), (E::b, "b"), ...) ----
 // Each pair is parenthesized like a (member, "key"), C++ name first; the generated functions are those of
-// NLOHMANN_JSON_SERIALIZE_ENUM, or with strict NLOHMANN_JSON_SERIALIZE_ENUM_STRICT.
+// NLOHMANN_JSON_SERIALIZE_ENUM, or with strict NLOHMANN_JSON_SERIALIZE_ENUM_STRICT. With intrusive
+// they are friends of the enclosing class, which ADL searches for a member enum.
 #define NLOHMANN_JSON_EN_PAIR_(e, ...) {e, __VA_ARGS__},
 #define NLOHMANN_JSON_EN_PAIR(p) NLOHMANN_JSON_EN_PAIR_ p
 #define NLOHMANN_JSON_EN_TABLE(...) { NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_EN_PAIR, __VA_ARGS__)) }
 
-#define NLOHMANN_JSON_EN_BODY(ENUM_TYPE, Options, ...) \
+#define NLOHMANN_JSON_EN_BODY(Friend, ENUM_TYPE, Options, ...) \
     template<typename BasicJsonType> \
-    inline void to_json(BasicJsonType& j, const ENUM_TYPE& e) \
+    Friend void to_json(BasicJsonType& j, const ENUM_TYPE& e) \
     { \
         static_assert(std::is_enum<ENUM_TYPE>::value, #ENUM_TYPE " must be an enum!"); \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         static_cast<void>(sizeof(::nlohmann::detail::define_enum_check_options<nlohmann_json_options>)); \
         static const std::pair<ENUM_TYPE, BasicJsonType> m[] = NLOHMANN_JSON_EN_TABLE(__VA_ARGS__); \
-        auto it = std::find_if(std::begin(m), std::end(m), [e](const std::pair<ENUM_TYPE, BasicJsonType>& ej_pair) -> bool \
-        { \
-            return ej_pair.first == e; \
-        }); \
-        if (it != std::end(m)) { j = it->second; } \
-        else { ::nlohmann::detail::define_enum_to_unknown(std::integral_constant<bool, nlohmann_json_options::strict> {}, j, std::begin(m)->second, #ENUM_TYPE); } \
+        /* a loop, not find_if with a lambda: GCC 4.8 rejects a lambda in a friend of a class template */ \
+        for (const auto& ej_pair : m) { if (ej_pair.first == e) { j = ej_pair.second; return; } } \
+        { ::nlohmann::detail::define_enum_to_unknown(std::integral_constant<bool, nlohmann_json_options::strict> {}, j, std::begin(m)->second, #ENUM_TYPE); } \
     } \
     template<typename BasicJsonType, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_basic_json_or_view<BasicJsonType>::value, int> = 0> \
-    inline void from_json(const BasicJsonType& j, ENUM_TYPE& e) \
+    Friend void from_json(const BasicJsonType& j, ENUM_TYPE& e) \
     { \
         static_assert(std::is_enum<ENUM_TYPE>::value, #ENUM_TYPE " must be an enum!"); \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         using nlohmann_json_value_t = ::nlohmann::detail::json_type_of_t<BasicJsonType>; \
         static const std::pair<ENUM_TYPE, nlohmann_json_value_t> m[] = NLOHMANN_JSON_EN_TABLE(__VA_ARGS__); \
-        auto it = std::find_if(std::begin(m), std::end(m), [&j](const std::pair<ENUM_TYPE, nlohmann_json_value_t>& ej_pair) -> bool \
-        { \
-            return ej_pair.second == j; \
-        }); \
-        if (it != std::end(m)) { e = it->first; } \
-        else { ::nlohmann::detail::define_enum_from_unknown(std::integral_constant<bool, nlohmann_json_options::strict> {}, j, e, std::begin(m)->first, #ENUM_TYPE); } \
+        for (const auto& ej_pair : m) { if (ej_pair.second == j) { e = ej_pair.first; return; } } \
+        { ::nlohmann::detail::define_enum_from_unknown(std::integral_constant<bool, nlohmann_json_options::strict> {}, j, e, std::begin(m)->first, #ENUM_TYPE); } \
     }
 
-#define NLOHMANN_JSON_EN_ENTRY_0(ENUM_TYPE, ...) NLOHMANN_JSON_EN_BODY(ENUM_TYPE, (none), __VA_ARGS__)
+#define NLOHMANN_JSON_EN_ENTRY_0(ENUM_TYPE, ...) NLOHMANN_JSON_EN_BODY(inline, ENUM_TYPE, (none), __VA_ARGS__)
 #define NLOHMANN_JSON_EN_ENTRY_1(ENUM_TYPE, ...) NLOHMANN_JSON_EN_STRIPPED(ENUM_TYPE, NLOHMANN_JSON_DT_STRIP_ ## __VA_ARGS__)
-#define NLOHMANN_JSON_EN_STRIPPED(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_EN_BODY(__VA_ARGS__))
+// (Enum, (opts...), pairs...): friend or inline from the options, as for types
+#define NLOHMANN_JSON_EN_STRIPPED(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_EN_BODY(NLOHMANN_JSON_DT_FRIEND(NLOHMANN_JSON_DT_SECOND_ARG(__VA_ARGS__)), __VA_ARGS__))
 #define NLOHMANN_JSON_ENUM(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_EN_ENTRY_, NLOHMANN_JSON_DT_IS_OPTS(NLOHMANN_JSON_DT_SECOND_ARG(__VA_ARGS__)))(__VA_ARGS__))
