@@ -54,6 +54,9 @@ std::equal_to<>     // since C++14
 - (constructor)
 - (destructor)
 - **emplace**
+- **emplace_new_key** - appends an element without checking whether its key is already contained and returns
+  nothing (the new element is the last one); the caller must guarantee that the key is not contained, otherwise the
+  container holds duplicate keys
 - **operator\[\]**
 - **at**
 - **erase**
@@ -71,8 +74,9 @@ std::equal_to<>     // since C++14
 
 ## Exception safety
 
-**emplace**, **operator\[\]**, and **insert(value)** have the strong exception guarantee: if an exception is thrown (for
-instance, because copying a key or allocating memory fails), the contents of the container are unchanged.
+**emplace**, **emplace_new_key**, **operator\[\]**, and **insert(value)** have the strong exception guarantee: if an
+exception is thrown (for instance, because copying a key or allocating memory fails), the contents of the container are
+unchanged.
 
 ## Complexity
 
@@ -83,6 +87,7 @@ container:
 | Operation                              | Complexity     | Note                                                     |
 |----------------------------------------|----------------|----------------------------------------------------------|
 | **emplace**                            | O(n)           | scans for an existing key, then appends (amortized O(1)) |
+| **emplace_new_key**                    | amortized O(1) | appends without a scan; the key must not be contained    |
 | **operator\[\]**                       | O(n)           | delegates to **emplace** (non-const) or **at** (const)   |
 | **at**                                 | O(n)           | throws `#!cpp std::out_of_range` if the key is not found |
 | **find**                               | O(n)           |                                                          |
@@ -101,6 +106,10 @@ This differs from `#!cpp std::map`, where the same operations are O(log n).
     `operator[]`, `emplace`, or `insert`). Parsing is not affected: the parsers find the keys of an object with
     many members in a hash table and take linear time, for JSON text as well as for the binary formats such as
     [`from_cbor`](basic_json/from_cbor.md).
+
+    If the keys are already known to be unique, **emplace_new_key** appends each of them without the scan, so
+    building an object of `n` keys takes linear time. It does not check for duplicates: a repeated key leaves the
+    container with duplicate keys.
 
     The cost is negligible for the object sizes typically found in configuration files or API payloads, but it grows
     steeply for machine-generated objects with many thousands of keys. Measured with Apple clang 21, `-O2 -DNDEBUG`,
@@ -143,4 +152,5 @@ This differs from `#!cpp std::map`, where the same operations are O(log n).
 
 - Added in version 3.9.0 to implement [`nlohmann::ordered_json`](ordered_json.md).
 - Added **key_compare** member in version 3.11.0.
+- Added **emplace_new_key** member in version 3.13.0.
 - Changed in version 3.13.0: growing the storage moves the mapped values instead of copying them.
