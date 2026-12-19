@@ -12,15 +12,16 @@ Specialization to make JSON values formattable with [`std::format`](https://en.c
 
 A subset of the [standard format spec grammar](https://en.cppreference.com/w/cpp/utility/format/spec) is
 supported, repurposed for JSON pretty-printing; any other spec component (sign, the `0` flag, precision,
-`L`, a dynamic width such as `#!cpp "{:{}}"`, or a trailing type character), and a width that does not fit in
-`#!cpp int`, throw [`std::format_error`](https://en.cppreference.com/w/cpp/utility/format/format_error):
+`L`, a dynamic width such as `#!cpp "{:{}}"`, or a trailing type character) throws
+[`std::format_error`](https://en.cppreference.com/w/cpp/utility/format/format_error), as does a width that does
+not fit in `#!cpp int`:
 
 - `#!cpp "{}"` serializes the value the same way as [`dump()`](dump.md) (compact, no whitespace).
 - `#!cpp "{:#}"` ("alternate form") serializes the value the same way as `#!cpp dump(4)` (pretty-printed
   with an indent of 4).
 - A width, with or without `#!cpp "#"` (e.g. `#!cpp "{:2}"` or `#!cpp "{:#2}"`), serializes the value the
   same way as `#!cpp dump(width)` — a width on its own implies pretty-printing, since an indent size has
-  no meaning for compact output. The width must fit in `#!cpp int`.
+  no meaning for compact output.
 - `fill-and-align` (e.g. `#!cpp "{:.>#}"` or `#!cpp "{:.>3}"`) picks a custom indent character, the same
   way as `#!cpp dump(indent, indent_char)`. The alignment direction itself (`#!cpp '<'`, `#!cpp '>'`,
   `#!cpp '^'`) has no separate meaning for JSON values — only the fill character before it is used, and

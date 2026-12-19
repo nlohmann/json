@@ -46,7 +46,7 @@ struct fmt::formatter<nlohmann::json>
 
         // [width] - repurposed here to pick the indent size; a width without '#'
         // implies pretty-printing since an indent otherwise has no meaning;
-        // a width that does not fit in int is rejected (needs <limits>)
+        // a width that does not fit in int is rejected like other invalid specs (needs <limits>)
         if (it != end && *it >= '1' && *it <= '9')
         {
             indent = 0;
