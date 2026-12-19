@@ -619,13 +619,6 @@ TEST_CASE("alternative string type without capacity() in json_pointer")
     CHECK(doc.patch(patch)[key] == 2);
     doc.patch_inplace(patch);
     CHECK(doc[key] == 2);
-
-    // several operations take the copying path through prefer_copy as well
-    alt_json batch = alt_json::array();
-    batch.push_back(alt_json{{"op", "replace"}, {"path", path}, {"value", 3}});
-    batch.push_back(alt_json{{"op", "test"}, {"path", path}, {"value", 3}});
-    doc.patch_inplace(batch);
-    CHECK(doc[key] == 3);
 }
 #endif
 

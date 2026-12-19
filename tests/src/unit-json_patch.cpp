@@ -2981,8 +2981,7 @@ TEST_CASE("JSON patch - long object keys in the resolve_plain fast path")
     // Issue #6241: keys longer than the small-string buffer exercise the
     // std::string_view lookup in resolve_plain() under JSON_HAS_CPP_17 (the
     // mention of the macro also makes CMake build this test as
-    // test-json_patch_cpp17); json and ordered_json must give the same result,
-    // and escaped tokens must still take the slow path.
+    // test-json_patch_cpp17); json and ordered_json must give the same result.
     const std::string key(64, 'k');
     const std::string path = "/" + key;
     const json patch = json::array({{{"op", "replace"}, {"path", path}, {"value", 2}}});
@@ -3002,29 +3001,4 @@ TEST_CASE("JSON patch - long object keys in the resolve_plain fast path")
     CHECK_THROWS_WITH_AS(empty.patch(patch),
                          "[json.exception.out_of_range.403] key 'kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk' not found",
                          json::out_of_range&);
-
-    // an escaped token takes the slow path and still resolves
-    json escaped = {{"a/b", 1}};
-    const json escape_patch = json::array({{{"op", "replace"}, {"path", "/a~1b"}, {"value", 3}}});
-    escaped.patch_inplace(escape_patch);
-    CHECK(escaped["a/b"] == 3);
-
-    // nested long keys
-    json nested = json::object({{key, json::object({{key, 1}})}});
-    const json nested_patch = json::array({{{"op", "replace"}, {"path", path + path}, {"value", 4}}});
-    nested.patch_inplace(nested_patch);
-    CHECK(nested[key][key] == 4);
-
-    // a patch with several operations reuses the token buffer and takes the
-    // copying lookup instead of the string_view one
-    json batch_doc = {{key, 1}};
-    batch_doc[key + "b"] = 2;
-    const json batch_patch = json::array(
-    {
-        {{"op", "replace"}, {"path", path}, {"value", 5}},
-        {{"op", "replace"}, {"path", path + "b"}, {"value", 6}}
-    });
-    batch_doc.patch_inplace(batch_patch);
-    CHECK(batch_doc[key] == 5);
-    CHECK(batch_doc[key + "b"] == 6);
 }

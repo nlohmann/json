@@ -29270,13 +29270,9 @@ class json_pointer
                 const auto find_object_member = [&]() -> BasicJsonType *
                 {
 #ifdef JSON_HAS_CPP_17
-                    // With a transparent comparator (the default under C++17), the object can be
-                    // searched with a std::string_view directly, so the reference token does not
-                    // have to be copied first (see issue #6241). Only take this path when the copy
-                    // would allocate (the token is longer than token.capacity()) and the buffer is
-                    // not reused across operations: comparing std::string with std::string_view
-                    // was measured slower than the copy on MSVC and libc++. A string type without
-                    // capacity() (not required by StringType, see #5994) keeps the copying path.
+                    // A std::string_view lookup avoids the token copy when the copy would allocate
+                    // and the buffer is not reused across operations; see #6241. Types without
+                    // capacity() keep the copying path (#5994).
                     if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
                                   typename BasicJsonType::object_t::key_type,
                                   std::string_view, true, false>::value
@@ -48583,10 +48579,8 @@ public:
         // false, with nothing changed, for all others
         string_t token;
         typename json_pointer::template plain_steps<basic_json> steps;
-        // With several operations, the token buffer is reused and copying into it is
-        // cheaper than comparing std::string with std::string_view on MSVC and libc++;
-        // a single operation cannot reuse the buffer, so it avoids the allocation
-        // instead (see #6241).
+        // Batches reuse the token buffer; copying into it is cheaper than comparing
+        // std::string with std::string_view on MSVC and libc++; see #6241.
         steps.prefer_copy = json_patch.size() > 1;
         const auto try_plain = [&result, &token, &steps](patch_operations operation, const string_t& path, const patch_members & members, const basic_json & val)
         {

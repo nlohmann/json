@@ -1423,13 +1423,9 @@ class json_pointer
                 const auto find_object_member = [&]() -> BasicJsonType *
                 {
 #ifdef JSON_HAS_CPP_17
-                    // With a transparent comparator (the default under C++17), the object can be
-                    // searched with a std::string_view directly, so the reference token does not
-                    // have to be copied first (see issue #6241). Only take this path when the copy
-                    // would allocate (the token is longer than token.capacity()) and the buffer is
-                    // not reused across operations: comparing std::string with std::string_view
-                    // was measured slower than the copy on MSVC and libc++. A string type without
-                    // capacity() (not required by StringType, see #5994) keeps the copying path.
+                    // A std::string_view lookup avoids the token copy when the copy would allocate
+                    // and the buffer is not reused across operations; see #6241. Types without
+                    // capacity() keep the copying path (#5994).
                     if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
                                   typename BasicJsonType::object_t::key_type,
                                   std::string_view, true, false>::value
