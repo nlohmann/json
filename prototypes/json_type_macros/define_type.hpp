@@ -1,24 +1,24 @@
 // SPDX-FileCopyrightText: 2013-2026 Niels Lohmann <https://nlohmann.me>
 // SPDX-License-Identifier: MIT
 
-// Prototype for https://github.com/nlohmann/json/discussions/6246: three macros with options that
+// Prototype for https://github.com/nlohmann/json/discussions/6246: two macros with options that
 // cover the 24 NLOHMANN_DEFINE_*TYPE* macros and the two NLOHMANN_JSON_SERIALIZE_ENUM macros.
 //
-//   NLOHMANN_JSON_TYPE(Type, members...)                                  at namespace scope
-//   NLOHMANN_JSON_TYPE(Type, options(opts...), members...)
-//   NLOHMANN_JSON_TYPE_INTRUSIVE(Type, [options(opts...),] members...)   inside the class
-//
-// options(...) is optional; its options (any order):
-//   defaults          a missing key keeps the member's default (was *_WITH_DEFAULT)
-//   only_serialize    to_json() only (was *_ONLY_SERIALIZE)
-//   base(BaseType)    serialize the base class first (was NLOHMANN_DEFINE_DERIVED_TYPE_*);
-//                     the base may contain commas (base(pair_like<int, int>))
-// members: a member name, or (member, "json key") (was *_WITH_NAMES); both may be mixed.
-// nlohmann_json_options(...) is the same as options(...) and works even where a user macro
-// named options exists (that macro would be expanded before the detection sees it).
+//   NLOHMANN_JSON_TYPE(Type, [options(opts...),] members...)
+//       options(...) is optional; its options, in any order:
+//       intrusive         use inside the class: friend functions that see private members
+//                         (was NLOHMANN_DEFINE_TYPE_INTRUSIVE); without it, use at namespace scope
+//       defaults          a missing key keeps the member's default (was *_WITH_DEFAULT)
+//       only_serialize    to_json() only (was *_ONLY_SERIALIZE)
+//       base(BaseType)    serialize the base class first (was NLOHMANN_DEFINE_DERIVED_TYPE_*);
+//                         the base may contain commas (base(pair_like<int, int>))
+//       members: a member name, or (member, "json key") (was *_WITH_NAMES); both may be mixed.
 //
 //   NLOHMANN_JSON_ENUM(Enum, [options(strict),] (Enum::a, "a"), (Enum::b, "b"), ...)
-//   strict: throw on values without a mapping (was NLOHMANN_JSON_SERIALIZE_ENUM_STRICT)
+//       strict            throw on values without a mapping (was NLOHMANN_JSON_SERIALIZE_ENUM_STRICT)
+//
+// nlohmann_json_options(...) is the same as options(...) and works even where a user macro
+// named options exists (that macro would be expanded before the detection sees it).
 //
 // The generated code is the code of the macros it replaces, statement by statement:
 // defaults is detected by the preprocessor and emits today's assignment (so bit-fields
@@ -37,6 +37,7 @@ struct define_type_opt_none {};
 struct define_type_opt_defaults {};
 struct define_type_opt_only_serialize {};
 struct define_type_opt_strict {};
+struct define_type_opt_intrusive {};
 template<typename Base> struct define_type_opt_base
 {
     using type = Base;
@@ -48,6 +49,7 @@ template<> struct define_type_options<>
     static constexpr bool defaults = false;
     static constexpr bool only_serialize = false;
     static constexpr bool strict = false;
+    static constexpr bool intrusive = false;
     using base = void;
 };
 template<typename Opt, typename... Rest> struct define_type_options<Opt, Rest...> : define_type_options<Rest...> {};
@@ -62,6 +64,12 @@ template<typename... Rest> struct define_type_options<define_type_opt_only_seria
 template<typename... Rest> struct define_type_options<define_type_opt_strict, Rest...> : define_type_options<Rest...>
 {
     static constexpr bool strict = true;
+};
+// intrusive itself is read by the preprocessor (friend or inline); the flag only lets
+// NLOHMANN_JSON_ENUM reject it
+template<typename... Rest> struct define_type_options<define_type_opt_intrusive, Rest...> : define_type_options<Rest...>
+{
+    static constexpr bool intrusive = true;
 };
 template<typename Base, typename... Rest> struct define_type_options<define_type_opt_base<Base>, Rest...> : define_type_options<Rest...>
 {
@@ -147,7 +155,7 @@ void define_enum_from_unknown(std::true_type /*strict*/, const BasicJsonType& j,
 template<typename Options>
 struct define_enum_check_options
 {
-    static_assert(!Options::defaults && !Options::only_serialize && std::is_void<typename Options::base>::value,
+    static_assert(!Options::defaults && !Options::only_serialize && !Options::intrusive && std::is_void<typename Options::base>::value,
                   "NLOHMANN_JSON_ENUM takes only the option strict");
 };
 template<typename Options>
@@ -163,14 +171,15 @@ NLOHMANN_JSON_NAMESPACE_END
 // option stays an undeclared identifier (NLOHMANN_JSON_OPT_defalts) in the error message,
 // and "options()" yields one that says what to do instead. "none" is internal: it is
 // what the entry dispatch below passes when there is no options(...).
-#define NLOHMANN_JSON_OPT_ NLOHMANN_JSON_TYPE_options_are_empty_leave_out_options
+#define NLOHMANN_JSON_OPT_ NLOHMANN_JSON_options_with_empty_parens_is_an_error_just_leave_it_out
 #define NLOHMANN_JSON_OPT_none ::nlohmann::detail::define_type_opt_none
 #define NLOHMANN_JSON_OPT_defaults ::nlohmann::detail::define_type_opt_defaults
 #define NLOHMANN_JSON_OPT_only_serialize ::nlohmann::detail::define_type_opt_only_serialize
 #define NLOHMANN_JSON_OPT_strict ::nlohmann::detail::define_type_opt_strict
+#define NLOHMANN_JSON_OPT_intrusive ::nlohmann::detail::define_type_opt_intrusive
 #define NLOHMANN_JSON_OPT_base(...) ::nlohmann::detail::define_type_opt_base<__VA_ARGS__>
-#define NLOHMANN_JSON_OPTION(o) , NLOHMANN_JSON_OPT_ ## o
-#define NLOHMANN_JSON_OPTIONS(...) ::nlohmann::detail::define_type_options_of<void NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_OPTION, __VA_ARGS__))>::type
+#define NLOHMANN_JSON_DT_OPTION(o) , NLOHMANN_JSON_OPT_ ## o
+#define NLOHMANN_JSON_DT_OPTIONS(...) ::nlohmann::detail::define_type_options_of<void NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_OPTION, __VA_ARGS__))>::type
 
 // members: m or (m, "key"), told apart by whether the argument is parenthesized
 #define NLOHMANN_JSON_DT_CAT(a, b) NLOHMANN_JSON_DT_CAT_(a, b)
@@ -181,7 +190,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #define NLOHMANN_JSON_DT_IS_PAREN(x) NLOHMANN_JSON_DT_CHECK(NLOHMANN_JSON_DT_PROBE x)
 
 // the options as a type; Options is always "(opts...)" here (see the entry dispatch)
-#define NLOHMANN_JSON_DT_OPTS(Options) NLOHMANN_JSON_OPTIONS Options
+#define NLOHMANN_JSON_DT_OPTS(Options) NLOHMANN_JSON_DT_OPTIONS Options
 
 #define NLOHMANN_JSON_DT_TO_0(m) nlohmann_json_j[#m] = nlohmann_json_t.m;
 #define NLOHMANN_JSON_DT_TO_1(km) NLOHMANN_JSON_DT_TO_NAMED km
@@ -203,11 +212,12 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // is "defaults" among the options? Each option is pasted onto NLOHMANN_JSON_DT_DEF_;
 // only defaults yields "~, 1,", everything else (incl. a misspelled option, which fails
-// later in NLOHMANN_JSON_OPTIONS) yields nothing or an identifier, so CHECK sees 0.
+// later in NLOHMANN_JSON_DT_OPTIONS) yields nothing or an identifier, so CHECK sees 0.
 #define NLOHMANN_JSON_DT_DEF_defaults ~, 1,
 #define NLOHMANN_JSON_DT_DEF_none
 #define NLOHMANN_JSON_DT_DEF_only_serialize
 #define NLOHMANN_JSON_DT_DEF_strict
+#define NLOHMANN_JSON_DT_DEF_intrusive
 #define NLOHMANN_JSON_DT_DEF_base(...)
 #define NLOHMANN_JSON_DT_DEF_
 #define NLOHMANN_JSON_DT_DEF(o) NLOHMANN_JSON_DT_DEF_ ## o
@@ -217,6 +227,22 @@ NLOHMANN_JSON_NAMESPACE_END
 // traditional preprocessor miscounts a PASTE nested in PASTE's arguments
 #define NLOHMANN_JSON_DT_FROM_ALL(Sel, ...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(Sel, __VA_ARGS__))
 #define NLOHMANN_JSON_DT_FROM_SEL(Options) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_FROM_, NLOHMANN_JSON_DT_HAS_DEFAULTS(Options))
+
+// is "intrusive" among the options? The same detection as for defaults. It must be the
+// preprocessor: inside the class the functions are friends, at namespace scope inline.
+#define NLOHMANN_JSON_DT_INTR_intrusive ~, 1,
+#define NLOHMANN_JSON_DT_INTR_none
+#define NLOHMANN_JSON_DT_INTR_defaults
+#define NLOHMANN_JSON_DT_INTR_only_serialize
+#define NLOHMANN_JSON_DT_INTR_strict
+#define NLOHMANN_JSON_DT_INTR_base(...)
+#define NLOHMANN_JSON_DT_INTR_
+#define NLOHMANN_JSON_DT_INTR(o) NLOHMANN_JSON_DT_INTR_ ## o
+#define NLOHMANN_JSON_DT_HAS_INTRUSIVE_(...) NLOHMANN_JSON_DT_CHECK(NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_INTR, __VA_ARGS__)))
+#define NLOHMANN_JSON_DT_HAS_INTRUSIVE(Options) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_HAS_INTRUSIVE_ Options)
+#define NLOHMANN_JSON_DT_FRIEND_0 inline
+#define NLOHMANN_JSON_DT_FRIEND_1 friend
+#define NLOHMANN_JSON_DT_FRIEND(Options) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_FRIEND_, NLOHMANN_JSON_DT_HAS_INTRUSIVE(Options))
 
 #define NLOHMANN_JSON_DT_TO_TEMPLATE template<typename BasicJsonType, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_basic_json<BasicJsonType>::value, int> = 0>
 #define NLOHMANN_JSON_DT_FROM_TEMPLATE(Options) template<typename BasicJsonType, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_basic_json_or_view<BasicJsonType>::value && !NLOHMANN_JSON_DT_OPTS(Options)::only_serialize, int> = 0>
@@ -274,19 +300,17 @@ NLOHMANN_JSON_NAMESPACE_END
 // the argument after Type (a trailing ~ so that "..." is never empty)
 #define NLOHMANN_JSON_DT_SECOND_ARG(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_SECOND(__VA_ARGS__, ~))
 
-// Type alone: no members, no options
-#define NLOHMANN_JSON_DT_ENTRY_EMPTY(Friend, Type) NLOHMANN_JSON_DT_EMPTY(Friend, Type, (none))
+// Type alone: no members, no options, so not intrusive
+#define NLOHMANN_JSON_DT_ENTRY_EMPTY(Type) NLOHMANN_JSON_DT_EMPTY(inline, Type, (none))
 // Type and more: options(...) first, or members only
-#define NLOHMANN_JSON_DT_ENTRY_MEMBERS(Friend, ...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_ENTRY_OPTS_, NLOHMANN_JSON_DT_IS_OPTS(NLOHMANN_JSON_DT_SECOND_ARG(__VA_ARGS__)))(Friend, __VA_ARGS__))
-#define NLOHMANN_JSON_DT_ENTRY_OPTS_0(Friend, Type, ...) NLOHMANN_JSON_DT_DISPATCH(Friend, Type, (none), __VA_ARGS__)
-#define NLOHMANN_JSON_DT_ENTRY_OPTS_1(Friend, Type, ...) NLOHMANN_JSON_DT_ENTRY_STRIPPED(Friend, Type, NLOHMANN_JSON_DT_STRIP_ ## __VA_ARGS__)
-#define NLOHMANN_JSON_DT_ENTRY_STRIPPED(Friend, ...) NLOHMANN_JSON_DT_DISPATCH(Friend, __VA_ARGS__)
+#define NLOHMANN_JSON_DT_ENTRY_MEMBERS(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_ENTRY_OPTS_, NLOHMANN_JSON_DT_IS_OPTS(NLOHMANN_JSON_DT_SECOND_ARG(__VA_ARGS__)))(__VA_ARGS__))
+#define NLOHMANN_JSON_DT_ENTRY_OPTS_0(Type, ...) NLOHMANN_JSON_DT_DISPATCH(inline, Type, (none), __VA_ARGS__)
+#define NLOHMANN_JSON_DT_ENTRY_OPTS_1(Type, ...) NLOHMANN_JSON_DT_ENTRY_STRIPPED(Type, NLOHMANN_JSON_DT_STRIP_ ## __VA_ARGS__)
+// (Type, (opts...), members...): friend or inline from the options
+#define NLOHMANN_JSON_DT_ENTRY_STRIPPED(...) NLOHMANN_JSON_DT_DISPATCH(NLOHMANN_JSON_DT_FRIEND(NLOHMANN_JSON_DT_SECOND_ARG(__VA_ARGS__)), __VA_ARGS__)
 
-// (Friend, Type, ...) -> NLOHMANN_JSON_DT_ENTRY_EMPTY or NLOHMANN_JSON_DT_ENTRY_MEMBERS
-#define NLOHMANN_JSON_DT_ENTRY(Friend, ...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_TYPE_BODY(NLOHMANN_JSON_DT_ENTRY_, __VA_ARGS__)(Friend, __VA_ARGS__))
-
-#define NLOHMANN_JSON_TYPE(...) NLOHMANN_JSON_DT_ENTRY(inline, __VA_ARGS__)
-#define NLOHMANN_JSON_TYPE_INTRUSIVE(...) NLOHMANN_JSON_DT_ENTRY(friend, __VA_ARGS__)
+// (Type, ...) -> NLOHMANN_JSON_DT_ENTRY_EMPTY or NLOHMANN_JSON_DT_ENTRY_MEMBERS
+#define NLOHMANN_JSON_TYPE(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_TYPE_BODY(NLOHMANN_JSON_DT_ENTRY_, __VA_ARGS__)(__VA_ARGS__))
 
 // ---- enums: NLOHMANN_JSON_ENUM(E, [options(strict),] (E::a, "a"), (E::b, "b"), ...) ----------
 // Each pair is parenthesized like a (member, "key"), C++ name first; the generated functions are those of

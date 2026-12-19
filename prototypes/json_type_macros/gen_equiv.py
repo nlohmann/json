@@ -41,7 +41,7 @@ for intr, base, kind, names, empty in itertools.product([0, 1], [0, 1], ['plain'
     n += 1
     old = 'NLOHMANN_DEFINE_' + ('DERIVED_' if base else '') + 'TYPE_' + ('INTRUSIVE' if intr else 'NON_INTRUSIVE') \
         + {'plain': '', 'default': '_WITH_DEFAULT', 'only': '_ONLY_SERIALIZE'}[kind] + ('_WITH_NAMES' if names else '')
-    new = 'NLOHMANN_JSON_TYPE' + ('_INTRUSIVE' if intr else '')
+    new = 'NLOHMANN_JSON_TYPE'
     keys = ['A', 'B', 'C'] if names else ['a', 'b', 'c']
     if empty:
         old_members, new_members = '', ''
@@ -50,7 +50,7 @@ for intr, base, kind, names, empty in itertools.product([0, 1], [0, 1], ['plain'
         new_members = ', (a, "A"), (b, "B"), (c, "C")'
     else:
         old_members = new_members = ', a, b, c'
-    opts = (['base(Base)'] if base else []) + {'plain': [], 'default': ['defaults'], 'only': ['only_serialize']}[kind]
+    opts = (['intrusive'] if intr else []) + (['base(Base)'] if base else []) + {'plain': [], 'default': ['defaults'], 'only': ['only_serialize']}[kind]
     opts_s = ('options(' + ', '.join(opts) + ')') if opts else ''
     for which, macro, args in [('Old', old, ('Old%d' % n) + (', Base' if base else '') + old_members),
                                ('New', new, ('New%d' % n) + (', ' + opts_s if opts_s else '') + new_members)]:
@@ -76,7 +76,7 @@ for intr, base, kind, names, empty in itertools.product([0, 1], [0, 1], ['plain'
     c.append('    }')
     checks += c
 # features the old macros cannot express
-out.append('''struct Mixed { int a = 1; std::string b = "x"; NLOHMANN_JSON_TYPE_INTRUSIVE(Mixed, options(defaults), a, (b, "Bee")) };
+out.append('''struct Mixed { int a = 1; std::string b = "x"; NLOHMANN_JSON_TYPE(Mixed, options(defaults, intrusive), a, (b, "Bee")) };
 struct OptionsNamed { int options = 1; int options_count = 2; int m_options = 3; };
 NLOHMANN_JSON_TYPE(OptionsNamed, options, options_count, m_options)
 struct OptionsNamedFirst { int options_count = 2; int options = 1; };
@@ -90,7 +90,7 @@ using IntPair = Pair<int, int>; // the old macros cannot take a type with a comm
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(IntPair, first, second)
 struct FromTemplateBase : Pair<int, int> { int extra = 0; };
 NLOHMANN_JSON_TYPE(FromTemplateBase, options(base(Pair<int, int>)), extra)
-class Private { int secret = 3; public: int get() const { return secret; } NLOHMANN_JSON_TYPE_INTRUSIVE(Private, secret) };''')
+class Private { int secret = 3; public: int get() const { return secret; } NLOHMANN_JSON_TYPE(Private, options(intrusive), secret) };''')
 out.append('int main()\n{')
 out += checks
 out.append('''    { const char* name = "extras";

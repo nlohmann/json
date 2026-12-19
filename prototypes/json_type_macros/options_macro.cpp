@@ -23,7 +23,7 @@ struct LongDerived : Base { int d = 3; };
 NLOHMANN_JSON_TYPE(LongDerived, nlohmann_json_options(base(Base)), d)
 struct LongOnly { int o = 7; };
 NLOHMANN_JSON_TYPE(LongOnly, nlohmann_json_options(only_serialize), o)
-struct LongIntrusive { int i = 4; NLOHMANN_JSON_TYPE_INTRUSIVE(LongIntrusive, nlohmann_json_options(defaults), i) };
+struct LongIntrusive { int i = 4; NLOHMANN_JSON_TYPE(LongIntrusive, nlohmann_json_options(defaults, intrusive), i) };
 struct OptionsMember { int options = 6; };  // not followed by "(", so the user macro is not expanded
 NLOHMANN_JSON_TYPE(OptionsMember, options)
 enum class Color { red, green };

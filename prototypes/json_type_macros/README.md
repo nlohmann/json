@@ -1,6 +1,6 @@
-# Prototype: `NLOHMANN_JSON_TYPE`, `NLOHMANN_JSON_TYPE_INTRUSIVE`, `NLOHMANN_JSON_ENUM`
+# Prototype: `NLOHMANN_JSON_TYPE`, `NLOHMANN_JSON_ENUM`
 
-Prototype for the proposal in [discussion #6246](https://github.com/nlohmann/json/discussions/6246): three macros
+Prototype for the proposal in [discussion #6246](https://github.com/nlohmann/json/discussions/6246): two macros
 that take options instead of encoding each feature in the macro name. They cover the 24 `NLOHMANN_DEFINE_*TYPE*`
 macros and the two `NLOHMANN_JSON_SERIALIZE_ENUM` macros. Nothing in `include/` is changed; the prototype is a
 separate header on top of the library.
@@ -10,6 +10,8 @@ separate header on top of the library.
 
 struct Person { std::string name; int age = 0; };
 NLOHMANN_JSON_TYPE(Person, options(defaults), name, (age, "Age"))
+
+class Secret { int s = 0; NLOHMANN_JSON_TYPE(Secret, options(intrusive), s) };  // inside the class
 
 enum class Color { red, green };
 NLOHMANN_JSON_ENUM(Color, options(strict), (Color::red, "red"), (Color::green, "green"))
@@ -24,7 +26,7 @@ This is a prototype for discussion, not a supported API: names, options and spel
 
 | File | Content |
 | --- | --- |
-| `define_type.hpp` | the three macros and their helpers |
+| `define_type.hpp` | the two macros and their helpers |
 | `gen_equiv.py` | writes `equiv.cpp`: every old type macro next to its new spelling, decoded from `json` and `json_view` (569 checks) |
 | `enum_equiv.cpp` | `NLOHMANN_JSON_ENUM` against both enum macros (192 checks) |
 | `bitfield.cpp` | bit-field members with `options(defaults)` |

@@ -7,7 +7,7 @@ struct NewB { unsigned a : 3; int b = 2; NewB() : a(1) {} };
 NLOHMANN_JSON_TYPE(NewB, options(defaults), a, (b, "B"))
 struct NewC { unsigned a : 3; NewC() : a(1) {} };
 NLOHMANN_JSON_TYPE(NewC, options(only_serialize, defaults), a)
-struct NewD { unsigned a : 3; NewD() : a(1) {} NLOHMANN_JSON_TYPE_INTRUSIVE(NewD, options(defaults), a) };
+struct NewD { unsigned a : 3; NewD() : a(1) {} NLOHMANN_JSON_TYPE(NewD, options(intrusive, defaults), a) };
 #include <cassert>
 int main() {
   auto n = nlohmann::json::parse("{}").get<NewB>(); assert(n.a == 1 && n.b == 2);
