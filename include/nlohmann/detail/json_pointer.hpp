@@ -1420,8 +1420,32 @@ class json_pointer
 
             if (ptr->is_object())
             {
-                const auto find_token = [&]() -> BasicJsonType *
+                const auto find_object_member = [&]() -> BasicJsonType *
                 {
+#ifdef JSON_HAS_CPP_17
+                    // With a transparent comparator (the default under C++17), the object can be
+                    // searched with a std::string_view directly, so the reference token does not
+                    // have to be copied first (see issue #6241). Only take this path when the copy
+                    // would allocate (the token is longer than token.capacity()) and the buffer is
+                    // not reused across operations: comparing std::string with std::string_view
+                    // was measured slower than the copy on MSVC and libc++. A string type without
+                    // capacity() (not required by StringType, see #5994) keeps the copying path.
+                    if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
+                                  typename BasicJsonType::object_t::key_type,
+                                  std::string_view, true, false>::value
+                                  && detail::has_capacity<string_t>::value)
+                    {
+                        if (!cache.prefer_copy && static_cast<std::size_t>(end - begin) > token.capacity())
+                        {
+                            const auto it = ptr->m_data.m_value.object->find(std::string_view(begin, static_cast<std::size_t>(end - begin)));
+                            if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
+                            {
+                                return nullptr;
+                            }
+                            return &it->second;
+                        }
+                    }
+#endif
                     token.clear();
                     token.append(begin, static_cast<std::size_t>(end - begin));
                     const auto it = ptr->m_data.m_value.object->find(token);
@@ -1431,41 +1455,12 @@ class json_pointer
                     }
                     return &it->second;
                 };
-                bool searched_with_view = false;
-#ifdef JSON_HAS_CPP_17
-                // With a transparent comparator (the default under C++17), the object can be
-                // searched with a std::string_view directly, so the reference token does not
-                // have to be copied first (see issue #6241). Only take this path when the copy
-                // would allocate (the token is longer than token.capacity()) and the buffer is
-                // not reused across operations: comparing std::string with std::string_view
-                // was measured slower than the copy on MSVC and libc++. A string type without
-                // capacity() (not required by StringType, see #5994) keeps the copying path.
-                if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
-                              typename BasicJsonType::object_t::key_type,
-                              std::string_view, true, false>::value
-                              && detail::has_capacity<string_t>::value)
+                BasicJsonType* const found = find_object_member();
+                if (JSON_HEDLEY_UNLIKELY(found == nullptr))
                 {
-                    if (!cache.prefer_copy && static_cast<std::size_t>(end - begin) > token.capacity())
-                    {
-                        const auto it = ptr->m_data.m_value.object->find(std::string_view(begin, static_cast<std::size_t>(end - begin)));
-                        if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
-                        {
-                            return nullptr;
-                        }
-                        ptr = &it->second;
-                        searched_with_view = true;
-                    }
+                    return nullptr;
                 }
-#endif
-                if (!searched_with_view)
-                {
-                    BasicJsonType* const found = find_token();
-                    if (JSON_HEDLEY_UNLIKELY(found == nullptr))
-                    {
-                        return nullptr;
-                    }
-                    ptr = found;
-                }
+                ptr = found;
             }
             else if (ptr->is_array())
             {
