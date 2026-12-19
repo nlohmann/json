@@ -1309,6 +1309,19 @@ TEST_CASE("JSON patch")
                 CHECK_THROWS_WITH_AS(j.patch(patch), "[json.exception.parse_error.105] parse error: operation 'test' must have member 'value'", json::parse_error&);
 #endif
             }
+
+            SECTION("missing 'value' and nonexisting path")
+            {
+                // the missing location fails the test; the absent "value"
+                // member is not reported instead
+                json const j = {{"foo", 1}};
+                json const patch = {{{"op", "test"}, {"path", "/bar"}}};
+#if JSON_DIAGNOSTICS
+                CHECK_THROWS_WITH_AS(j.patch(patch), "[json.exception.other_error.501] (/0) unsuccessful: {\"op\":\"test\",\"path\":\"/bar\"}", json::other_error&);
+#else
+                CHECK_THROWS_WITH_AS(j.patch(patch), "[json.exception.other_error.501] unsuccessful: {\"op\":\"test\",\"path\":\"/bar\"}", json::other_error&);
+#endif
+            }
         }
     }
 
