@@ -5,15 +5,16 @@
 
 <!-- Before publishing: set the date to the release date, and measure every number of this post again with the v3.13.0
      tag (Appendix G describes the setup; tests/benchmarks/json_view/others/README.md has the commands of the
-     comparison), including the line counts in "The price". The numbers below are from develop 322063822f, measured
-     11-23: the suite on the M1 Max and on the Intel MacBook Pro, the timeline (the 28 commits after 11-07, with twelve
-     earlier ones as a check; the older points are from 10-27, 11-03 and 11-07), the compile times (5 rounds), Appendix
-     D (9 runs; the probe programs were written again from the descriptions in the table, so their inputs differ in
-     detail from the earlier ones), the stream gap, the allocator check, and the comparison: on the Mac with Apple clang
-     (2 runs), GCC 16 and Clang 23 (1 run each) and Rust (1 run), on x86-64 with GCC 16.2, GCC 13.4, Clang 23 and Rust
-     (2 runs each, on an EC2 c7i.metal-24xl, 11-25; ~/perf-work/aws has the scripts), the held-out files and
-     JSONTestSuite on both. Not measured again: the check with link-time optimization in "Conformance" (Appendix E,
-     11-03) and the numbers the theme sections quote from pull requests. -->
+     comparison), including the line counts in "The price". The numbers below are from develop a3e89e57fe, measured
+     12-17 (harness in ~/.cache/claude-code/json/blog-remeasure): the suite on the M1 Max (rounds started below a load
+     of 5 and repeated above 8), the timeline (the 37 commits after 11-23, with fourteen earlier ones as a check; the
+     older points are from 10-27, 11-03, 11-07 and 11-23), the compile times (2 × 5 rounds), Appendix D (9 runs), the stream
+     gap, the allocator check, and the comparison: on the Mac with Apple clang (2 runs), GCC 16 and Clang 23 (1 run
+     each) and Rust (1 run), on x86-64 with GCC 16.2, GCC 13.4, Clang 23 and Rust (2 runs each, Rust 1, on an EC2
+     c7i.metal-24xl), the held-out files and JSONTestSuite on both. The Intel MacBook Pro check
+     (Appendix B's Intel column and the Intel numbers in the text) ran again on 12-18 with the same develop. Not
+     measured again: the check with link-time optimization in "Conformance" (Appendix E, 11-03) and the numbers the
+     theme sections quote from pull requests. -->
 
 Since 2016, the [README](https://github.com/nlohmann/json#readme) of this library has said this about speed:
 
@@ -22,11 +23,11 @@ Since 2016, the [README](https://github.com/nlohmann/json#readme) of this librar
 
 That sentence is still true, but the gap is a lot smaller now. Swap the 3.12.0 header for the 3.13.0 one, recompile, and
 the 184 benchmarks of the library's own suite run 3.3× as fast on an Apple M1 Max (geometric mean; 3.3× on an Intel
-MacBook Pro from 2016). Not a line of your code changes. Parsing typical documents got 3.5–5.0× as fast, and writing
-them 2.9–6.6×. The new version also adds [`json_document`](../../features/json_view/index.md), a second way to hold a parsed
+MacBook Pro from 2016). Not a line of your code changes. Parsing typical documents got 3.7–5.2× as fast, and writing
+them 3.0–7.0×. The new version also adds [`json_document`](../../features/json_view/index.md), a second way to hold a parsed
 document, which competes with the fastest C++ and Rust JSON libraries; [How it compares](#how-it-compares) has the
-numbers, including where it loses. The price is compile time: two small example programs take 41–64% longer to compile.
-A precompiled header or a C++20 module wins back most or all of that in debug builds, and 42–93% of it in
+numbers, including where it loses. The price is compile time: two small example programs take 36–72% longer to compile.
+A precompiled header or a C++20 module wins back most or all of that in debug builds, and 40–91% of it in
 optimized builds ([The price](#the-price)).
 
 This post is about *how*. Hardly any of the techniques are new: we borrowed them from
@@ -71,13 +72,13 @@ The rows above are chosen to show the range. All 184 benchmarks of the suite:
 --8<-- "images/perf_blog_distribution.svg"
 </div>
 
-<p class="nj-caption" markdown>How many of the suite's 184 benchmarks got how much faster. The two below 1× copy
-`citm_catalog.json` and `twitter.json` without destroying the copy (0.94× and 0.97×). Every row is in [Appendix
+<p class="nj-caption" markdown>How many of the suite's 184 benchmarks got how much faster. The one below 1× copies
+`citm_catalog.json` without destroying the copy (0.95×). Every row is in [Appendix
 B](#b-3120-against-3130).</p>
 
 The median benchmark got 3.0× as fast. On an Intel MacBook Pro (Skylake), the median is 3.1×, but parsing
-floating-point numbers gained more (`canada.json` 7.1× instead of 4.0×) and writing integers less (`dump()` 1.5–2.2×
-instead of 2.2–3.8×); [Appendix B](#b-3120-against-3130) has both columns. Copying and comparing values gained the
+floating-point numbers gained more (`canada.json` 7.2× instead of 4.0×) and writing integers less (`dump()` 1.7–2.6×
+instead of 2.3–3.9×); [Appendix B](#b-3120-against-3130) has both columns. Copying and comparing values gained the
 least, and the largest gains come from fixing algorithms rather than tuning them (theme
 <a class="nj-theme" href="#theme-7" title="theme 7">7</a>).
 
@@ -107,7 +108,7 @@ Eight themes did most of the work:
 ## Where the time went: a timeline
 
 The suite compares two points. To see which change did what, we compiled one small benchmark against the header of each
-of the 386 commits on `develop` that changed `json.hpp` or `json_view.hpp` from 3.12.0 to 3.13.0, and ran all of them
+of the 423 commits on `develop` that changed `json.hpp` or `json_view.hpp` from 3.12.0 to 3.13.0, and ran all of them
 interleaved. Four of the eight workloads we followed:
 
 - `parse()` of `citm_catalog.json`: the lexer's structure and whitespace handling, and building many small objects;
@@ -134,7 +135,7 @@ larger steps mean something.
 </div>
 </div>
 
-<p class="nj-caption" markdown>Speedup over 3.12.0 after each of the 386 commits that changed the headers, from 3.12.0
+<p class="nj-caption" markdown>Speedup over 3.12.0 after each of the 423 commits that changed the headers, from 3.12.0
 (left) to 3.13.0 (right). More is better; each point is the median of 4 runs of one build, taken in
 random order (with 4 runs, the mean of the two middle ones). The badges are theme numbers; "U" is a UTF-8 check that
 came and went. The other four workloads, and every labeled step with its pull request and size, are in [Appendix
@@ -321,7 +322,7 @@ exactly what the lexer consumes, so the stream is left where it was before. On a
 `std::ifstream` took 1.8–2.5× as long as reading the file into a string and parsing that, in the pull request's
 measurement before the change, and 9–16% longer after it. Since then, parsing a string got faster still, because the
 fused parser of [One loop instead of two](#one-loop-instead-of-two) needs input in one block of memory, so a stream now
-takes 22–37% longer than the string again (the file read with one `read()`, parsing `twitter.json`,
+takes 29–37% longer than the string again (the file read with one `read()`, parsing `twitter.json`,
 `citm_catalog.json`, and `canada.json`).
 
 ### `FILE*`
@@ -804,7 +805,7 @@ was parsed. Now all open arrays share one stack of elements; when an array of up
 at its exact size from a range of move iterators, one allocation. `ordered_json` objects collect up to 32 members the
 same way, with a linear duplicate-key check over that short slice, and larger objects get a side table of hashes for
 that check from 64 members on. An `ordered_json` object with very many members went from 43 million instructions to 1.9
-million, and `ordered_json` now parses 7–13% *faster* than `json` in our suite (and as fast on `canada.json`), since
+million, and `ordered_json` now parses 8–15% *faster* than `json` in our suite (and as fast on `canada.json`), since
 `json`'s `std::map` still allocates a node per member. The binary readers know their sizes up front and use a separate
 handler without the stack; sharing it had made them 5–12% slower with GCC.
 
@@ -1140,7 +1141,7 @@ the tail as one 8-byte store.</p>
 
 The table is a table because Clang vectorized the equivalent comparisons into slower code, and the unconditional 8-byte
 store is why `reserve()` asks for 9 bytes per integer. Writing an array of small signed integers as CBOR, which had not
-gotten faster before, is now 4.2× as fast as with 3.12.0 with Clang on an M1 Max, and was 2.8× as fast with GCC 13 on
+gotten faster before, is now 4.3× as fast as with 3.12.0 with Clang on an M1 Max, and was 2.8× as fast with GCC 13 on
 x86-64 when the change was made. One more lesson from these changes: the loop over an array is a separate function that
 is never inlined. Inlined into the function that writes any value, its register needs made every call of that function
 save more registers, once per nested value, which cost `citm_catalog.json` 13%.
@@ -1241,8 +1242,8 @@ arrays in a hash set of key slices, and `patch()` by resuming each operation fro
 one. Both lookups compared whole prefixes, which made them quadratic in the length of a single key or path, where 3.12.0
 was linear: on `develop`, an `unflatten()` of one key of 100,000 `/0` tokens took 2.4 seconds, and two `test` operations
 whose paths of 200,000 tokens share the first 100,000 took 1.2 seconds. [#6076][6076] and [#6077][6077] made both linear
-again before the release. The patch is now 4.4× as fast as with 3.12.0 (2.4 against 10.6 ms); `unflatten()` of the long
-key still takes 1.7× as long (12.2 against 7.3 ms), the price of the tree of long prefixes that lets the result ignore
+again before the release. The patch is now 4.3× as fast as with 3.12.0 (2.5 against 10.5 ms); `unflatten()` of the long
+key still takes 1.7× as long (12.2 against 7.2 ms), the price of the tree of long prefixes that lets the result ignore
 the key order.
 
 ## <span class="nj-theme">8</span> Build a different data structure { #theme-8 }
@@ -1405,14 +1406,14 @@ operating system. It is not neutral in every detail, though:
 - The string has 64 bytes of spare capacity, so simdjson, which reads up to 64 bytes past the end, can use it without a
   copy. A program would load the file into such a buffer in the first place.
 - yyjson, RapidJSON, and simd-json can parse in place, which changes the buffer. So every call gets a fresh copy of the
-  string, and the copy counts toward their time: about 9 µs for `twitter.json` on the Mac, and about 20 µs on x86-64,
+  string, and the copy counts toward their time: about 11 µs for `twitter.json` on the Mac, and about 20 µs on x86-64,
   where fresh memory costs page faults. yyjson's normal read makes the same copy internally, which is why both ways take
   about as long. A server that validates a request and then passes it on needs the copy. A program that reads a file
   into a buffer it owns can skip it, so we also timed the in-place ways with the copy made before the timer starts. On
-  the Mac, yyjson then comes 3–4% closer, and on `twitter.json` it selects 1.5% faster than `json_document` and sums as
-  fast. On x86-64, it then takes 1.08–1.10× `json_document`'s time in *sum*.
+  the Mac, yyjson then comes 3–5% closer, and on `twitter.json` it selects 1.1% faster than `json_document` and sums as
+  fast. On x86-64, it then takes 1.16–1.19× `json_document`'s time in *sum*.
 - `json_document` reads the string in place and keeps pointing into it. A document that owns its text
-  ([`parse_copy()`](../../api/basic_json_document/parse_copy.md)) costs one copy more: 3–5% on the Mac.
+  ([`parse_copy()`](../../api/basic_json_document/parse_copy.md)) costs one copy more: 2–7% on the Mac.
 - Reading from files and streams is not part of the comparison.
 
 ```mermaid
@@ -1462,7 +1463,7 @@ lists only x86-64 Linux; we show it on the Mac anyway.</p>
 
 On the Apple M1 Max, among the ways that reject all four broken inputs, `json_document` has the lowest mean on the four
 files in all six use cases, and yyjson is the next library in every column; in *validate*, `json::accept()` comes in
-between (1.40× against yyjson's 1.42×). That includes editing, where the editable document is
+between (1.38× against yyjson's 1.43×). That includes editing, where the editable document is
 faster than yyjson's mutable document: the speed doesn't depend on being read-only.
 
 Some caveats belong next to that:
@@ -1472,30 +1473,30 @@ Some caveats belong next to that:
   `jeopardy.json`.
 - **Floats are converted only when read.** That helps `json_document` in *validate* and *select* on `canada.json`, where
   most others convert 111,080 floats nobody looks at. Libraries that can skip the conversion use that mode there, but
-  only Boost.JSON gains much: it validates `canada.json` in 48% of the time. *sum* reads every number, so it is the fair
+  only Boost.JSON gains much: it validates `canada.json` in 47% of the time. *sum* reads every number, so it is the fair
   comparison for floats; there, `json_document` is still slightly ahead of yyjson.
 - **Checking less pays in *select*.** If the input needn't be checked fully, simdjson's On-Demand API and Glaze reading
-  into structs select in 0.76× and 0.83× `json_document`'s time (Glaze is faster only on `citm_catalog.json` and
-  `canada.json`), and in 0.44× and 0.64–0.68× on x86-64: the right halves of the *select* column.
+  into structs select in 0.76× and 0.82× `json_document`'s time (Glaze is faster only on `citm_catalog.json` and
+  `canada.json`), and in 0.47–0.48× and 0.68–0.72× on x86-64: the right halves of the *select* column.
 - **Indentation.** Two of the four files are indented, which theme
   <a class="nj-theme" href="#theme-2" title="theme 2">2</a> helps. On minified copies of `twitter.json` and
-  `citm_catalog.json`, yyjson comes closer in *sum* (1.11 → 1.03) and hardly in *validate* (1.27 → 1.26), and
+  `citm_catalog.json`, yyjson comes closer in *sum* (1.11 → 1.02) and hardly in *validate* (1.28 → 1.27), and
   `json_document` stays first.
 - **Number text can be copied.** With [`number_format::source`](../../api/basic_json_view/number_format.md),
   `json_document` writes each number by copying its text instead of formatting it, and yyjson and RapidJSON can read
   numbers as text and write them back unchanged. The output keeps the source's spelling of each number, which is all a
-  minifier needs. It makes writing `canada.json` with `json_document` 4.1× as fast and minifying it 1.9× as fast; the
+  minifier needs. It makes writing `canada.json` with `json_document` 4.4× as fast and minifying it 2.0× as fast; the
   "N" halves of *edit*, *minify*, and *write* show it.
 - **Small documents.** On a 2.5 KB message, the fastest libraries take about a microsecond on the Mac and 0.7–1.1 on
-  x86-64. yyjson sums it 4% faster than `json_document` on the Mac and validates it in 1.06× its time. On x86-64,
-  simdjson sums it 18–25% faster with GCC, and with GCC 16 simdjson and yyjson also validate it 13% faster.
+  x86-64. yyjson sums it 4% faster than `json_document` on the Mac and validates it in 1.05× its time. On x86-64,
+  simdjson sums it 22% faster with GCC, and with GCC 16 simdjson and yyjson also validate it 9–12% faster.
 
 ### Reading into structs
 
 A view can be converted into your own types with the same [`from_json()`](../../features/arbitrary_types.md) as `json`,
 including the ones the [`NLOHMANN_DEFINE_TYPE_*`](../../api/macros/nlohmann_define_type_non_intrusive.md) macros
 generate. That is as fast as picking the fields by hand from the view; only for the many small records of
-`jeopardy.json` does it take 24% longer. On the Mac, Glaze, serde_json, and Boost.JSON's `parse_into`, reading into the
+`jeopardy.json` does it take 23% longer. On the Mac, Glaze, serde_json, and Boost.JSON's `parse_into`, reading into the
 same structs and checking everything, take 1.7×, 2.3×, and 3.1× as long (geometric mean over the four files). On a
 `json` value, reading into the structs takes about as long as `json::parse()` alone.
 
@@ -1504,15 +1505,15 @@ same structs and checking everything, take 1.7×, 2.3×, and 3.1× as long (geom
 And nlohmann/json without `json_document`? `json` builds a tree of separate allocations, and it shows: for *select*,
 *edit*, and *minify* it takes several times as long as `json_document`, like Boost.JSON and RapidJSON. Where no tree is
 needed, the fused parser ([One loop instead of two](#one-loop-instead-of-two)) puts it among the fastest:
-[`json::accept()`](../../api/basic_json/accept.md) validates the four files in 1.40× `json_document`'s time on the Mac,
-ahead of every other library, and a SAX handler sums them in 1.35×, behind only yyjson and simdjson. Boost.JSON takes
-1.8× and 1.5× as long as `json` there, and 1.4× and 1.3–1.4× on x86-64. `dump()` writes faster than Boost.JSON,
+[`json::accept()`](../../api/basic_json/accept.md) validates the four files in 1.38× `json_document`'s time on the Mac,
+ahead of every other library, and a SAX handler sums them in 1.34×, behind only yyjson and simdjson. Boost.JSON takes
+1.9× and 1.5× as long as `json` there, and 1.4–1.5× and 1.3–1.5× on x86-64. `dump()` writes faster than Boost.JSON,
 RapidJSON and serde_json, and about as fast as Glaze.
 
 Much of Boost.JSON's lead in building a tree comes from its allocator: here it builds the tree in a
-`monotonic_resource`, an arena that is freed in one go, which saves it 30–41%. With its default allocator, which
+`monotonic_resource`, an arena that is freed in one go, which saves it 29–43%. With its default allocator, which
 allocates every string, array, and object on its own as `json` does, `boost::json::parse()` with precise numbers takes
-11% longer than `json::parse()` on `twitter.json`, 19% longer on `citm_catalog.json`, and about as long (1% longer) on
+14% longer than `json::parse()` on `twitter.json`, 22% longer on `citm_catalog.json`, and about as long (0.3% longer) on
 `canada.json` (on the Mac, freeing the tree included).
 
 ### Results on x86-64
@@ -1534,31 +1535,32 @@ the figure above. Less is better; hover over or tap a cell for the times and the
 23 are in [Appendix E](#e-comparison-with-other-libraries).</p>
 
 `json_document` has the lowest mean in five of the six columns with GCC and in all six with Clang. The exception is
-*sum* with GCC, where simdjson takes 0.81–0.85× its time; with Clang, `json_document` is 4% ahead of simdjson. Between
-two runs, a library's time relative to `json_document`'s moved by 2.9–5.8% at the 95th percentile (3.0% on the Mac). In
-*validate*, the next ways are simdjson's at 1.40–1.48× and `json::accept()` at 1.46–1.50×, which builds nothing either
-([One loop instead of two](#one-loop-instead-of-two)); validating no longer builds an index (theme
+*sum* with GCC, where simdjson takes 0.86–0.90× its time; with Clang, `json_document` is 13% ahead of simdjson. Between
+two runs, a library's time relative to `json_document`'s moved by 2.8–4.0% at the 95th percentile (1.8% on the Mac). In
+*validate*, the next ways are `json::accept()` at 1.35–1.45×, which builds nothing either ([One loop instead of
+two](#one-loop-instead-of-two)), and simdjson's at 1.41–1.48×; validating no longer builds an index (theme
 <a class="nj-theme" href="#theme-8" title="theme 8">8</a>). If every library may reuse its parser, simdjson comes within
 1.09–1.16×. Behind those means, `json_document` loses on single files:
 
-- **simdjson with AVX-512, on `twitter.json`.** With every compiler, simdjson validates `twitter.json` in 0.77–0.81×
-  `json_document`'s time, sums it in 0.77–0.84×, and selects from it in 0.73–0.81× (the minified copy alike). It also
-  selects from `citm_catalog.json` in 0.82–0.92×. With GCC, its On-Demand API sums `citm_catalog.json` in 0.72–0.78×
-  and `canada.json` in 0.88–0.99×. On `canada.json`, `json_document` validates and selects fastest with every compiler,
+- **simdjson with AVX-512, on `twitter.json`.** With every compiler, simdjson validates `twitter.json` in 0.75–0.81×
+  `json_document`'s time, sums it in 0.75–0.84×, and selects from it in 0.75–0.83× (the minified copy alike). It also
+  selects from `citm_catalog.json` in 0.82–0.91×. With GCC, its On-Demand API sums `citm_catalog.json` in 0.71–0.77×
+  and `canada.json` in 0.87–0.98×. On `canada.json`, `json_document` validates and selects fastest with every compiler,
   and on `jeopardy.json` it validates faster than a fresh simdjson parser.
 - **Fresh large documents.** For the 56 MB `jeopardy.json`, a fresh document needs a fresh 52 MB index, and on Linux the
-  page faults of that much new memory are a large part of the time: copying the file into fresh memory alone takes about
-  half as long as `json_document`'s parse. Boost.JSON's SAX parser and sonic-rs, which build nothing, sum it in
-  0.69–0.91× the time, and `json`'s SAX handler in 0.76–0.83×; sonic-rs also selects from it into structs in 0.86–0.87×.
-  Reusing the document cuts `json_document`'s time by 31–32%, to 31–32 ms, about as fast as sonic-rs's 32 ms.
-  Validating needs no index: `json_document::accept()` takes 23 ms, `json::accept()` 24–25 ms, sonic-rs 34 ms, and a
-  fresh simdjson parser 48–49 ms; only simdjson's reused parser is faster, at 17–19 ms. On the Mac, a fresh document
-  costs hardly more than a reused one.
-- **The minified `citm_catalog.json`.** Without the indentation, Boost.JSON's SAX parser sums it in 0.78–0.84×
-  `json_document`'s time, and `json`'s SAX handler and yyjson in 0.84–0.95×.
+  page faults of that much new memory are a large part of the time. Since [#6160][6160], `json_document` asks Linux for
+  transparent huge pages for large indexes and arenas, which made a fresh parse of `jeopardy.json` 21% faster in the
+  pull request's measurement; summing it with a fresh document now takes 34–35 ms, against 46 ms in our earlier run. sonic-rs, which builds nothing, still sums it in 0.93–0.94× the
+  time; Boost.JSON's SAX parser now takes 1.15–1.23× as long, and `json`'s SAX handler 0.99–1.10×. Reusing the document
+  cuts `json_document`'s time by 12%, to 30–31 ms, a little faster than sonic-rs's 32 ms. Validating needs no index:
+  `json_document::accept()` takes 23 ms, `json::accept()` 24–25 ms, sonic-rs 35 ms, and a fresh simdjson parser 48–49
+  ms; only simdjson's reused parser is faster, at 17–19 ms. On the Mac, a fresh document costs hardly more than a reused
+  one.
+- **The minified `citm_catalog.json`.** Without the indentation, Boost.JSON's SAX parser sums it in 0.81–0.85×
+  `json_document`'s time, and `json`'s SAX handler and yyjson in 0.83–0.94×.
 
-The rest is close: yyjson sums and selects from the minified `twitter.json` and `citm_catalog.json` 2–13% faster with
-GCC, and writes `canada.json` 2% faster with GCC 16.
+The rest is close: yyjson sums and selects from the minified `twitter.json` and `citm_catalog.json` 3–12% faster with
+GCC, sonic-cpp writes `jeopardy.json` 1–6% faster, and yyjson writes `canada.json` 2% faster with GCC 16.
 
 The full tables, with each library's variants, are in [Appendix E](#e-comparison-with-other-libraries).
 
@@ -1567,8 +1569,8 @@ The full tables, with each library's variants, are in [Appendix E](#e-comparison
 The four files are the ones 3.13.0 was tuned on, so we also ran *validate*, *sum*, *minify*, and *write* on the 19 other
 files of simdjson's [`jsonexamples`](https://github.com/simdjson/simdjson-data/tree/master/jsonexamples). By geometric
 mean, `json_document` stays the fastest in *minify* and *write* on every compiler, and in *validate* and *sum* on the
-Mac. On x86-64, simdjson with AVX-512 sums them in 0.73–0.87× its time and validates them in 0.94× and 0.98× with GCC 16
-and GCC 13; with Clang, `json_document` validates them 2% faster. `json::accept()` validates them in 1.4–1.5× the time
+Mac. On x86-64, simdjson with AVX-512 sums them in 0.74–0.90× its time and validates them in 0.93× and 0.99× with GCC 16
+and GCC 13; with Clang, `json_document` validates them 3% faster. `json::accept()` validates them in 1.3–1.4× the time
 of `json_document` on x86-64. File by file, for *validate*:
 
 <div class="nj-fig-wrap" markdown>
@@ -1579,11 +1581,12 @@ of `json_document` on x86-64. File by file, for *validate*:
 fastest other library's, per file; below 1.0× it is the fastest. Less is better. The right column names the next library
 on x86-64 (GCC 16.2).</p>
 
-On the Mac, `json_document` validates 18 of the 19 files fastest; simdjson validates `apache_builds` 9% faster. On
+On the Mac, `json_document` validates 18 of the 19 files fastest; simdjson validates `apache_builds` 10% faster. On
 x86-64, simdjson's AVX-512 kernel validates 11–12 of them faster, up to 1.6× as fast (`random` and `apache_builds`),
-yyjson `google_maps_api_compact_response` and Boost.JSON `numbers`. `json_document` stays the fastest on five files with
-every compiler (six with GCC 13): by 1.3–1.8× on the number-heavy `mesh`, `marine_ik`, `gsoc-2018`, and
-`semanticscholar-corpus`, whose floats it converts only when read, and by 2–11% on `mesh.pretty`. On the virtual server
+yyjson `google_maps_api_compact_response`, Boost.JSON `numbers`, and, with Clang, Glaze `mesh.pretty`. `json_document`
+stays the fastest on five files with every compiler (six with GCC 13): by 1.3–1.8× on the number-heavy `mesh`,
+`marine_ik`, `gsoc-2018`, and `semanticscholar-corpus`, whose floats it converts only when read, and by 2–9% on
+`mesh.pretty` with GCC and `twitterescaped` with Clang and GCC 13. On the virtual server
 without AVX-512 that we measured on before, a Haswell-class CPU, `json_document` validated all 19 files fastest with GCC
 16 and Clang 23 and 18 with GCC 13. Before validating without an index (theme <a class="nj-theme" href="#theme-8"
 title="theme 8">8</a>) and skipping fraction digits 16 bytes at a time (theme <a class="nj-theme" href="#theme-2"
@@ -1619,8 +1622,8 @@ the pull requests that tried them.</p>
 
 ## The price
 
-None of this is free at compile time. `json.hpp` grew from 25,526 to 49,106 lines (`json_view.hpp` is a separate header
-of 12,053 lines that you only pay for if you include it). To see what that means for a program, we compiled two small
+None of this is free at compile time. `json.hpp` grew from 25,526 to 50,212 lines (`json_view.hpp` is a separate header
+of 12,638 lines that you only pay for if you include it). To see what that means for a program, we compiled two small
 ones with both versions:
 
 - `count_numbers` reads `twitter.json` and adds up all of its numbers, like the *sum* use case in [How it
@@ -1636,20 +1639,20 @@ header and as a C++20 module, in a debug build (`-O0`) and an optimized one (`-O
 </div>
 
 <p class="nj-caption" markdown>How much longer or shorter each program takes to compile than with 3.12.0, less is
-better: Apple clang 21 and GCC 16.2, CPU time of the compiler, median of 5 interleaved runs, C++20, Apple M1 Max. The
-one-off cost of building the precompiled header or the module is not included. Hover over a bar for the time in
-milliseconds; [Appendix G](#g-how-we-measured) has all times, the programs, and the commands.</p>
+better: Apple clang 21 and GCC 16.2, CPU time of the compiler, mean of two medians of 5 interleaved runs, C++20, Apple
+M1 Max. The one-off cost of building the precompiled header or the module is not included. Hover over a bar for the time
+in milliseconds; [Appendix G](#g-how-we-measured) has all times, the programs, and the commands.</p>
 
-3.13.0 takes 41–64% longer to compile these programs. A good part of that is reading the header, and a precompiled
+3.13.0 takes 36–72% longer to compile these programs. A good part of that is reading the header, and a precompiled
 header or a module does that once instead of in every translation unit:
 
 - **In debug builds,** which are what you wait for while you edit, a precompiled 3.13.0 compiles faster than 3.12.0 with
-  Apple clang, and within 10–13% of it with GCC.
+  Apple clang, and within 8–11% of it with GCC.
 - **In optimized builds,** less of the increase goes away, because the optimizer still works through all the code a
-  program instantiates. A precompiled header or a module wins back 42–93% of it.
-- **The one-off cost** is 0.9 s (Apple clang) or 2.5 s (GCC) to build the precompiled header, and 1.5–1.6 s or 2.4 s to
+  program instantiates. A precompiled header or a module wins back 40–91% of it.
+- **The one-off cost** is 0.9 s (Apple clang) or 2.3 s (GCC) to build the precompiled header, and 1.4 s or 2.4 s to
   build the module, once per set of compiler flags. A precompiled header pays for itself after two to four translation
-  units, a module after three to five.
+  units, a module after three to six.
 - **Modules have caveats.** Apple clang needs `-fcxx-modules`, [module support](../../features/modules.md) still depends
   heavily on the compiler version, and macros don't cross a module boundary: with `import nlohmann.json;`, the
   `NLOHMANN_DEFINE_TYPE_*` macros aren't available, which is why `server_config` writes `to_json()` and `from_json()` by
@@ -1716,7 +1719,14 @@ I thank the people who sent or shaped pull requests:
 - [@avionicharshit-byte](https://github.com/avionicharshit-byte) made `diff()` linear for shrinking arrays;
 - [@mvanslobbe](https://github.com/mvanslobbe) sped up the parser's separator check;
 - [@alexprabhat99](https://github.com/alexprabhat99) removed the temporary values behind CBOR and MessagePack object
-  keys.
+  keys;
+- [@Krishna221308](https://github.com/Krishna221308) simplified the mask of the word-at-a-time string scans;
+- [@chaosreload](https://github.com/chaosreload) added an ASCII skip to the UTF-8 checks of strings;
+- [@santhiprakash](https://github.com/santhiprakash) made reading large `ordered_json` objects from binary formats
+  linear;
+- [@yss25](https://github.com/yss25) reused string storage in `json_view::get_to`, unescaped JSON Pointer tokens in
+  place, and sped up `count()`, `back()` and unordered maps of views;
+- [@jarchit27](https://github.com/jarchit27) made the editor's `set` and `erase` reuse the object hash index.
 
 `twitter.json`, `citm_catalog.json` and `canada.json` come from Milo Yip's
 [nativejson-benchmark](https://github.com/miloyip/nativejson-benchmark) (MIT).
@@ -1744,24 +1754,24 @@ The rows of the first chart:
 
 | workload | 3.12.0 | 3.13.0 | speedup | Intel |
 | --- | --: | --: | --: | --: |
-| `json::parse()` of `twitter.json` | 3.19 ms | 0.902 ms | 3.5× | 2.9× |
-| `json::parse()` of `citm_catalog.json` | 7.31 ms | 1.45 ms | 5.0× | 4.0× |
-| `json::parse()` of `canada.json` | 15.1 ms | 3.73 ms | 4.0× | 7.1× |
-| `json::parse()` of `canada.json`, indented by 4 spaces | 33.7 ms | 4.55 ms | 7.4× | 8.5× |
-| `ordered_json::parse()` of `citm_catalog.json` | 10.9 ms | 1.34 ms | 8.1× | 8.2× |
-| `json::parse()` of `twitter.json` from an `std::ifstream` | 3.35 ms | 1.36 ms | 2.5× | 2.3× |
-| `json::parse()` of `citm_catalog.json` from a `FILE*` | 34.8 ms | 2.34 ms | 14.9× | 10.3× |
-| `json::accept()` of `citm_catalog.json` | 6.38 ms | 0.474 ms | 13.5× | 14.6× |
-| `dump()` of `twitter.json` | 1.40 ms | 0.212 ms | 6.6× | 6.0× |
-| `dump()` of `canada.json` | 6.69 ms | 2.30 ms | 2.9× | 3.4× |
-| `dump(4)` of `citm_catalog.json` | 1.93 ms | 0.415 ms | 4.6× | 3.9× |
-| `to_cbor()` of `twitter.json` | 0.638 ms | 0.140 ms | 4.5× | 6.6× |
-| `from_cbor()` of `twitter.json` from memory | 3.05 ms | 0.865 ms | 3.5× | 3.3× |
-| `from_cbor()` of `twitter.json` from a `FILE*` | 9.84 ms | 1.06 ms | 9.3× | 8.6× |
-| `diff()` of `canada.json` with every eighth scalar changed | 38.1 ms | 3.74 ms | 10.2× | 11.3× |
-| iterating over every value of `canada.json` | 0.871 ms | 0.427 ms | 2.0× | 1.91× |
-| copying `citm_catalog.json` and destroying the copy | 1.62 ms | 1.47 ms | 1.10× | 1.09× |
-| `==` of `citm_catalog.json` and a copy | 0.258 ms | 0.255 ms | 1.01× | 0.90× |
+| `json::parse()` of `twitter.json` | 3.23 ms | 0.865 ms | 3.7× | 2.9× |
+| `json::parse()` of `citm_catalog.json` | 7.33 ms | 1.42 ms | 5.2× | 4.2× |
+| `json::parse()` of `canada.json` | 15.1 ms | 3.74 ms | 4.0× | 7.2× |
+| `json::parse()` of `canada.json`, indented by 4 spaces | 34.0 ms | 4.55 ms | 7.5× | 8.7× |
+| `ordered_json::parse()` of `citm_catalog.json` | 11.0 ms | 1.31 ms | 8.4× | 8.3× |
+| `json::parse()` of `twitter.json` from an `std::ifstream` | 3.39 ms | 1.39 ms | 2.4× | 2.3× |
+| `json::parse()` of `citm_catalog.json` from a `FILE*` | 34.8 ms | 2.36 ms | 14.8× | 16.2× |
+| `json::accept()` of `citm_catalog.json` | 6.44 ms | 0.473 ms | 13.6× | 14.5× |
+| `dump()` of `twitter.json` | 1.41 ms | 0.200 ms | 7.0× | 6.5× |
+| `dump()` of `canada.json` | 6.78 ms | 2.24 ms | 3.0× | 3.6× |
+| `dump(4)` of `citm_catalog.json` | 1.94 ms | 0.403 ms | 4.8× | 4.3× |
+| `to_cbor()` of `twitter.json` | 0.639 ms | 0.144 ms | 4.4× | 6.7× |
+| `from_cbor()` of `twitter.json` from memory | 3.07 ms | 0.870 ms | 3.5× | 3.1× |
+| `from_cbor()` of `twitter.json` from a `FILE*` | 9.98 ms | 1.09 ms | 9.1× | 8.4× |
+| `diff()` of `canada.json` with every eighth scalar changed | 38.6 ms | 3.74 ms | 10.3× | 11.0× |
+| iterating over every value of `canada.json` | 0.877 ms | 0.448 ms | 1.96× | 1.81× |
+| copying `citm_catalog.json` and destroying the copy | 1.63 ms | 1.47 ms | 1.11× | 1.07× |
+| `==` of `citm_catalog.json` and a copy | 0.261 ms | 0.258 ms | 1.01× | 0.98× |
 
 <p class="nj-table-caption" markdown>Time per call with 3.12.0 and 3.13.0, Google Benchmark suite on an Apple M1 Max,
 median of 12 runs; the speedup is the old time divided by the new one. The Intel column is the speedup on the Intel
@@ -1772,190 +1782,190 @@ the timer for that).</p>
 
     | benchmark | 3.12.0 | 3.13.0 | speedup | Intel |
     | --- | --: | --: | --: | --: |
-    | `Accept/canada` | 12.7 ms | 1.32 ms | 9.59× | 27.3× |
-    | `Accept/citm_catalog` | 6.38 ms | 474 µs | 13.5× | 14.6× |
-    | `Accept/floats` | 113 ms | 17.2 ms | 6.60× | 17.6× |
-    | `Accept/jeopardy` | 217 ms | 27.7 ms | 7.81× | 11.7× |
-    | `Accept/signed_ints` | 115 ms | 23.3 ms | 4.94× | 6.08× |
-    | `Accept/small_signed_ints` | 56.3 ms | 13.2 ms | 4.25× | 5.86× |
-    | `Accept/twitter` | 2.47 ms | 233 µs | 10.6× | 15.4× |
-    | `Accept/unsigned_ints` | 114 ms | 22.9 ms | 4.99× | 6.31× |
-    | `BinaryToCbor/1024` | 310 ns | 104 ns | 3.00× | 3.80× |
-    | `BinaryToCbor/128` | 255 ns | 114 ns | 2.24× | 2.23× |
-    | `BinaryToCbor/16384` | 982 ns | 411 ns | 2.39× | 3.41× |
-    | `BinaryToCbor/16` | 245 ns | 48.3 ns | 5.08× | 6.14× |
-    | `BinaryToCbor/2048` | 330 ns | 122 ns | 2.70× | 3.64× |
-    | `BinaryToCbor/256` | 276 ns | 89.5 ns | 3.08× | 3.19× |
-    | `BinaryToCbor/32768` | 1.58 µs | 801 ns | 1.97× | 1.89× |
-    | `BinaryToCbor/32` | 255 ns | 49.7 ns | 5.13× | 6.07× |
-    | `BinaryToCbor/4096` | 408 ns | 169 ns | 2.41× | 3.51× |
-    | `BinaryToCbor/512` | 293 ns | 98.3 ns | 2.98× | 3.00× |
-    | `BinaryToCbor/64` | 258 ns | 83.4 ns | 3.09× | 3.73× |
-    | `BinaryToCbor/8192` | 514 ns | 248 ns | 2.07× | 3.31× |
-    | `BinaryToCbor/8` | 247 ns | 48.7 ns | 5.07× | 6.07× |
-    | `Copy/canada` | 3.67 ms | 2.92 ms | 1.26× | 1.19× |
-    | `Copy/citm_catalog` | 1.62 ms | 1.47 ms | 1.10× | 1.09× |
-    | `Copy/twitter` | 800 µs | 726 µs | 1.10× | 1.08× |
-    | `CopyAssign/canada` | 3.73 ms | 2.95 ms | 1.26× | 1.18× |
-    | `CopyAssign/citm_catalog` | 1.66 ms | 1.50 ms | 1.10× | 1.14× |
-    | `CopyAssign/twitter` | 810 µs | 768 µs | 1.05× | 1.06× |
-    | `CopyOnly/canada` | 1.53 ms | 1.53 ms | 1.00× | 0.985× |
-    | `CopyOnly/citm_catalog` | 745 µs | 795 µs | 0.938× | 0.951× |
-    | `CopyOnly/twitter` | 398 µs | 411 µs | 0.969× | 0.996× |
-    | `CopyRing/canada` | 3.73 ms | 2.94 ms | 1.27× | 1.16× |
-    | `CopyRing/citm_catalog` | 1.71 ms | 1.55 ms | 1.10× | 1.20× |
-    | `CopyRing/twitter` | 859 µs | 799 µs | 1.07× | 1.11× |
-    | `DestroyOnly/canada` | 2.14 ms | 1.38 ms | 1.55× | 1.36× |
-    | `DestroyOnly/citm_catalog` | 879 µs | 679 µs | 1.29× | 1.20× |
-    | `DestroyOnly/twitter` | 401 µs | 326 µs | 1.23× | 1.15× |
-    | `Diff/canada` | 38.1 ms | 3.74 ms | 10.2× | 11.3× |
-    | `Diff/citm_catalog` | 6.81 ms | 1.09 ms | 6.27× | 7.92× |
-    | `Diff/twitter` | 4.86 ms | 640 µs | 7.59× | 8.66× |
-    | `Dump/canada / -` | 6.69 ms | 2.30 ms | 2.91× | 3.36× |
-    | `Dump/canada / 4` | 8.86 ms | 3.03 ms | 2.92× | 2.99× |
-    | `Dump/citm_catalog / -` | 1.38 ms | 292 µs | 4.74× | 4.06× |
-    | `Dump/citm_catalog / 4` | 1.93 ms | 415 µs | 4.64× | 3.88× |
-    | `Dump/floats / -` | 63.1 ms | 23.6 ms | 2.67× | 2.60× |
-    | `Dump/floats / 4` | 71.0 ms | 24.6 ms | 2.89× | 2.77× |
-    | `Dump/jeopardy / -` | 201 ms | 31.2 ms | 6.44× | 3.68× |
-    | `Dump/jeopardy / 4` | 219 ms | 34.5 ms | 6.35× | 2.59× |
-    | `Dump/signed_ints / -` | 23.6 ms | 10.7 ms | 2.21× | 1.46× |
-    | `Dump/signed_ints / 4` | 31.8 ms | 11.2 ms | 2.83× | 2.00× |
-    | `Dump/small_signed_ints / -` | 17.8 ms | 7.93 ms | 2.25× | 1.78× |
-    | `Dump/small_signed_ints / 4` | 24.9 ms | 8.73 ms | 2.85× | 2.10× |
-    | `Dump/twitter / -` | 1.40 ms | 212 µs | 6.58× | 5.96× |
-    | `Dump/twitter / 4` | 1.58 ms | 249 µs | 6.36× | 5.47× |
-    | `Dump/unsigned_ints / -` | 23.5 ms | 8.05 ms | 2.91× | 1.58× |
-    | `Dump/unsigned_ints / 4` | 31.7 ms | 8.42 ms | 3.76× | 2.17× |
-    | `Equal/canada` | 456 µs | 333 µs | 1.37× | 1.23× |
-    | `Equal/citm_catalog` | 258 µs | 255 µs | 1.01× | 0.896× |
-    | `Equal/twitter` | 137 µs | 128 µs | 1.07× | 1.03× |
-    | `Flatten/canada` | 28.5 ms | 11.3 ms | 2.52× | 2.61× |
-    | `Flatten/citm_catalog` | 6.40 ms | 2.99 ms | 2.14× | 2.45× |
-    | `Flatten/twitter` | 3.48 ms | 2.04 ms | 1.70× | 2.18× |
-    | `FlattenOrdered/citm_catalog` | 255 ms | 1.40 ms | 182× | 211× |
-    | `FlattenOrdered/twitter` | 49.6 ms | 863 µs | 57.6× | 55.4× |
-    | `FromBinaryBuffer/bjdata / canada` | 8.10 ms | 4.08 ms | 1.99× | 2.06× |
-    | `FromBinaryBuffer/bjdata / twitter` | 3.13 ms | 873 µs | 3.58× | 3.13× |
-    | `FromBinaryBuffer/bjdata_optimized / canada` | 8.58 ms | 2.41 ms | 3.56× | 3.51× |
-    | `FromBinaryBuffer/bjdata_optimized / twitter` | 3.13 ms | 866 µs | 3.61× | 3.16× |
-    | `FromBinaryBuffer/bson / canada` | 9.28 ms | 4.35 ms | 2.14× | 2.13× |
-    | `FromBinaryBuffer/bson / citm_catalog` | 3.87 ms | 1.59 ms | 2.44× | 2.64× |
-    | `FromBinaryBuffer/bson / twitter` | 3.08 ms | 892 µs | 3.45× | 3.24× |
-    | `FromBinaryBuffer/cbor / canada` | 8.26 ms | 2.10 ms | 3.93× | 3.87× |
-    | `FromBinaryBuffer/cbor / citm_catalog` | 3.69 ms | 1.34 ms | 2.76× | 3.03× |
-    | `FromBinaryBuffer/cbor / floats` | 28.9 ms | 5.39 ms | 5.37× | 3.66× |
-    | `FromBinaryBuffer/cbor / jeopardy` | 354 ms | 101 ms | 3.51× | 3.80× |
-    | `FromBinaryBuffer/cbor / signed_ints` | 35.6 ms | 9.76 ms | 3.64× | 2.53× |
-    | `FromBinaryBuffer/cbor / twitter` | 3.05 ms | 865 µs | 3.52× | 3.25× |
-    | `FromBinaryBuffer/msgpack / canada` | 8.24 ms | 2.10 ms | 3.93× | 3.92× |
-    | `FromBinaryBuffer/msgpack / citm_catalog` | 3.71 ms | 1.29 ms | 2.88× | 3.07× |
-    | `FromBinaryBuffer/msgpack / jeopardy` | 356 ms | 93.7 ms | 3.80× | 3.98× |
-    | `FromBinaryBuffer/msgpack / twitter` | 3.03 ms | 831 µs | 3.65× | 3.27× |
-    | `FromBinaryBuffer/ubjson / canada` | 8.10 ms | 4.14 ms | 1.96× | 2.12× |
-    | `FromBinaryBuffer/ubjson / citm_catalog` | 3.84 ms | 1.63 ms | 2.36× | 2.57× |
-    | `FromBinaryBuffer/ubjson / jeopardy` | 366 ms | 99.4 ms | 3.68× | 3.71× |
-    | `FromBinaryBuffer/ubjson / twitter` | 3.12 ms | 872 µs | 3.58× | 3.17× |
-    | `FromBinaryBuffer/ubjson_optimized / canada` | 8.45 ms | 2.38 ms | 3.55× | 3.53× |
-    | `FromBinaryBuffer/ubjson_optimized / twitter` | 3.10 ms | 860 µs | 3.61× | 3.16× |
-    | `FromBinaryFile/bjdata / twitter` | 10.4 ms | 1.46 ms | 7.12× | 7.22× |
-    | `FromBinaryFile/bson / twitter` | 10.2 ms | 1.23 ms | 8.30× | 8.17× |
-    | `FromBinaryFile/cbor / canada` | 14.2 ms | 2.42 ms | 5.89× | 5.71× |
-    | `FromBinaryFile/cbor / twitter` | 9.84 ms | 1.06 ms | 9.31× | 8.65× |
-    | `FromBinaryFile/ubjson / canada` | 13.5 ms | 6.35 ms | 2.13× | 2.50× |
-    | `FromBinaryFile/ubjson / twitter` | 10.4 ms | 1.44 ms | 7.20× | 7.26× |
-    | `FromBinaryShape/containers / bjdata` | 14.1 ms | 7.07 ms | 1.99× | 1.98× |
-    | `FromBinaryShape/containers / bson` | 16.6 ms | 7.72 ms | 2.15× | 2.14× |
-    | `FromBinaryShape/containers / cbor` | 13.8 ms | 3.95 ms | 3.49× | 3.56× |
-    | `FromBinaryShape/containers / msgpack` | 13.8 ms | 3.95 ms | 3.48× | 3.56× |
-    | `FromBinaryShape/containers / ubjson_optimized` | 14.7 ms | 4.44 ms | 3.32× | 3.23× |
-    | `FromBinaryShape/containers / ubjson` | 14.0 ms | 7.04 ms | 1.99× | 2.00× |
-    | `FromBinaryShape/nested / bjdata` | 95.6 µs | 37.9 µs | 2.52× | 2.56× |
-    | `FromBinaryShape/nested / bson` | 102 µs | 42.2 µs | 2.41× | 2.53× |
-    | `FromBinaryShape/nested / cbor` | 93.7 µs | 35.2 µs | 2.66× | 2.68× |
-    | `FromBinaryShape/nested / msgpack` | 92.2 µs | 34.8 µs | 2.65× | 2.65× |
-    | `FromBinaryShape/nested / ubjson` | 96.1 µs | 37.9 µs | 2.53× | 2.61× |
-    | `FromBinaryShape/scalars / bjdata` | 24.5 ms | 11.2 ms | 2.19× | 2.19× |
-    | `FromBinaryShape/scalars / cbor` | 25.6 ms | 5.56 ms | 4.60× | 3.72× |
-    | `FromBinaryShape/scalars / msgpack` | 24.3 ms | 5.38 ms | 4.52× | 3.59× |
-    | `FromBinaryShape/scalars / ubjson` | 24.6 ms | 11.1 ms | 2.21× | 2.01× |
-    | `FromBinaryShape/singles / msgpack` | 9.80 ms | 3.84 ms | 2.55× | 2.75× |
-    | `FromBinaryShape/singles / cbor` | 9.80 ms | 3.85 ms | 2.55× | 2.69× |
-    | `FromCborChunkedString/10000 chunks` | 90.1 µs | 61.2 µs | 1.47× | 1.45× |
-    | `FromMsgpack/canada` | 14.4 ms | 2.41 ms | 5.99× | 5.59× |
-    | `FromMsgpack/citm_catalog` | 8.92 ms | 1.65 ms | 5.40× | 5.81× |
-    | `FromMsgpack/floats` | 59.5 ms | 27.9 ms | 2.13× | 2.87× |
-    | `FromMsgpack/jeopardy` | 1.14 s | 112 ms | 10.2× | 10.4× |
-    | `FromMsgpack/signed_ints` | 62.3 ms | 32.7 ms | 1.91× | 2.46× |
-    | `FromMsgpack/small_signed_ints` | 62.9 ms | 33.7 ms | 1.86× | 2.42× |
-    | `FromMsgpack/twitter` | 9.92 ms | 1000 µs | 9.92× | 8.95× |
-    | `FromMsgpack/unsigned_ints` | 55.6 ms | 28.1 ms | 1.98× | 2.83× |
-    | `GetArray<std::array<int, 1000>>` | 2.23 µs | 640 ns | 3.49× | 5.78× |
-    | `GetArray<std::deque<int>>` | 8.12 µs | 1.16 µs | 6.97× | 4.40× |
-    | `GetArray<std::set<int>>` | 58.2 µs | 41.5 µs | 1.40× | 1.33× |
-    | `GetArray<std::vector<int>>` | 6.67 µs | 668 ns | 9.98× | 4.00× |
-    | `GetMap/citm_catalog` | 3.40 ms | 2.43 ms | 1.40× | 1.49× |
-    | `GetVectorDouble/floats` | 6.68 ms | 659 µs | 10.1× | 2.93× |
-    | `GetVectorInt/signed_ints` | 8.00 ms | 3.39 ms | 2.36× | 1.96× |
-    | `Iterate/canada` | 871 µs | 427 µs | 2.04× | 1.91× |
-    | `Iterate/citm_catalog` | 299 µs | 147 µs | 2.04× | 1.62× |
-    | `Iterate/twitter` | 87.8 µs | 57.1 µs | 1.54× | 1.33× |
-    | `JsonPointerAt/citm_catalog` | 1.84 ms | 1.15 ms | 1.60× | 1.45× |
-    | `JsonPointerAt/twitter` | 791 µs | 593 µs | 1.33× | 1.11× |
-    | `JsonPointerContains/citm_catalog` | 2.70 ms | 1.24 ms | 2.17× | 2.37× |
-    | `JsonPointerContains/twitter` | 1.29 ms | 610 µs | 2.12× | 1.97× |
-    | `JsonPointerParse/citm_catalog` | 5.70 ms | 2.22 ms | 2.57× | 3.64× |
-    | `JsonPointerParse/twitter` | 2.45 ms | 1.00 ms | 2.45× | 3.12× |
-    | `JsonPointerToString/citm_catalog` | 6.58 ms | 1.91 ms | 3.45× | 4.29× |
-    | `JsonPointerToString/twitter` | 2.14 ms | 812 µs | 2.63× | 2.64× |
-    | `ParseFILE/canada` | 52.3 ms | 5.95 ms | 8.80× | 8.91× |
-    | `ParseFILE/citm_catalog` | 34.8 ms | 2.34 ms | 14.9× | 10.3× |
-    | `ParseFILE/twitter` | 13.6 ms | 1.31 ms | 10.4× | 7.95× |
-    | `ParseFile/canada` | 17.4 ms | 6.24 ms | 2.80× | 4.76× |
-    | `ParseFile/citm_catalog` | 7.73 ms | 2.44 ms | 3.17× | 2.95× |
-    | `ParseFile/floats` | 128 ms | 48.2 ms | 2.66× | 5.72× |
-    | `ParseFile/jeopardy` | 330 ms | 158 ms | 2.09× | 2.18× |
-    | `ParseFile/signed_ints` | 126 ms | 46.0 ms | 2.74× | 3.23× |
-    | `ParseFile/small_signed_ints` | 63.7 ms | 33.2 ms | 1.92× | 2.56× |
-    | `ParseFile/twitter` | 3.35 ms | 1.36 ms | 2.47× | 2.35× |
-    | `ParseFile/unsigned_ints` | 122 ms | 47.4 ms | 2.57× | 3.07× |
-    | `ParseIndented/canada / 4` | 33.7 ms | 4.55 ms | 7.40× | 8.52× |
-    | `ParseIndented/citm_catalog / 4` | 7.26 ms | 1.46 ms | 4.96× | 4.06× |
-    | `ParseIndented/jeopardy / 4` | 337 ms | 113 ms | 2.97× | 2.79× |
-    | `ParseIndented/twitter / 4` | 3.59 ms | 956 µs | 3.76× | 2.82× |
-    | `ParseStreamValues/ndjson` | 7.13 ms | 3.75 ms | 1.90× | 2.00× |
-    | `ParseStreamValues/numbers` | 1.92 ms | 385 µs | 4.99× | 5.90× |
-    | `ParseString/canada` | 15.1 ms | 3.73 ms | 4.05× | 7.05× |
-    | `ParseString/citm_catalog` | 7.31 ms | 1.45 ms | 5.05× | 4.04× |
-    | `ParseString/floats` | 119 ms | 24.5 ms | 4.85× | 9.44× |
-    | `ParseString/jeopardy` | 304 ms | 112 ms | 2.72× | 2.73× |
-    | `ParseString/signed_ints` | 120 ms | 29.0 ms | 4.15× | 4.36× |
-    | `ParseString/small_signed_ints` | 60.7 ms | 17.7 ms | 3.43× | 3.64× |
-    | `ParseString/twitter` | 3.19 ms | 902 µs | 3.53× | 2.92× |
-    | `ParseString/unsigned_ints` | 119 ms | 28.4 ms | 4.18× | 4.34× |
-    | `ParseStringOrdered/canada` | 15.0 ms | 3.77 ms | 3.99× | 7.20× |
-    | `ParseStringOrdered/citm_catalog` | 10.9 ms | 1.34 ms | 8.11× | 8.20× |
-    | `ParseStringOrdered/jeopardy` | 360 ms | 98.0 ms | 3.68× | 3.82× |
-    | `ParseStringOrdered/twitter` | 4.36 ms | 792 µs | 5.50× | 6.07× |
-    | `Patch/canada` | 10.0 ms | 3.40 ms | 2.94× | 2.42× |
-    | `Patch/citm_catalog` | 2.55 ms | 1.64 ms | 1.56× | 1.41× |
-    | `Patch/twitter` | 1.47 ms | 870 µs | 1.69× | 1.47× |
-    | `SaxParse/canada` | 12.8 ms | 2.52 ms | 5.08× | 11.6× |
-    | `SaxParse/citm_catalog` | 6.40 ms | 652 µs | 9.83× | 9.37× |
-    | `SaxParse/twitter` | 2.48 ms | 333 µs | 7.44× | 8.16× |
-    | `ToCbor/canada` | 1.37 ms | 559 µs | 2.45× | 2.18× |
-    | `ToCbor/citm_catalog` | 1.03 ms | 253 µs | 4.06× | 5.67× |
-    | `ToCbor/floats` | 8.90 ms | 1.84 ms | 4.83× | 2.32× |
-    | `ToCbor/jeopardy` | 71.6 ms | 20.5 ms | 3.49× | 2.93× |
-    | `ToCbor/signed_ints` | 11.3 ms | 2.73 ms | 4.15× | 2.13× |
-    | `ToCbor/small_signed_ints` | 10.2 ms | 2.38 ms | 4.30× | 3.00× |
-    | `ToCbor/twitter` | 638 µs | 140 µs | 4.54× | 6.63× |
-    | `ToCbor/unsigned_ints` | 8.02 ms | 2.74 ms | 2.93× | 1.65× |
-    | `ToJsonStrings/copy` | 5.86 ms | 5.59 ms | 1.05× | 1.07× |
-    | `ToJsonStrings/move` | 5.84 ms | 3.06 ms | 1.91× | 1.86× |
-    | `Unflatten/canada` | 41.2 ms | 11.0 ms | 3.73× | 4.29× |
-    | `Unflatten/citm_catalog` | 9.79 ms | 3.61 ms | 2.71× | 3.28× |
-    | `Unflatten/twitter` | 4.64 ms | 2.19 ms | 2.12× | 2.34× |
+    | `Accept/canada` | 12.8 ms | 1.29 ms | 9.90× | 28.0× |
+    | `Accept/citm_catalog` | 6.44 ms | 473 µs | 13.6× | 14.5× |
+    | `Accept/floats` | 114 ms | 17.2 ms | 6.63× | 15.9× |
+    | `Accept/jeopardy` | 219 ms | 28.1 ms | 7.79× | 11.5× |
+    | `Accept/signed_ints` | 116 ms | 23.2 ms | 4.98× | 6.33× |
+    | `Accept/small_signed_ints` | 56.7 ms | 13.4 ms | 4.24× | 5.87× |
+    | `Accept/twitter` | 2.49 ms | 232 µs | 10.7× | 13.9× |
+    | `Accept/unsigned_ints` | 115 ms | 23.1 ms | 4.97× | 6.67× |
+    | `BinaryToCbor/1024` | 313 ns | 107 ns | 2.92× | 3.77× |
+    | `BinaryToCbor/128` | 256 ns | 116 ns | 2.20× | 2.28× |
+    | `BinaryToCbor/16384` | 979 ns | 417 ns | 2.35× | 3.53× |
+    | `BinaryToCbor/16` | 248 ns | 49.7 ns | 4.98× | 6.32× |
+    | `BinaryToCbor/2048` | 342 ns | 126 ns | 2.71× | 3.69× |
+    | `BinaryToCbor/256` | 279 ns | 91.3 ns | 3.06× | 3.28× |
+    | `BinaryToCbor/32768` | 1.60 µs | 857 ns | 1.87× | 2.16× |
+    | `BinaryToCbor/32` | 251 ns | 50.7 ns | 4.96× | 6.11× |
+    | `BinaryToCbor/4096` | 407 ns | 172 ns | 2.37× | 3.55× |
+    | `BinaryToCbor/512` | 309 ns | 101 ns | 3.05× | 2.97× |
+    | `BinaryToCbor/64` | 255 ns | 84.7 ns | 3.01× | 3.77× |
+    | `BinaryToCbor/8192` | 531 ns | 251 ns | 2.11× | 3.38× |
+    | `BinaryToCbor/8` | 245 ns | 49.5 ns | 4.96× | 6.11× |
+    | `Copy/canada` | 3.69 ms | 2.91 ms | 1.27× | 1.16× |
+    | `Copy/citm_catalog` | 1.63 ms | 1.47 ms | 1.11× | 1.07× |
+    | `Copy/twitter` | 811 µs | 735 µs | 1.10× | 1.08× |
+    | `CopyAssign/canada` | 3.73 ms | 2.96 ms | 1.26× | 1.17× |
+    | `CopyAssign/citm_catalog` | 1.66 ms | 1.52 ms | 1.10× | 1.11× |
+    | `CopyAssign/twitter` | 816 µs | 758 µs | 1.08× | 1.07× |
+    | `CopyOnly/canada` | 1.54 ms | 1.54 ms | 1.00× | 0.975× |
+    | `CopyOnly/citm_catalog` | 752 µs | 795 µs | 0.946× | 0.942× |
+    | `CopyOnly/twitter` | 406 µs | 406 µs | 1.00× | 1.01× |
+    | `CopyRing/canada` | 3.73 ms | 2.95 ms | 1.26× | 1.18× |
+    | `CopyRing/citm_catalog` | 1.72 ms | 1.58 ms | 1.09× | 1.15× |
+    | `CopyRing/twitter` | 870 µs | 800 µs | 1.09× | 1.09× |
+    | `DestroyOnly/canada` | 2.15 ms | 1.39 ms | 1.55× | 1.35× |
+    | `DestroyOnly/citm_catalog` | 889 µs | 685 µs | 1.30× | 1.18× |
+    | `DestroyOnly/twitter` | 403 µs | 327 µs | 1.23× | 1.14× |
+    | `Diff/canada` | 38.6 ms | 3.74 ms | 10.3× | 11.0× |
+    | `Diff/citm_catalog` | 6.85 ms | 1.10 ms | 6.24× | 7.97× |
+    | `Diff/twitter` | 4.91 ms | 646 µs | 7.60× | 8.98× |
+    | `Dump/canada / -` | 6.78 ms | 2.24 ms | 3.03× | 3.63× |
+    | `Dump/canada / 4` | 9.00 ms | 2.99 ms | 3.02× | 3.07× |
+    | `Dump/citm_catalog / -` | 1.39 ms | 281 µs | 4.95× | 4.28× |
+    | `Dump/citm_catalog / 4` | 1.94 ms | 403 µs | 4.81× | 4.31× |
+    | `Dump/floats / -` | 63.9 ms | 23.6 ms | 2.71× | 2.73× |
+    | `Dump/floats / 4` | 72.3 ms | 24.5 ms | 2.94× | 2.89× |
+    | `Dump/jeopardy / -` | 203 ms | 30.1 ms | 6.74× | 4.80× |
+    | `Dump/jeopardy / 4` | 221 ms | 33.7 ms | 6.56× | 3.34× |
+    | `Dump/signed_ints / -` | 23.9 ms | 10.5 ms | 2.27× | 1.69× |
+    | `Dump/signed_ints / 4` | 32.4 ms | 11.0 ms | 2.93× | 2.31× |
+    | `Dump/small_signed_ints / -` | 18.0 ms | 7.93 ms | 2.27× | 1.82× |
+    | `Dump/small_signed_ints / 4` | 25.3 ms | 8.53 ms | 2.97× | 2.47× |
+    | `Dump/twitter / -` | 1.41 ms | 200 µs | 7.04× | 6.47× |
+    | `Dump/twitter / 4` | 1.60 ms | 229 µs | 6.97× | 6.16× |
+    | `Dump/unsigned_ints / -` | 23.8 ms | 7.81 ms | 3.05× | 1.88× |
+    | `Dump/unsigned_ints / 4` | 32.0 ms | 8.28 ms | 3.87× | 2.59× |
+    | `Equal/canada` | 458 µs | 340 µs | 1.35× | 1.10× |
+    | `Equal/citm_catalog` | 261 µs | 258 µs | 1.01× | 0.984× |
+    | `Equal/twitter` | 138 µs | 129 µs | 1.07× | 1.10× |
+    | `Flatten/canada` | 28.7 ms | 11.2 ms | 2.57× | 2.64× |
+    | `Flatten/citm_catalog` | 6.46 ms | 3.02 ms | 2.14× | 2.49× |
+    | `Flatten/twitter` | 3.52 ms | 2.05 ms | 1.72× | 2.20× |
+    | `FlattenOrdered/citm_catalog` | 255 ms | 1.40 ms | 183× | 209× |
+    | `FlattenOrdered/twitter` | 49.9 ms | 877 µs | 56.9× | 55.5× |
+    | `FromBinaryBuffer/bjdata / canada` | 8.13 ms | 4.25 ms | 1.92× | 2.01× |
+    | `FromBinaryBuffer/bjdata / twitter` | 3.14 ms | 885 µs | 3.55× | 3.04× |
+    | `FromBinaryBuffer/bjdata_optimized / canada` | 8.58 ms | 2.44 ms | 3.52× | 3.53× |
+    | `FromBinaryBuffer/bjdata_optimized / twitter` | 3.15 ms | 879 µs | 3.59× | 3.13× |
+    | `FromBinaryBuffer/bson / canada` | 9.32 ms | 4.58 ms | 2.04× | 2.13× |
+    | `FromBinaryBuffer/bson / citm_catalog` | 3.89 ms | 1.70 ms | 2.29× | 2.68× |
+    | `FromBinaryBuffer/bson / twitter` | 3.11 ms | 935 µs | 3.33× | 3.16× |
+    | `FromBinaryBuffer/cbor / canada` | 8.31 ms | 2.11 ms | 3.93× | 3.84× |
+    | `FromBinaryBuffer/cbor / citm_catalog` | 3.70 ms | 1.32 ms | 2.81× | 3.00× |
+    | `FromBinaryBuffer/cbor / floats` | 29.2 ms | 5.41 ms | 5.40× | 3.85× |
+    | `FromBinaryBuffer/cbor / jeopardy` | 360 ms | 99.3 ms | 3.62× | 3.70× |
+    | `FromBinaryBuffer/cbor / signed_ints` | 36.0 ms | 9.74 ms | 3.70× | 2.52× |
+    | `FromBinaryBuffer/cbor / twitter` | 3.07 ms | 870 µs | 3.52× | 3.07× |
+    | `FromBinaryBuffer/msgpack / canada` | 8.28 ms | 2.10 ms | 3.95× | 3.90× |
+    | `FromBinaryBuffer/msgpack / citm_catalog` | 3.70 ms | 1.29 ms | 2.87× | 3.06× |
+    | `FromBinaryBuffer/msgpack / jeopardy` | 357 ms | 95.0 ms | 3.75× | 3.84× |
+    | `FromBinaryBuffer/msgpack / twitter` | 3.06 ms | 846 µs | 3.61× | 3.20× |
+    | `FromBinaryBuffer/ubjson / canada` | 8.15 ms | 4.24 ms | 1.92× | 2.08× |
+    | `FromBinaryBuffer/ubjson / citm_catalog` | 3.82 ms | 1.64 ms | 2.32× | 2.52× |
+    | `FromBinaryBuffer/ubjson / jeopardy` | 367 ms | 100 ms | 3.66× | 3.65× |
+    | `FromBinaryBuffer/ubjson / twitter` | 3.15 ms | 881 µs | 3.57× | 3.04× |
+    | `FromBinaryBuffer/ubjson_optimized / canada` | 8.44 ms | 2.40 ms | 3.52× | 3.54× |
+    | `FromBinaryBuffer/ubjson_optimized / twitter` | 3.15 ms | 868 µs | 3.63× | 3.11× |
+    | `FromBinaryFile/bjdata / twitter` | 10.5 ms | 1.49 ms | 7.05× | 7.28× |
+    | `FromBinaryFile/bson / twitter` | 10.2 ms | 1.26 ms | 8.09× | 8.09× |
+    | `FromBinaryFile/cbor / canada` | 14.4 ms | 2.47 ms | 5.84× | 5.72× |
+    | `FromBinaryFile/cbor / twitter` | 9.98 ms | 1.09 ms | 9.12× | 8.43× |
+    | `FromBinaryFile/ubjson / canada` | 13.7 ms | 6.46 ms | 2.11× | 2.50× |
+    | `FromBinaryFile/ubjson / twitter` | 10.5 ms | 1.49 ms | 7.03× | 7.25× |
+    | `FromBinaryShape/containers / bjdata` | 14.4 ms | 7.05 ms | 2.04× | 2.00× |
+    | `FromBinaryShape/containers / bson` | 17.2 ms | 7.83 ms | 2.20× | 2.13× |
+    | `FromBinaryShape/containers / cbor` | 13.8 ms | 4.01 ms | 3.45× | 3.42× |
+    | `FromBinaryShape/containers / msgpack` | 13.8 ms | 3.93 ms | 3.52× | 3.45× |
+    | `FromBinaryShape/containers / ubjson_optimized` | 14.9 ms | 4.53 ms | 3.29× | 3.19× |
+    | `FromBinaryShape/containers / ubjson` | 14.4 ms | 7.15 ms | 2.01× | 2.00× |
+    | `FromBinaryShape/nested / bjdata` | 95.5 µs | 38.3 µs | 2.50× | 2.56× |
+    | `FromBinaryShape/nested / bson` | 102 µs | 43.3 µs | 2.35× | 2.49× |
+    | `FromBinaryShape/nested / cbor` | 93.8 µs | 35.4 µs | 2.65× | 2.59× |
+    | `FromBinaryShape/nested / msgpack` | 91.3 µs | 35.2 µs | 2.60× | 2.60× |
+    | `FromBinaryShape/nested / ubjson` | 95.3 µs | 38.2 µs | 2.49× | 2.56× |
+    | `FromBinaryShape/scalars / bjdata` | 24.8 ms | 11.5 ms | 2.16× | 2.18× |
+    | `FromBinaryShape/scalars / cbor` | 25.7 ms | 5.60 ms | 4.58× | 3.84× |
+    | `FromBinaryShape/scalars / msgpack` | 24.5 ms | 5.43 ms | 4.52× | 3.72× |
+    | `FromBinaryShape/scalars / ubjson` | 24.8 ms | 11.5 ms | 2.15× | 1.97× |
+    | `FromBinaryShape/singles / msgpack` | 9.86 ms | 3.94 ms | 2.51× | 2.69× |
+    | `FromBinaryShape/singles / cbor` | 9.81 ms | 3.96 ms | 2.48× | 2.64× |
+    | `FromCborChunkedString/10000 chunks` | 90.8 µs | 61.5 µs | 1.48× | 1.60× |
+    | `FromMsgpack/canada` | 14.3 ms | 2.38 ms | 6.03× | 5.73× |
+    | `FromMsgpack/citm_catalog` | 9.02 ms | 1.66 ms | 5.44× | 5.74× |
+    | `FromMsgpack/floats` | 59.7 ms | 28.5 ms | 2.10× | 2.84× |
+    | `FromMsgpack/jeopardy` | 1.14 s | 115 ms | 9.93× | 10.2× |
+    | `FromMsgpack/signed_ints` | 63.5 ms | 32.8 ms | 1.94× | 2.51× |
+    | `FromMsgpack/small_signed_ints` | 63.2 ms | 33.7 ms | 1.88× | 2.44× |
+    | `FromMsgpack/twitter` | 9.92 ms | 1.00 ms | 9.88× | 8.68× |
+    | `FromMsgpack/unsigned_ints` | 56.5 ms | 27.9 ms | 2.02× | 2.86× |
+    | `GetArray<std::array<int, 1000>>` | 2.24 µs | 646 ns | 3.47× | 3.95× |
+    | `GetArray<std::deque<int>>` | 8.21 µs | 1.17 µs | 7.05× | 3.25× |
+    | `GetArray<std::set<int>>` | 59.3 µs | 41.9 µs | 1.42× | 1.33× |
+    | `GetArray<std::vector<int>>` | 6.70 µs | 672 ns | 9.98× | 5.11× |
+    | `GetMap/citm_catalog` | 3.41 ms | 2.43 ms | 1.40× | 1.42× |
+    | `GetVectorDouble/floats` | 6.73 ms | 651 µs | 10.3× | 3.07× |
+    | `GetVectorInt/signed_ints` | 8.03 ms | 3.47 ms | 2.31× | 2.11× |
+    | `Iterate/canada` | 877 µs | 448 µs | 1.96× | 1.81× |
+    | `Iterate/citm_catalog` | 300 µs | 156 µs | 1.92× | 1.64× |
+    | `Iterate/twitter` | 89.1 µs | 56.9 µs | 1.57× | 1.34× |
+    | `JsonPointerAt/citm_catalog` | 1.85 ms | 1.14 ms | 1.63× | 1.48× |
+    | `JsonPointerAt/twitter` | 795 µs | 585 µs | 1.36× | 1.06× |
+    | `JsonPointerContains/citm_catalog` | 2.73 ms | 1.25 ms | 2.18× | 2.43× |
+    | `JsonPointerContains/twitter` | 1.32 ms | 610 µs | 2.17× | 1.96× |
+    | `JsonPointerParse/citm_catalog` | 5.77 ms | 2.20 ms | 2.62× | 3.70× |
+    | `JsonPointerParse/twitter` | 2.49 ms | 1.00 ms | 2.48× | 3.21× |
+    | `JsonPointerToString/citm_catalog` | 6.61 ms | 1.91 ms | 3.46× | 4.58× |
+    | `JsonPointerToString/twitter` | 2.15 ms | 817 µs | 2.63× | 2.74× |
+    | `ParseFILE/canada` | 52.9 ms | 5.97 ms | 8.86× | 11.7× |
+    | `ParseFILE/citm_catalog` | 34.8 ms | 2.36 ms | 14.8× | 16.2× |
+    | `ParseFILE/twitter` | 13.7 ms | 1.36 ms | 10.1× | 10.2× |
+    | `ParseFile/canada` | 17.4 ms | 6.16 ms | 2.83× | 4.83× |
+    | `ParseFile/citm_catalog` | 7.91 ms | 2.57 ms | 3.08× | 3.00× |
+    | `ParseFile/floats` | 130 ms | 49.4 ms | 2.62× | 5.79× |
+    | `ParseFile/jeopardy` | 328 ms | 158 ms | 2.08× | 2.24× |
+    | `ParseFile/signed_ints` | 128 ms | 47.0 ms | 2.71× | 3.51× |
+    | `ParseFile/small_signed_ints` | 64.1 ms | 33.1 ms | 1.94× | 2.63× |
+    | `ParseFile/twitter` | 3.39 ms | 1.39 ms | 2.44× | 2.34× |
+    | `ParseFile/unsigned_ints` | 124 ms | 46.6 ms | 2.65× | 3.52× |
+    | `ParseIndented/canada / 4` | 34.0 ms | 4.55 ms | 7.46× | 8.68× |
+    | `ParseIndented/citm_catalog / 4` | 7.24 ms | 1.42 ms | 5.10× | 4.17× |
+    | `ParseIndented/jeopardy / 4` | 337 ms | 111 ms | 3.05× | 2.91× |
+    | `ParseIndented/twitter / 4` | 3.62 ms | 919 µs | 3.94× | 2.83× |
+    | `ParseStreamValues/ndjson` | 7.12 ms | 3.72 ms | 1.91× | 2.06× |
+    | `ParseStreamValues/numbers` | 1.90 ms | 387 µs | 4.89× | 6.16× |
+    | `ParseString/canada` | 15.1 ms | 3.74 ms | 4.05× | 7.16× |
+    | `ParseString/citm_catalog` | 7.33 ms | 1.42 ms | 5.16× | 4.22× |
+    | `ParseString/floats` | 120 ms | 24.7 ms | 4.84× | 9.77× |
+    | `ParseString/jeopardy` | 306 ms | 107 ms | 2.87× | 2.87× |
+    | `ParseString/signed_ints` | 121 ms | 28.9 ms | 4.17× | 4.23× |
+    | `ParseString/small_signed_ints` | 60.8 ms | 17.8 ms | 3.41× | 3.66× |
+    | `ParseString/twitter` | 3.23 ms | 865 µs | 3.74× | 2.92× |
+    | `ParseString/unsigned_ints` | 120 ms | 28.5 ms | 4.20× | 4.91× |
+    | `ParseStringOrdered/canada` | 15.2 ms | 3.79 ms | 4.01× | 7.11× |
+    | `ParseStringOrdered/citm_catalog` | 11.0 ms | 1.31 ms | 8.40× | 8.33× |
+    | `ParseStringOrdered/jeopardy` | 365 ms | 94.7 ms | 3.86× | 4.06× |
+    | `ParseStringOrdered/twitter` | 4.40 ms | 737 µs | 5.97× | 7.05× |
+    | `Patch/canada` | 10.1 ms | 3.41 ms | 2.96× | 2.47× |
+    | `Patch/citm_catalog` | 2.55 ms | 1.63 ms | 1.57× | 1.41× |
+    | `Patch/twitter` | 1.49 ms | 872 µs | 1.71× | 1.48× |
+    | `SaxParse/canada` | 12.9 ms | 2.54 ms | 5.06× | 11.8× |
+    | `SaxParse/citm_catalog` | 6.45 ms | 665 µs | 9.70× | 9.14× |
+    | `SaxParse/twitter` | 2.50 ms | 337 µs | 7.40× | 8.14× |
+    | `ToCbor/canada` | 1.38 ms | 550 µs | 2.52× | 2.28× |
+    | `ToCbor/citm_catalog` | 1.03 ms | 257 µs | 4.00× | 5.72× |
+    | `ToCbor/floats` | 8.98 ms | 1.84 ms | 4.87× | 2.60× |
+    | `ToCbor/jeopardy` | 71.7 ms | 21.0 ms | 3.41× | 3.17× |
+    | `ToCbor/signed_ints` | 11.5 ms | 2.74 ms | 4.18× | 2.27× |
+    | `ToCbor/small_signed_ints` | 10.3 ms | 2.38 ms | 4.33× | 3.08× |
+    | `ToCbor/twitter` | 639 µs | 144 µs | 4.44× | 6.68× |
+    | `ToCbor/unsigned_ints` | 8.07 ms | 2.75 ms | 2.94× | 1.79× |
+    | `ToJsonStrings/copy` | 5.90 ms | 5.59 ms | 1.05× | 1.05× |
+    | `ToJsonStrings/move` | 5.90 ms | 3.05 ms | 1.93× | 1.79× |
+    | `Unflatten/canada` | 41.2 ms | 10.9 ms | 3.79× | 4.35× |
+    | `Unflatten/citm_catalog` | 9.81 ms | 3.59 ms | 2.73× | 3.27× |
+    | `Unflatten/twitter` | 4.64 ms | 2.24 ms | 2.08× | 2.37× |
 
 ### C. The timeline
 
@@ -2037,15 +2047,15 @@ pull request, against the commit before it.
 
 | operation | 3.12.0 | 3.13.0 | speedup | cause | PR |
 | --- | --: | --: | --: | --- | --- |
-| `diff()` of an array of 64,000 numbers against an empty array | 4,131 ms | 11.2 ms | 369× | each `remove` was inserted at the front of the patch | [#5461][5461] |
-| `diff()` of an array of 20,000 objects against every second one of them | 134 ms | 7.16 ms | 19× | the same | [#5461][5461] |
-| `parse()` with a callback that rejects half of 32,000 objects | 826 ms | 7.67 ms | 108× | each rejected value was searched for from the start of its parent | [#5457][5457] |
-| `<` on two equal values nested 24 levels deep (C++11 to C++17) | 53.8 ms | 0.004 ms | exponential | `std::vector`'s `<` asks `a < b` and `b < a`, and both recurse | [#5390][5390] |
-| `<` on `citm_catalog.json` and a copy, 10× (C++11 to C++17) | 270 ms | 3.78 ms | 71× | the same | [#5390][5390] |
-| `flatten()` of `citm_catalog.json` as `ordered_json` | 261 ms | 1.59 ms | 164× | every new key was looked up linearly | [#5834][5834] |
-| `to_bson()` of a value nested 200 levels deep, 100× | 19.6 ms | 0.392 ms | 50× | each document's size was computed by walking everything below it again | [#5553][5553], [#5979][5979] |
-| 100,000 × `push_back()` on an `ordered_json` with [`JSON_DIAGNOSTICS`](../../api/macros/json_diagnostics.md) | 1,515 ms | 0.936 ms | 1,619× | every insert re-pointed the parent pointers of all elements | [#5832][5832] |
-| 10,000 × `at(i)` on an `ordered_json` array with `JSON_DIAGNOSTICS` | 30.4 ms | 0.0095 ms | 3,204× | the same | [#5832][5832] |
+| `diff()` of an array of 64,000 numbers against an empty array | 4,166 ms | 11.1 ms | 376× | each `remove` was inserted at the front of the patch | [#5461][5461] |
+| `diff()` of an array of 20,000 objects against every second one of them | 132 ms | 7.17 ms | 18× | the same | [#5461][5461] |
+| `parse()` with a callback that rejects half of 32,000 objects | 830 ms | 7.95 ms | 104× | each rejected value was searched for from the start of its parent | [#5457][5457] |
+| `<` on two equal values nested 24 levels deep (C++11 to C++17) | 54.5 ms | 0.004 ms | exponential | `std::vector`'s `<` asks `a < b` and `b < a`, and both recurse | [#5390][5390] |
+| `<` on `citm_catalog.json` and a copy, 10× (C++11 to C++17) | 268 ms | 3.91 ms | 69× | the same | [#5390][5390] |
+| `flatten()` of `citm_catalog.json` as `ordered_json` | 257 ms | 1.60 ms | 161× | every new key was looked up linearly | [#5834][5834] |
+| `to_bson()` of a value nested 200 levels deep, 100× | 19.9 ms | 0.399 ms | 50× | each document's size was computed by walking everything below it again | [#5553][5553], [#5979][5979] |
+| 100,000 × `push_back()` on an `ordered_json` with [`JSON_DIAGNOSTICS`](../../api/macros/json_diagnostics.md) | 1,525 ms | 0.938 ms | 1,625× | every insert re-pointed the parent pointers of all elements | [#5832][5832] |
+| 10,000 × `at(i)` on an `ordered_json` array with `JSON_DIAGNOSTICS` | 30.7 ms | 0.0097 ms | 3,163× | the same | [#5832][5832] |
 
 <p class="nj-table-caption" markdown>Operations that were quadratic or worse in 3.12.0, timed with both versions (C++17,
 `-O3`, median of 9 interleaved runs).</p>
@@ -2067,8 +2077,8 @@ fixed seed), each timed call after an untimed one; the time is the best of 2 × 
 programs) and 2 × 30 on x86-64 (6 rounds per run for `jeopardy.json`). Boost.JSON uses a monotonic resource and precise
 number parsing, RapidJSON `kParseFullPrecisionFlag` (except in *validate*, which reads no number), serde_json
 `float_roundtrip`: every number a library converts has to be exact. That rule, like the others here, is our choice.
-Between two runs, a C++ library's time relative to `json_document`'s moved by 0.3% at the median and 3.0% at the 95th
-percentile on the Mac, and by 0.4–0.6% and 2.9–5.8% on x86-64. The x86-64 server is a whole machine rented by the hour
+Between two runs, a C++ library's time relative to `json_document`'s moved by 0.3% at the median and 1.8% at the 95th
+percentile on the Mac, and by 0.3–0.4% and 2.8–4.0% on x86-64. The x86-64 server is a whole machine rented by the hour
 (EC2 `c7i.metal-24xl`), so anyone can rerun the comparison on the same hardware.
 
 **Validation levels.** A way validates fully if it rejects all four broken inputs (cut short by one byte, a stray comma,
@@ -2126,96 +2136,96 @@ cell for the times and the way.</p>
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | accept | 168 | 313 | 865 | 20,582 | 0.8 |
-    | nlohmann/json `json` | accept | 232 | 459 | 1,239 | 27,461 | 1.0 |
-    | yyjson | insitu (copy), read, read (raw numbers) | 179 | 472 | 1,490 | 30,452 | 0.9 |
-    | simdjson | DOM | 212 | 462 | 1,889 | 28,974 | 1.0 |
-    | sonic-rs (Rust) | Value | 325 | 686 | 1,935 | 31,234 | 1.4 |
-    | Glaze | validate_json | 331 | 855 | 1,302 | 46,377 | 1.4 |
-    | simd-json (Rust) | tape (copy) | 290 | 718 | 2,289 | 38,707 | 1.6 |
-    | sonic-cpp | Document [U] | – (U 380) | – (U 982) | – (U 2,580) | – (U 41,126) | – (U 1.6) |
-    | serde_json (Rust) | IgnoredAny [U], from_utf8 + IgnoredAny | 461 (U 357) | 1,104 (U 1,055) | 1,561 (U 1,460) | 46,689 (U 45,135) | 2.0 (U 1.6) |
-    | Boost.JSON | SAX, SAX (numbers: none) | 530 | 989 | 1,449 | 54,540 | 2.3 |
-    | RapidJSON | SAX (string stream, default precision), SAX (string stream, default precision) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 1,312 (U 690) | 1,392 (U 1,029) | 1,976 | 134,644 (U 64,302) | 6.0 (U 2.6) |
+    | **nlohmann/json `json_document`** | accept | 172 | 318 | 882 | 21,057 | 0.9 |
+    | nlohmann/json `json` | accept | 235 | 460 | 1,262 | 27,188 | 1.0 |
+    | yyjson | insitu (copy), read | 184 | 486 | 1,511 | 31,241 | 0.9 |
+    | simdjson | DOM | 215 | 469 | 1,919 | 28,942 | 1.1 |
+    | sonic-rs (Rust) | Value | 331 | 694 | 1,972 | 31,600 | 1.4 |
+    | Glaze | validate_json | 337 | 870 | 1,327 | 45,868 | 1.4 |
+    | simd-json (Rust) | tape (copy) | 295 | 710 | 2,325 | 38,896 | 1.7 |
+    | sonic-cpp | Document [U] | – (U 387) | – (U 1,001) | – (U 2,626) | – (U 41,613) | – (U 1.6) |
+    | serde_json (Rust) | IgnoredAny [U], from_utf8 + IgnoredAny | 462 (U 355) | 1,125 (U 1,067) | 1,552 (U 1,479) | 47,509 (U 45,753) | 2.1 (U 1.7) |
+    | Boost.JSON | SAX, SAX (numbers: none) | 545 | 1,005 | 1,476 | 54,907 | 2.3 |
+    | RapidJSON | SAX (default precision), SAX (string stream), SAX (string stream, default precision), SAX (string stream, default precision) (no encoding check) [U], insitu (copy) (no encoding check) [U] | 1,323 (U 701) | 1,413 (U 1,039) | 2,007 | 135,847 (U 64,883) | 6.1 (U 2.7) |
 
     **sum**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | parse | 219 | 484 | 1,802 | 28,838 | 1.2 |
-    | yyjson | insitu (copy), read | 229 | 573 | 1,939 | 37,474 | 1.1 |
-    | simdjson | DOM, On-Demand | 247 | 566 | 2,374 | 34,863 | 1.3 |
-    | nlohmann/json `json` | sax | 303 | 594 | 2,208 | 45,434 | 1.6 |
-    | sonic-rs (Rust) | visitor | 372 | 779 | 2,727 | 41,807 | 1.6 |
-    | simd-json (Rust) | visitor (copy) | 365 | 868 | 2,729 | 48,056 | 2.0 |
-    | sonic-cpp | Document [U] | – (U 428) | – (U 1,085) | – (U 2,959) | – (U 48,328) | – (U 1.9) |
-    | Boost.JSON | SAX | 537 | 1,007 | 3,053 | 54,616 | 2.3 |
-    | serde_json (Rust) | visitor | 661 | 1,238 | 4,799 | 68,254 | 2.5 |
-    | Glaze | generic (double) [P], generic (double, strict), lazy_json [P] | 972 | 2,054 | 6,342 | 99,827 | 4.8 (P 3.5) |
-    | RapidJSON | SAX, SAX (string stream), SAX (string stream) (no encoding check) [U], insitu (copy) (no encoding check) [U] | 1,346 (U 730) | 1,454 (U 1,132) | 6,453 | 135,579 (U 70,706) | 6.1 (U 2.9) |
+    | **nlohmann/json `json_document`** | parse | 223 | 493 | 1,847 | 29,284 | 1.2 |
+    | yyjson | insitu (copy), read | 234 | 580 | 1,877 | 38,159 | 1.1 |
+    | simdjson | DOM, On-Demand | 251 | 578 | 2,415 | 35,238 | 1.3 |
+    | nlohmann/json `json` | sax | 304 | 602 | 2,365 | 44,747 | 1.6 |
+    | sonic-rs (Rust) | visitor | 372 | 794 | 2,751 | 42,122 | 1.7 |
+    | simd-json (Rust) | visitor (copy) | 360 | 876 | 2,770 | 48,207 | 2.1 |
+    | sonic-cpp | Document [U] | – (U 435) | – (U 1,104) | – (U 3,016) | – (U 48,800) | – (U 1.9) |
+    | Boost.JSON | SAX | 548 | 1,023 | 3,105 | 55,450 | 2.3 |
+    | serde_json (Rust) | visitor | 680 | 1,269 | 4,868 | 68,714 | 2.6 |
+    | Glaze | generic (double, strict), lazy_json [P] | 994 | 2,103 | 6,373 | 100,106 | 4.9 (P 3.4) |
+    | RapidJSON | SAX, SAX (string stream), SAX (string stream) (no encoding check) [U], insitu (copy) (no encoding check) [U] | 1,343 (U 747) | 1,480 (U 1,176) | 6,558 | 136,110 (U 71,342) | 6.2 (U 2.9) |
 
     **select**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | parse | 179 | 362 | 942 | 24,436 | 1.0 |
-    | yyjson | insitu (copy), read, read (raw numbers) | 190 | 480 | 1,488 | 32,288 | 1.1 |
-    | simdjson | DOM, On-Demand (key selectors) [P], On-Demand [P], On-Demand structs [P] | 193 (P 125) | 448 (P 352) | 1,888 (P 568) | 30,483 (P 19,629) | 1.1 (P 0.7) |
-    | Glaze | structs (validate_skipped), structs [P] | 312 (P 238) | 848 (P 253) | 1,302 (P 310) | 46,251 (P 37,390) | 1.4 (P 1.2) |
-    | sonic-rs (Rust) | Value | 333 | 694 | 1,937 | 40,455 | 1.6 |
-    | sonic-cpp | Document [U] | – (U 386) | – (U 989) | – (U 2,574) | – (U 45,604) | – (U 1.7) |
-    | simd-json (Rust) | structs (copy) | 370 | 913 | 2,655 | 57,851 | 2.0 |
-    | serde_json (Rust) | from_utf8 + structs, structs [U] | 484 (U 412) | 1,126 (U 1,086) | 1,559 (U 1,454) | 63,574 | 2.2 (U 1.9) |
-    | Boost.JSON | parse, parse_into structs | 620 | 1,205 | 3,632 | 67,371 | 2.7 |
-    | RapidJSON | insitu (copy), insitu (copy) (no encoding check) [U] | 1,317 (U 703) | 1,564 (U 1,152) | 6,761 | 143,406 (U 67,167) | 6.4 (U 2.7) |
-    | nlohmann/json `json` | parse, structs (from_json) | 1,217 | 2,108 | 5,090 | 163,979 | 6.5 |
+    | **nlohmann/json `json_document`** | parse | 183 | 369 | 954 | 24,767 | 1.0 |
+    | yyjson | insitu (copy), read (raw numbers) | 193 | 488 | 1,512 | 32,734 | 1.1 |
+    | simdjson | DOM, On-Demand (key selectors) [P], On-Demand [P] | 197 (P 132) | 455 (P 360) | 1,886 (P 565) | 30,761 (P 19,656) | 1.2 (P 0.8) |
+    | Glaze | structs (validate_skipped), structs [P] | 315 (P 243) | 864 (P 258) | 1,304 (P 311) | 46,874 (P 36,868) | 1.4 (P 1.2) |
+    | sonic-rs (Rust) | Value | 339 | 706 | 1,970 | 41,209 | 1.7 |
+    | sonic-cpp | Document [U] | – (U 392) | – (U 1,007) | – (U 2,610) | – (U 46,240) | – (U 1.7) |
+    | simd-json (Rust) | structs (copy) | 371 | 927 | 2,697 | 57,872 | 2.1 |
+    | serde_json (Rust) | from_utf8 + structs, structs [U] | 488 (U 420) | 1,146 (U 1,105) | 1,554 (U 1,482) | 63,806 | 2.3 (U 2.0) |
+    | Boost.JSON | parse, parse_into structs | 628 | 1,228 | 3,701 | 67,820 | 2.7 |
+    | nlohmann/json `json` | parse, structs (from_json) | 1,220 | 2,186 | 5,058 | 167,393 | 6.5 |
+    | RapidJSON | Document (string stream), Document (string stream) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 1,338 (U 702) | 1,590 (U 1,163) | 6,847 | 145,730 (U 67,785) | 6.6 (U 2.7) |
 
     **edit**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | editable, editable (source numbers) [N] | 281 | 557 | 2,737 (N 1,446) | 57,427 | 1.9 |
-    | yyjson | insitu (copy) + mut copy | 440 | 905 | 3,691 | 83,313 | 2.4 |
-    | sonic-cpp | Document [U] | – (U 489) | – (U 1,219) | – (U 5,641) | – (U 63,124) | – (U 2.6) |
-    | sonic-rs (Rust) | Value | 636 | 1,263 | 4,393 | 142,331 | 3.8 |
-    | simd-json (Rust) | borrowed (copy), owned (copy) | 952 | 2,112 | 7,687 | 110,610 | 5.4 |
-    | nlohmann/json `json` | ordered_json, parse | 1,120 | 2,035 | 7,331 | 158,720 | 6.1 |
-    | Boost.JSON | parse | 1,362 | 2,002 | 6,523 | 156,766 | 6.5 |
-    | Glaze | generic (strict), generic [P] | 1,529 | 3,236 | 10,925 | 179,055 | 8.2 |
-    | RapidJSON | Document, Document (string stream), insitu (copy), insitu (copy) (no encoding check) [U] | 1,928 (U 1,358) | 2,385 (U 1,993) | 13,768 | 222,367 (U 147,900) | 10.3 (U 6.5) |
-    | serde_json (Rust) | Value | 2,036 | 3,323 | 9,645 | 255,608 | 9.4 |
+    | **nlohmann/json `json_document`** | editable, editable (source numbers) [N] | 289 | 559 | 2,751 (N 1,458) | 57,782 | 1.9 |
+    | yyjson | insitu (copy) + mut copy | 442 | 919 | 3,697 | 84,704 | 2.5 |
+    | sonic-cpp | Document [U] | – (U 493) | – (U 1,238) | – (U 5,638) | – (U 63,424) | – (U 2.6) |
+    | sonic-rs (Rust) | Value | 644 | 1,278 | 4,483 | 144,174 | 3.9 |
+    | simd-json (Rust) | borrowed (copy), owned (copy) | 957 | 2,138 | 7,802 | 110,563 | 5.5 |
+    | nlohmann/json `json` | ordered_json, parse | 1,049 | 2,011 | 7,230 | 159,190 | 5.8 |
+    | Boost.JSON | parse | 1,384 | 2,031 | 6,633 | 158,522 | 6.6 |
+    | Glaze | generic (strict), generic [P] | 1,567 | 3,308 | 11,120 | 179,741 | 8.4 |
+    | RapidJSON | Document, Document (string stream), Document (string stream) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 1,950 (U 1,376) | 2,417 (U 1,989) | 13,753 | 224,154 (U 148,747) | 10.5 (U 6.6) |
+    | serde_json (Rust) | Value | 2,051 | 3,368 | 9,773 | 274,716 | 9.6 |
 
     **minify**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | parse + dump, parse + dump (source numbers) [N] | 256 | 495 | 2,570 (N 1,341) | 37,436 | 1.4 |
-    | yyjson | insitu (copy) + write, read (raw numbers) + write [N] | 291 | 641 | 3,217 (N 2,519) | 50,196 | 1.6 |
-    | simdjson | DOM + to_string, minify [P] | 413 (P 61.3) | 830 (P 168) | 5,072 (P 228) | 60,913 (P 5,674) | 2.3 (P 0.3) |
-    | sonic-rs (Rust) | Value | 550 | 1,148 | 4,388 | 65,218 | 2.9 |
-    | sonic-cpp | Document + Serialize [U] | – (U 497) | – (U 1,217) | – (U 5,626) | – (U 60,900) | – (U 2.5) |
-    | simd-json (Rust) | borrowed (copy) | 969 | 2,107 | 7,698 | 108,355 | 5.4 |
-    | Boost.JSON | parse + serialize | 1,382 | 1,991 | 6,534 | 152,254 | 6.7 |
-    | nlohmann/json `json` | parse + dump | 1,443 | 2,382 | 7,341 | 181,781 | 7.5 |
-    | RapidJSON | Document + Writer, SAX to Writer, SAX to Writer (raw numbers) (no encoding check) [U N], SAX to Writer (string stream), SAX to Writer (string stream) (no encoding check) [U] | 1,501 (U 1,045) | 1,784 (U 1,474) | 14,332 (U N 10,853) | 173,504 (U 122,744) | 8.0 (U 4.9) |
-    | Glaze | generic (strict), minify_json [P] | 1,510 (P 279) | 3,204 (P 730) | 10,919 (P 1,708) | 170,463 (P 39,468) | 7.9 (P 1.3) |
-    | serde_json (Rust) | Value | 2,020 | 3,296 | 9,635 | 232,185 | 9.4 |
+    | **nlohmann/json `json_document`** | parse + dump, parse + dump (source numbers) [N] | 264 (N 253) | 492 | 2,574 (N 1,317) | 37,755 | 1.5 (N 1.4) |
+    | yyjson | insitu (copy) + write, read (raw numbers) + write [N], read + write | 296 | 652 | 3,223 (N 2,518) | 50,923 | 1.6 |
+    | simdjson | DOM + to_string, minify [P] | 431 (P 62.6) | 882 (P 171) | 5,126 (P 227) | 61,068 (P 5,755) | 2.4 (P 0.3) |
+    | sonic-cpp | Document + Serialize [U] | – (U 500) | – (U 1,234) | – (U 5,637) | – (U 60,934) | – (U 2.5) |
+    | sonic-rs (Rust) | Value | 555 | 1,152 | 4,460 | 66,079 | 3.0 |
+    | simd-json (Rust) | borrowed (copy) | 976 | 2,123 | 7,795 | 109,062 | 5.6 |
+    | Boost.JSON | parse + serialize | 1,412 | 2,022 | 6,629 | 154,606 | 6.8 |
+    | nlohmann/json `json` | parse + dump | 1,461 | 2,421 | 7,249 | 184,056 | 7.7 |
+    | RapidJSON | Document + Writer, SAX to Writer, SAX to Writer (raw numbers) (no encoding check) [U N], SAX to Writer (string stream), SAX to Writer (string stream) (no encoding check) [U] | 1,508 (U 1,057) | 1,843 (U 1,518) | 14,338 (U N 10,866) | 173,800 (U 124,050) | 8.1 (U 5.1) |
+    | Glaze | generic (strict), minify_json [P] | 1,541 (P 286) | 3,276 (P 740) | 11,114 (P 1,705) | 170,224 (P 39,894) | 8.1 (P 1.4) |
+    | serde_json (Rust) | Value | 2,042 | 3,304 | 9,772 | 234,722 | 9.6 |
 
     **write**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | dump, dump (source numbers) [N] | 75.2 (N 72.8) | 136 | 1,626 (N 398) | 14,602 | 0.5 |
-    | yyjson | write | 101 | 164 | 1,716 | 19,722 | 0.7 |
-    | sonic-cpp | Serialize | 112 | 236 | 3,046 | 19,821 | 0.9 |
-    | nlohmann/json `json` | dump | 215 | 287 | 2,242 | 31,455 | 1.2 |
-    | simdjson | to_string | 195 | 384 | 3,194 | 31,714 | 1.3 |
-    | Glaze | generic, generic (strict) | 210 | 468 | 1,696 | 33,414 | 1.3 |
-    | sonic-rs (Rust) | Value | 218 | 459 | 2,432 | 33,952 | 1.5 |
-    | simd-json (Rust) | borrowed | 368 | 490 | 2,744 | 47,185 | 1.8 |
-    | serde_json (Rust) | Value | 340 | 497 | 2,257 | 50,311 | 2.0 |
-    | Boost.JSON | serialize | 498 | 502 | 2,871 | 62,307 | 2.8 |
-    | RapidJSON | Writer | 606 | 838 | 6,906 | 82,072 | 3.9 |
+    | **nlohmann/json `json_document`** | dump, dump (source numbers) [N] | 77.5 | 130 (N 124) | 1,648 (N 371) | 14,768 | 0.5 |
+    | yyjson | write | 103 | 167 | 1,748 | 19,999 | 0.7 |
+    | sonic-cpp | Serialize | 107 | 225 | 3,104 | 19,753 | 0.8 |
+    | nlohmann/json `json` | dump | 207 | 276 | 2,201 | 30,522 | 1.1 |
+    | Glaze | generic | 214 | 468 | 1,730 | 33,750 | 1.3 |
+    | simdjson | to_string | 198 | 387 | 3,277 | 32,090 | 1.3 |
+    | sonic-rs (Rust) | Value | 220 | 459 | 2,445 | 34,876 | 1.5 |
+    | simd-json (Rust) | borrowed | 368 | 492 | 2,759 | 48,934 | 1.8 |
+    | serde_json (Rust) | Value | 334 | 483 | 2,266 | 52,392 | 2.1 |
+    | Boost.JSON | serialize | 507 | 506 | 2,929 | 63,157 | 2.9 |
+    | RapidJSON | Writer | 604 | 822 | 7,004 | 81,714 | 3.9 |
 
 ??? info "Times in µs on x86-64 with GCC 16.2"
 
@@ -2223,96 +2233,96 @@ cell for the times and the way.</p>
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | accept | 161 | 314 | 674 | 23,002 | 0.8 |
-    | simdjson | DOM | 124 | 316 | 1,619 | 48,032 | 0.7 |
-    | nlohmann/json `json` | accept | 228 | 509 | 1,425 | 24,220 | 0.9 |
-    | sonic-rs (Rust) | IgnoredAny, Value | 290 | 548 | 1,234 | 34,104 | 1.2 |
-    | yyjson | insitu (copy), read, read (raw numbers) | 201 | 569 | 1,479 | 66,298 | 0.7 |
-    | sonic-cpp | Document [U] | – (U 249) | – (U 607) | – (U 1,895) | – (U 49,126) | – (U 0.9) |
-    | Boost.JSON | SAX, SAX (numbers: none) | 451 | 675 | 1,102 | 40,709 | 1.5 |
-    | Glaze | validate_json | 365 | 819 | 1,368 | 45,611 | 1.5 |
-    | serde_json (Rust) | IgnoredAny [U], from_utf8 + IgnoredAny | 387 (U 258) | 992 (U 846) | 1,558 (U 1,428) | 32,686 (U 30,731) | 1.5 (U 1.0) |
-    | simd-json (Rust) | tape (copy) | 323 | 887 | 2,670 | 107,087 | 1.7 |
-    | RapidJSON | SAX (default precision) (no encoding check) [U], SAX (no encoding check) [U], SAX (string stream), SAX (string stream) (no encoding check) [U], SAX (string stream, default precision), SAX (string stream, default precision) (no encoding check) [U], insitu (copy) | 720 (U 527) | 834 (U 671) | 2,085 | 71,142 (U 62,900) | 2.6 (U 1.9) |
+    | **nlohmann/json `json_document`** | accept | 163 | 312 | 663 | 22,947 | 0.8 |
+    | nlohmann/json `json` | accept | 220 | 497 | 1,270 | 24,370 | 0.8 |
+    | simdjson | DOM | 123 | 318 | 1,623 | 47,971 | 0.7 |
+    | sonic-rs (Rust) | IgnoredAny, Value | 285 | 593 | 1,263 | 34,643 | 1.2 |
+    | yyjson | insitu (copy), read, read (raw numbers) | 201 | 571 | 1,474 | 65,726 | 0.7 |
+    | sonic-cpp | Document [U] | – (U 250) | – (U 608) | – (U 1,905) | – (U 49,259) | – (U 0.9) |
+    | Boost.JSON | SAX, SAX (numbers: none) | 453 | 673 | 1,102 | 40,826 | 1.6 |
+    | Glaze | validate_json | 364 | 813 | 1,374 | 45,568 | 1.4 |
+    | serde_json (Rust) | IgnoredAny [U], from_utf8 + IgnoredAny | 390 (U 263) | 986 (U 839) | 1,560 (U 1,434) | 33,730 (U 31,073) | 1.4 (U 1.1) |
+    | simd-json (Rust) | tape (copy) | 336 | 911 | 2,688 | 107,850 | 1.7 |
+    | RapidJSON | SAX (default precision) (no encoding check) [U], SAX (string stream), SAX (string stream) (no encoding check) [U], SAX (string stream, default precision), insitu (copy) | 733 (U 538) | 834 (U 670) | 2,115 | 73,987 (U 62,416) | 2.6 (U 1.8) |
 
     **sum**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | simdjson | On-Demand | 162 | 413 | 1,841 | 40,935 | 0.9 |
-    | **nlohmann/json `json_document`** | parse | 212 | 527 | 1,865 | 46,072 | 1.2 |
-    | nlohmann/json `json` | sax | 279 | 603 | 2,154 | 38,169 | 1.2 |
-    | sonic-rs (Rust) | visitor | 287 | 604 | 2,643 | 32,088 | 1.3 |
-    | yyjson | insitu (copy), read | 243 | 675 | 2,261 | 72,368 | 1.0 |
-    | sonic-cpp | Document [U] | – (U 287) | – (U 738) | – (U 2,244) | – (U 56,954) | – (U 1.2) |
-    | Boost.JSON | SAX | 453 | 683 | 2,991 | 40,992 | 1.6 |
-    | simd-json (Rust) | visitor (copy) | 384 | 1,021 | 3,151 | 118,952 | 2.1 |
-    | serde_json (Rust) | visitor | 772 | 1,228 | 4,790 | 70,198 | 2.5 |
-    | RapidJSON | SAX (no encoding check) [U], SAX (string stream), SAX (string stream) (no encoding check) [U], insitu (copy) | 768 (U 554) | 848 (U 769) | 6,147 | 73,302 (U 67,805) | 2.8 (U 1.9) |
-    | Glaze | generic (double) [P], generic (double, strict), lazy_json [P] | 1,307 | 2,173 | 5,243 | 135,830 | 4.6 (P 3.4) |
+    | simdjson | On-Demand | 159 | 409 | 1,846 | 40,771 | 0.9 |
+    | **nlohmann/json `json_document`** | parse | 212 | 532 | 1,880 | 34,645 | 1.2 |
+    | nlohmann/json `json` | sax | 269 | 595 | 2,165 | 38,198 | 1.2 |
+    | sonic-rs (Rust) | visitor | 303 | 621 | 2,675 | 32,295 | 1.3 |
+    | yyjson | insitu (copy), read | 242 | 678 | 2,269 | 71,667 | 1.0 |
+    | sonic-cpp | Document [U] | – (U 288) | – (U 742) | – (U 2,259) | – (U 57,667) | – (U 1.2) |
+    | Boost.JSON | SAX | 454 | 683 | 2,992 | 40,898 | 1.6 |
+    | simd-json (Rust) | visitor (copy) | 397 | 1,027 | 3,164 | 117,681 | 2.1 |
+    | serde_json (Rust) | visitor | 776 | 1,232 | 4,779 | 70,724 | 2.5 |
+    | RapidJSON | SAX (no encoding check) [U], SAX (string stream), SAX (string stream) (no encoding check) [U], insitu (copy) | 763 (U 534) | 868 (U 751) | 6,142 | 77,754 (U 67,048) | 2.9 (U 2.0) |
+    | Glaze | generic (double) [P], generic (double, strict), lazy_json [P] | 1,333 | 2,220 | 5,293 | 131,617 | 4.8 (P 3.5) |
 
     **select**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | parse, structs (from_json) | 177 | 394 | 699 | 46,890 | 1.0 |
-    | simdjson | DOM, On-Demand (key selectors) [P], On-Demand [P] | 130 (P 72.0) | 324 (P 228) | 1,622 (P 274) | 56,255 (P 19,511) | 0.9 (P 0.5) |
-    | yyjson | insitu (copy), read (raw numbers) | 197 | 575 | 1,470 | 72,154 | 0.9 |
-    | sonic-rs (Rust) | Value, structs | 294 | 609 | 1,237 | 40,453 | 1.3 |
-    | sonic-cpp | Document [U] | – (U 252) | – (U 609) | – (U 1,903) | – (U 57,482) | – (U 1.0) |
-    | Glaze | structs (validate_skipped), structs [P] | 324 (P 210) | 836 (P 214) | 1,337 (P 263) | 46,893 (P 34,599) | 1.2 (P 0.9) |
-    | serde_json (Rust) | from_utf8 + structs, structs [U] | 434 (U 367) | 1,055 (U 946) | 1,560 (U 1,420) | 53,880 | 1.7 (U 1.6) |
-    | Boost.JSON | parse, parse_into structs | 509 | 728 | 3,345 | 54,057 | 2.0 |
-    | simd-json (Rust) | structs (copy) | 401 | 1,106 | 3,070 | 134,048 | 2.1 |
-    | RapidJSON | Document (no encoding check) [U], Document (raw numbers), Document (string stream), Document (string stream) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 731 (U 635) | 999 (U 948) | 5,153 | 84,837 | 2.8 (U 2.1) |
-    | nlohmann/json `json` | parse, structs (from_json) | 1,702 | 2,626 | 4,787 | 233,043 | 8.6 |
+    | **nlohmann/json `json_document`** | parse, structs (from_json) | 174 | 395 | 689 | 36,502 | 1.0 |
+    | simdjson | DOM, On-Demand (key selectors) [P], On-Demand [P] | 130 (P 72.2) | 325 (P 229) | 1,624 (P 280) | 56,438 (P 19,577) | 0.9 (P 0.5) |
+    | sonic-rs (Rust) | Value, structs | 295 | 614 | 1,263 | 40,564 | 1.2 |
+    | yyjson | insitu (copy), read (raw numbers) | 202 | 574 | 1,487 | 71,477 | 0.8 |
+    | sonic-cpp | Document [U] | – (U 254) | – (U 616) | – (U 1,899) | – (U 57,676) | – (U 1.0) |
+    | Glaze | structs (validate_skipped), structs [P] | 328 (P 207) | 845 (P 214) | 1,372 (P 263) | 46,615 (P 34,360) | 1.2 (P 0.9) |
+    | serde_json (Rust) | from_utf8 + structs, structs [U] | 433 (U 368) | 1,058 (U 918) | 1,562 (U 1,444) | 53,949 | 1.7 |
+    | Boost.JSON | parse, parse_into structs | 508 | 725 | 3,375 | 53,834 | 2.1 |
+    | simd-json (Rust) | structs (copy) | 400 | 1,119 | 3,106 | 132,452 | 2.1 |
+    | RapidJSON | Document (no encoding check) [U], Document (raw numbers), Document (raw numbers) (no encoding check) [U], Document (string stream), Document (string stream) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 733 (U 647) | 989 (U 953) | 5,198 | 86,590 (U 83,219) | 2.9 (U 2.1) |
+    | nlohmann/json `json` | parse, structs (from_json) | 1,726 | 2,654 | 4,948 | 234,195 | 8.2 |
 
     **edit**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | editable, editable (source numbers) [N] | 285 | 593 | 2,935 (N 1,211) | 103,015 | 1.8 |
-    | sonic-cpp | Document [U] | – (U 364) | – (U 903) | – (U 5,172) | – (U 101,668) | – (U 1.8) |
-    | yyjson | insitu (copy) + mut copy, mut copy | 473 | 1,030 | 4,352 | 170,778 | 2.1 |
-    | sonic-rs (Rust) | Value | 668 | 1,374 | 4,662 | 246,664 | 4.2 |
-    | Boost.JSON | parse | 970 | 1,240 | 6,520 | 186,182 | 4.2 |
-    | RapidJSON | Document (no encoding check) [U], Document (string stream), Document (string stream) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 1,214 (U 1,045) | 1,525 (U 1,444) | 13,209 | 169,737 | 5.0 (U 4.1) |
-    | simd-json (Rust) | borrowed (copy) | 1,224 | 2,630 | 8,994 | 226,271 | 5.8 |
-    | nlohmann/json `json` | ordered_json, parse | 1,539 | 2,433 | 7,166 | 360,524 | 7.0 |
-    | Glaze | generic (strict), generic [P] | 1,997 | 3,422 | 11,754 | 344,348 | 8.4 |
-    | serde_json (Rust) | Value | 2,423 | 3,549 | 10,095 | 389,645 | 9.5 |
+    | **nlohmann/json `json_document`** | editable, editable (source numbers) [N] | 284 | 602 | 2,915 (N 1,200) | 92,746 | 1.8 |
+    | sonic-cpp | Document [U] | – (U 363) | – (U 915) | – (U 5,185) | – (U 97,416) | – (U 1.7) |
+    | yyjson | insitu (copy) + mut copy, mut copy | 475 | 1,045 | 4,382 | 170,392 | 2.1 |
+    | sonic-rs (Rust) | Value | 686 | 1,401 | 4,697 | 245,456 | 4.2 |
+    | Boost.JSON | parse | 966 | 1,251 | 6,572 | 184,560 | 4.2 |
+    | RapidJSON | Document (no encoding check) [U], Document (string stream), Document (string stream) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 1,292 (U 1,118) | 1,565 | 13,244 | 175,163 | 5.0 (U 4.2) |
+    | simd-json (Rust) | borrowed (copy), owned (copy) | 1,220 | 2,646 | 9,021 | 223,389 | 5.7 |
+    | nlohmann/json `json` | ordered_json | 1,311 | 2,480 | 7,062 | 350,036 | 5.8 |
+    | Glaze | generic (strict), generic [P] | 2,019 | 3,572 | 11,990 | 351,612 | 8.6 |
+    | serde_json (Rust) | Value | 2,456 | 3,588 | 10,300 | 390,884 | 9.6 |
 
     **minify**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | parse + dump, parse + dump (source numbers) [N] | 253 | 551 | 2,759 (N 1,186) | 74,924 | 1.4 |
-    | yyjson | insitu (copy) + write, read (raw numbers) + write [N], read + write | 354 | 773 | 3,881 (N 2,009) | 108,260 | 1.6 |
-    | sonic-cpp | Document + Serialize [U] | – (U 372) | – (U 904) | – (U 5,165) | – (U 88,729) | – (U 1.7) |
-    | simdjson | DOM + to_string, minify [P] | 312 (P 28.4) | 649 (P 73.3) | 5,335 (P 132) | 141,097 (P 18,285) | 1.8 (P 0.1) |
-    | sonic-rs (Rust) | Value | 521 | 1,163 | 4,568 | 112,037 | 2.9 |
-    | Boost.JSON | parse + serialize | 980 | 1,226 | 6,526 | 168,104 | 4.3 |
-    | RapidJSON | SAX to Writer (no encoding check) [U], SAX to Writer (raw numbers) [N], SAX to Writer (string stream), SAX to Writer (string stream) (no encoding check) [U] | 1,077 (U 840) | 1,214 (U 1,112) | 12,631 (N 5,855) | 142,919 (U 133,903) | 4.3 (U 3.6) |
-    | simd-json (Rust) | borrowed (copy) | 1,194 | 2,602 | 8,985 | 217,085 | 5.7 |
-    | nlohmann/json `json` | parse + dump | 2,075 | 2,952 | 7,166 | 297,955 | 9.7 |
-    | Glaze | generic (strict), minify_json [P] | 1,928 (P 259) | 3,380 (P 749) | 11,774 (P 1,610) | 256,577 (P 51,976) | 8.0 (P 1.3) |
-    | serde_json (Rust) | Value | 2,396 | 3,633 | 10,095 | 271,504 | 9.6 |
+    | **nlohmann/json `json_document`** | parse + dump, parse + dump (source numbers) [N] | 254 | 548 | 2,761 (N 1,267) | 64,556 | 1.5 |
+    | yyjson | insitu (copy) + write, read (raw numbers) + write [N], read + write | 350 | 781 | 3,886 (N 2,002) | 107,934 | 1.6 |
+    | sonic-cpp | Document + Serialize [U] | – (U 377) | – (U 916) | – (U 5,234) | – (U 86,261) | – (U 1.7) |
+    | simdjson | DOM + to_string, minify [P] | 317 (P 28.4) | 654 (P 73.8) | 5,275 (P 142) | 139,391 (P 18,488) | 1.8 (P 0.1) |
+    | sonic-rs (Rust) | Value | 522 | 1,175 | 4,640 | 113,458 | 2.9 |
+    | Boost.JSON | parse + serialize | 979 | 1,232 | 6,566 | 166,601 | 4.3 |
+    | RapidJSON | SAX to Writer (no encoding check) [U], SAX to Writer (raw numbers) [N], SAX to Writer (string stream), SAX to Writer (string stream) (no encoding check) [U] | 1,023 (U 815) | 1,175 (U 1,109) | 12,689 (N 5,981) | 143,316 (U 131,232) | 4.3 (U 3.5) |
+    | simd-json (Rust) | borrowed (copy) | 1,217 | 2,595 | 9,020 | 215,386 | 5.7 |
+    | nlohmann/json `json` | parse + dump | 2,059 | 2,976 | 7,193 | 272,648 | 9.7 |
+    | Glaze | generic (strict), minify_json [P] | 1,964 (P 265) | 3,506 (P 754) | 11,979 (P 1,645) | 258,721 (P 52,236) | 8.3 (P 1.3) |
+    | serde_json (Rust) | Value | 2,427 | 3,664 | 10,128 | 272,783 | 9.6 |
 
     **write**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | dump, dump (source numbers) [N] | 79.3 (N 69.8) | 157 (N 143) | 2,058 (N 467) | 33,000 | 0.5 (N 0.4) |
-    | yyjson | write | 129 | 193 | 2,025 | 39,462 | 0.8 |
-    | sonic-cpp | Serialize | 120 | 298 | 3,275 | 34,116 | 0.7 |
-    | simdjson | to_string | 168 | 320 | 3,632 | 82,490 | 0.9 |
-    | sonic-rs (Rust) | Value | 230 | 515 | 2,458 | 49,042 | 1.3 |
-    | Boost.JSON | serialize | 244 | 408 | 3,162 | 71,417 | 1.2 |
-    | nlohmann/json `json` | dump | 305 | 370 | 2,385 | 80,091 | 1.1 |
-    | Glaze | generic, generic (strict) | 265 | 423 | 2,384 | 72,074 | 1.4 |
-    | simd-json (Rust) | borrowed | 390 | 501 | 3,146 | 59,808 | 1.5 |
-    | serde_json (Rust) | Value | 399 | 590 | 2,432 | 73,863 | 2.2 |
-    | RapidJSON | Writer | 368 | 500 | 6,527 | 81,166 | 2.2 |
+    | **nlohmann/json `json_document`** | dump, dump (source numbers) [N] | 80.8 | 154 | 2,056 (N 562) | 33,315 | 0.5 |
+    | yyjson | write | 131 | 199 | 2,022 | 39,589 | 0.8 |
+    | sonic-cpp | Serialize | 124 | 290 | 3,267 | 31,746 | 0.7 |
+    | simdjson | to_string | 171 | 322 | 3,715 | 82,494 | 0.9 |
+    | nlohmann/json `json` | dump | 277 | 358 | 2,240 | 73,159 | 1.0 |
+    | sonic-rs (Rust) | Value | 228 | 526 | 2,460 | 51,314 | 1.3 |
+    | Boost.JSON | serialize | 242 | 416 | 3,182 | 71,435 | 1.3 |
+    | Glaze | generic, generic (strict) | 265 | 428 | 2,403 | 72,007 | 1.4 |
+    | simd-json (Rust) | borrowed | 393 | 523 | 3,159 | 59,009 | 1.5 |
+    | serde_json (Rust) | Value | 408 | 610 | 2,435 | 73,915 | 2.1 |
+    | RapidJSON | Writer | 439 | 479 | 6,593 | 85,816 | 2.5 |
 
 ??? info "Times in µs on x86-64 with GCC 13.4"
 
@@ -2320,96 +2330,96 @@ cell for the times and the way.</p>
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | accept | 163 | 317 | 707 | 22,634 | 0.8 |
-    | nlohmann/json `json` | accept | 215 | 464 | 1,527 | 24,556 | 0.9 |
-    | simdjson | DOM | 132 | 335 | 1,616 | 48,463 | 0.8 |
-    | sonic-rs (Rust) | IgnoredAny, Value | 290 | 548 | 1,234 | 34,104 | 1.2 |
-    | yyjson | insitu (copy), read, read (raw numbers) | 213 | 547 | 1,476 | 67,966 | 0.9 |
-    | sonic-cpp | Document [U] | – (U 260) | – (U 626) | – (U 1,959) | – (U 50,164) | – (U 1.0) |
-    | Glaze | validate_json | 337 | 830 | 1,204 | 47,033 | 1.4 |
-    | Boost.JSON | SAX, SAX (numbers: none) | 469 | 673 | 1,110 | 41,431 | 1.6 |
-    | serde_json (Rust) | IgnoredAny [U], from_utf8 + IgnoredAny | 387 (U 258) | 992 (U 846) | 1,558 (U 1,428) | 32,686 (U 30,731) | 1.5 (U 1.0) |
-    | simd-json (Rust) | tape (copy) | 323 | 887 | 2,670 | 107,087 | 1.7 |
-    | RapidJSON | SAX (default precision), SAX (default precision) (no encoding check) [U], SAX (raw numbers) (no encoding check) [U], SAX (string stream), SAX (string stream) (no encoding check) [U], SAX (string stream, default precision) (no encoding check) [U], insitu (copy) | 951 (U 637) | 959 (U 742) | 2,406 | 126,804 (U 90,124) | 3.5 (U 2.1) |
+    | **nlohmann/json `json_document`** | accept | 164 | 320 | 701 | 22,729 | 0.8 |
+    | nlohmann/json `json` | accept | 205 | 421 | 1,350 | 23,900 | 0.8 |
+    | simdjson | DOM | 130 | 336 | 1,617 | 48,471 | 0.8 |
+    | sonic-rs (Rust) | IgnoredAny, Value | 285 | 593 | 1,263 | 34,643 | 1.2 |
+    | yyjson | insitu (copy), read, read (raw numbers) | 212 | 554 | 1,471 | 67,859 | 0.9 |
+    | sonic-cpp | Document [U] | – (U 259) | – (U 639) | – (U 1,974) | – (U 50,667) | – (U 1.0) |
+    | Boost.JSON | SAX, SAX (numbers: none) | 470 | 679 | 1,114 | 42,093 | 1.7 |
+    | Glaze | validate_json | 362 | 946 | 1,226 | 47,242 | 1.4 |
+    | serde_json (Rust) | IgnoredAny [U], from_utf8 + IgnoredAny | 390 (U 263) | 986 (U 839) | 1,560 (U 1,434) | 33,730 (U 31,073) | 1.4 (U 1.1) |
+    | simd-json (Rust) | tape (copy) | 336 | 911 | 2,688 | 107,850 | 1.7 |
+    | RapidJSON | SAX (default precision), SAX (default precision) (no encoding check) [U], SAX (string stream, default precision) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 731 (U 616) | 972 (U 805) | 2,322 | 83,445 (U 79,113) | 2.5 (U 2.1) |
 
     **sum**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | simdjson | On-Demand | 165 | 387 | 1,721 | 41,228 | 0.9 |
-    | **nlohmann/json `json_document`** | parse | 212 | 535 | 1,959 | 46,233 | 1.1 |
-    | nlohmann/json `json` | sax | 252 | 570 | 2,166 | 35,846 | 1.2 |
-    | sonic-rs (Rust) | visitor | 287 | 604 | 2,643 | 32,088 | 1.3 |
-    | yyjson | insitu (copy), read | 251 | 648 | 2,390 | 74,294 | 1.1 |
-    | sonic-cpp | Document [U] | – (U 294) | – (U 746) | – (U 2,339) | – (U 57,826) | – (U 1.2) |
-    | Boost.JSON | SAX | 470 | 686 | 3,030 | 41,988 | 1.7 |
-    | simd-json (Rust) | visitor (copy) | 384 | 1,021 | 3,151 | 118,952 | 2.1 |
-    | serde_json (Rust) | visitor | 772 | 1,228 | 4,790 | 70,198 | 2.5 |
-    | RapidJSON | SAX, SAX (no encoding check) [U], SAX (string stream), SAX (string stream) (no encoding check) [U], insitu (copy) | 1,007 (U 621) | 1,091 (U 810) | 6,884 | 132,180 (U 83,148) | 4.0 (U 2.3) |
-    | Glaze | generic (double) [P], generic (double, strict), lazy_json [P] | 1,381 (P 1,301) | 2,416 (P 2,270) | 5,536 | 145,097 (P 136,554) | 4.9 (P 3.5) |
+    | simdjson | On-Demand | 164 | 374 | 1,678 | 40,872 | 0.9 |
+    | **nlohmann/json `json_document`** | parse | 215 | 526 | 1,940 | 34,668 | 1.2 |
+    | nlohmann/json `json` | sax | 237 | 546 | 2,142 | 34,221 | 1.2 |
+    | sonic-rs (Rust) | visitor | 303 | 621 | 2,675 | 32,295 | 1.3 |
+    | sonic-cpp | Document [U] | – (U 293) | – (U 760) | – (U 2,373) | – (U 58,809) | – (U 1.1) |
+    | yyjson | insitu (copy), read | 249 | 662 | 2,428 | 74,248 | 1.1 |
+    | Boost.JSON | SAX | 472 | 687 | 3,029 | 42,686 | 1.7 |
+    | simd-json (Rust) | visitor (copy) | 397 | 1,027 | 3,164 | 117,681 | 2.1 |
+    | serde_json (Rust) | visitor | 776 | 1,232 | 4,779 | 70,724 | 2.5 |
+    | RapidJSON | SAX (no encoding check) [U], SAX (string stream), SAX (string stream) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 769 (U 614) | 1,085 (U 840) | 6,914 | 89,579 (U 83,507) | 2.7 (U 2.3) |
+    | Glaze | generic (double) [P], generic (double, strict), lazy_json [P] | 1,344 | 2,415 | 5,798 (P 5,498) | 141,616 | 4.8 (P 3.6) |
 
     **select**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | parse | 175 | 411 | 739 | 47,064 | 1.0 |
-    | simdjson | DOM, On-Demand (key selectors) [P], On-Demand [P] | 137 (P 74.2) | 343 (P 230) | 1,616 (P 278) | 56,960 (P 19,882) | 0.9 (P 0.5) |
-    | sonic-rs (Rust) | Value, structs | 294 | 609 | 1,237 | 40,453 | 1.3 |
-    | yyjson | insitu (copy), read, read (raw numbers) | 211 | 552 | 1,480 | 73,477 | 1.0 |
-    | sonic-cpp | Document [U] | – (U 252) | – (U 636) | – (U 1,969) | – (U 58,807) | – (U 1.0) |
-    | Glaze | structs (validate_skipped), structs [P] | 325 (P 205) | 955 (P 224) | 1,134 (P 262) | 47,661 (P 34,634) | 1.2 (P 0.8) |
-    | serde_json (Rust) | from_utf8 + structs, structs [U] | 434 (U 367) | 1,055 (U 946) | 1,560 (U 1,420) | 53,880 | 1.7 (U 1.6) |
-    | Boost.JSON | parse, parse_into structs | 501 | 738 | 3,510 | 54,976 | 2.2 |
-    | simd-json (Rust) | structs (copy) | 401 | 1,106 | 3,070 | 134,048 | 2.1 |
-    | RapidJSON | Document (no encoding check) [U], Document (raw numbers), insitu (copy), insitu (copy) (no encoding check) [U] | 972 (U 731) | 1,210 (U 988) | 5,602 | 138,557 (U 98,816) | 3.6 (U 2.4) |
-    | nlohmann/json `json` | parse, structs (from_json) | 1,692 | 2,506 | 5,048 | 232,140 | 8.8 |
+    | **nlohmann/json `json_document`** | parse | 175 | 413 | 728 | 36,435 | 1.0 |
+    | simdjson | DOM, On-Demand [P] | 140 (P 73.6) | 343 (P 229) | 1,618 (P 283) | 56,522 (P 19,712) | 0.9 (P 0.5) |
+    | sonic-rs (Rust) | Value, structs | 295 | 614 | 1,263 | 40,564 | 1.2 |
+    | yyjson | insitu (copy), read (raw numbers) | 210 | 557 | 1,469 | 73,810 | 1.0 |
+    | Glaze | structs (validate_skipped), structs [P] | 306 (P 207) | 839 (P 224) | 1,255 (P 263) | 47,341 (P 34,701) | 1.2 (P 0.9) |
+    | sonic-cpp | Document [U] | – (U 256) | – (U 639) | – (U 1,982) | – (U 59,094) | – (U 1.0) |
+    | serde_json (Rust) | from_utf8 + structs, structs [U] | 433 (U 368) | 1,058 (U 918) | 1,562 (U 1,444) | 53,949 | 1.7 |
+    | Boost.JSON | parse, parse_into structs | 501 | 740 | 3,520 | 55,075 | 2.3 |
+    | simd-json (Rust) | structs (copy) | 400 | 1,119 | 3,106 | 132,452 | 2.1 |
+    | RapidJSON | Document (raw numbers), Document (raw numbers) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 731 (U 682) | 981 | 5,811 (U 5,386) | 90,534 (U 86,922) | 2.6 (U 2.2) |
+    | nlohmann/json `json` | parse, structs (from_json) | 1,739 | 2,709 | 5,237 | 236,774 | 8.4 |
 
     **edit**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | editable, editable (source numbers) [N] | 281 | 610 | 3,060 (N 1,387) | 103,192 | 1.8 |
-    | sonic-cpp | Document [U] | – (U 381) | – (U 948) | – (U 5,392) | – (U 104,318) | – (U 1.8) |
-    | yyjson | insitu (copy) + mut copy, mut copy | 499 | 1,013 | 4,676 | 177,912 | 2.3 |
-    | sonic-rs (Rust) | Value | 668 | 1,374 | 4,662 | 246,664 | 4.2 |
-    | Boost.JSON | parse | 1,023 | 1,414 | 6,793 | 192,570 | 4.7 |
-    | simd-json (Rust) | borrowed (copy) | 1,224 | 2,630 | 8,994 | 226,271 | 5.8 |
-    | RapidJSON | Document (no encoding check) [U], Document (string stream), insitu (copy), insitu (copy) (no encoding check) [U] | 1,469 (U 1,094) | 1,708 (U 1,486) | 13,755 | 223,070 (U 183,792) | 6.2 (U 4.5) |
-    | nlohmann/json `json` | ordered_json, parse | 1,546 | 2,561 | 7,456 | 365,109 | 7.0 |
-    | Glaze | generic (strict), generic [P] | 2,007 | 3,558 | 12,681 | 352,094 | 8.6 |
-    | serde_json (Rust) | Value | 2,423 | 3,549 | 10,095 | 389,645 | 9.5 |
+    | **nlohmann/json `json_document`** | editable, editable (source numbers) [N] | 284 | 614 | 3,027 (N 1,356) | 92,146 | 1.8 |
+    | sonic-cpp | Document [U] | – (U 386) | – (U 959) | – (U 5,427) | – (U 100,152) | – (U 1.8) |
+    | yyjson | insitu (copy) + mut copy, mut copy | 500 | 1,035 | 4,704 | 171,425 | 2.3 |
+    | sonic-rs (Rust) | Value | 686 | 1,401 | 4,697 | 245,456 | 4.2 |
+    | Boost.JSON | parse | 1,033 | 1,416 | 6,833 | 192,402 | 4.7 |
+    | RapidJSON | Document (no encoding check) [U], Document (string stream), Document (string stream) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 1,237 (U 1,112) | 1,497 | 13,755 | 177,104 | 4.7 (U 4.3) |
+    | simd-json (Rust) | borrowed (copy), owned (copy) | 1,220 | 2,646 | 9,021 | 223,389 | 5.7 |
+    | nlohmann/json `json` | ordered_json, parse | 1,362 | 2,495 | 7,565 | 352,976 | 6.2 |
+    | Glaze | generic (strict), generic [P] | 2,004 | 3,548 | 12,692 | 354,108 | 8.4 |
+    | serde_json (Rust) | Value | 2,456 | 3,588 | 10,300 | 390,884 | 9.6 |
 
     **minify**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | parse + dump, parse + dump (source numbers) [N] | 258 | 557 | 2,872 (N 1,259) | 74,762 | 1.4 |
-    | yyjson | insitu (copy) + write, read (raw numbers) + write [N], read + write | 340 | 724 | 4,199 (N 1,912) | 109,351 | 1.7 |
-    | simdjson | DOM + to_string, minify [P] | 325 (P 28.6) | 669 (P 73.4) | 4,935 (P 132) | 139,695 (P 18,644) | 1.8 (P 0.1) |
-    | sonic-cpp | Document + Serialize [U] | – (U 390) | – (U 963) | – (U 5,388) | – (U 90,851) | – (U 1.8) |
-    | sonic-rs (Rust) | Value | 521 | 1,163 | 4,568 | 112,037 | 2.9 |
-    | Boost.JSON | parse + serialize | 1,043 | 1,408 | 6,792 | 174,241 | 4.8 |
-    | simd-json (Rust) | borrowed (copy) | 1,194 | 2,602 | 8,985 | 217,085 | 5.7 |
-    | RapidJSON | SAX to Writer, SAX to Writer (no encoding check) [U], SAX to Writer (raw numbers) (no encoding check) [U N], SAX to Writer (raw numbers) [N], SAX to Writer (string stream), SAX to Writer (string stream) (no encoding check) [U] | 1,389 (U N 900) | 1,464 (U 1,211) | 13,219 (N 6,518) | 204,970 (U 150,245) | 7.3 (U 3.9) |
-    | nlohmann/json `json` | parse + dump | 2,054 | 2,863 | 7,502 | 296,521 | 9.9 |
-    | Glaze | generic (strict), minify_json [P] | 1,953 (P 280) | 3,499 (P 826) | 12,670 (P 1,492) | 264,336 (P 53,780) | 8.0 (P 1.3) |
-    | serde_json (Rust) | Value | 2,396 | 3,633 | 10,095 | 271,504 | 9.6 |
+    | **nlohmann/json `json_document`** | parse + dump, parse + dump (source numbers) [N] | 256 | 563 | 2,856 (N 1,246) | 63,980 | 1.5 |
+    | yyjson | insitu (copy) + write, read (raw numbers) + write [N], read + write | 340 | 727 | 4,210 (N 1,933) | 108,976 | 1.7 |
+    | simdjson | DOM + to_string, minify [P] | 320 (P 28.7) | 672 (P 73.7) | 4,878 (P 142) | 138,735 (P 18,326) | 1.8 (P 0.1) |
+    | sonic-cpp | Document + Serialize [U] | – (U 391) | – (U 962) | – (U 5,459) | – (U 88,669) | – (U 1.8) |
+    | sonic-rs (Rust) | Value | 522 | 1,175 | 4,640 | 113,458 | 2.9 |
+    | Boost.JSON | parse + serialize | 1,042 | 1,406 | 6,832 | 175,142 | 4.9 |
+    | simd-json (Rust) | borrowed (copy) | 1,217 | 2,595 | 9,020 | 215,386 | 5.7 |
+    | RapidJSON | SAX to Writer, SAX to Writer (no encoding check) [U], SAX to Writer (raw numbers) [N], SAX to Writer (string stream), SAX to Writer (string stream) (no encoding check) [U] | 1,330 (U 931) | 1,459 (U 1,203) | 13,221 (N 6,153) | 206,105 (U 152,201) | 7.2 (U 4.2) |
+    | nlohmann/json `json` | parse + dump | 2,056 | 3,061 | 7,531 | 274,445 | 9.9 |
+    | Glaze | generic (strict), minify_json [P] | 1,950 (P 284) | 3,490 (P 830) | 12,645 (P 1,503) | 261,812 (P 53,674) | 7.9 (P 1.3) |
+    | serde_json (Rust) | Value | 2,427 | 3,664 | 10,128 | 272,783 | 9.6 |
 
     **write**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | dump, dump (source numbers) [N] | 80.5 (N 75.2) | 158 (N 148) | 2,124 (N 498) | 32,579 | 0.5 |
-    | yyjson | write | 111 | 167 | 2,183 | 38,692 | 0.7 |
-    | sonic-cpp | Serialize | 131 | 293 | 3,421 | 34,783 | 0.8 |
-    | simdjson | to_string | 169 | 323 | 3,239 | 80,814 | 0.9 |
-    | Glaze | generic | 193 | 388 | 2,334 | 73,274 | 0.9 |
-    | sonic-rs (Rust) | Value | 230 | 515 | 2,458 | 49,042 | 1.3 |
-    | nlohmann/json `json` | dump | 296 | 380 | 2,451 | 80,667 | 1.1 |
-    | Boost.JSON | serialize | 261 | 540 | 3,272 | 71,770 | 1.4 |
-    | simd-json (Rust) | borrowed | 390 | 501 | 3,146 | 59,808 | 1.5 |
-    | serde_json (Rust) | Value | 399 | 590 | 2,432 | 73,863 | 2.2 |
-    | RapidJSON | Writer | 355 | 500 | 6,686 | 78,122 | 2.1 |
+    | **nlohmann/json `json_document`** | dump, dump (source numbers) [N] | 79.9 | 152 | 2,121 (N 508) | 32,964 | 0.5 |
+    | yyjson | write | 111 | 169 | 2,181 | 38,928 | 0.7 |
+    | sonic-cpp | Serialize | 129 | 300 | 3,431 | 32,664 | 0.7 |
+    | simdjson | to_string | 169 | 324 | 3,324 | 81,153 | 0.9 |
+    | Glaze | generic | 197 | 394 | 2,355 | 73,061 | 0.9 |
+    | nlohmann/json `json` | dump | 267 | 366 | 2,324 | 72,647 | 1.0 |
+    | sonic-rs (Rust) | Value | 228 | 526 | 2,460 | 51,314 | 1.3 |
+    | Boost.JSON | serialize | 269 | 542 | 3,296 | 73,614 | 1.5 |
+    | simd-json (Rust) | borrowed | 393 | 523 | 3,159 | 59,009 | 1.5 |
+    | serde_json (Rust) | Value | 408 | 610 | 2,435 | 73,915 | 2.1 |
+    | RapidJSON | Writer | 369 | 490 | 6,612 | 79,360 | 2.2 |
 
 ??? info "Times in µs on x86-64 with Clang 23"
 
@@ -2417,96 +2427,96 @@ cell for the times and the way.</p>
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | accept | 158 | 301 | 692 | 22,891 | 0.8 |
-    | nlohmann/json `json` | accept | 219 | 494 | 1,247 | 25,192 | 0.9 |
-    | simdjson | DOM | 129 | 339 | 1,706 | 49,134 | 0.8 |
-    | sonic-rs (Rust) | IgnoredAny, Value | 290 | 548 | 1,234 | 34,104 | 1.2 |
-    | sonic-cpp | Document [U] | – (U 246) | – (U 564) | – (U 1,750) | – (U 50,682) | – (U 1.0) |
-    | Glaze | validate_json | 314 | 688 | 1,119 | 42,232 | 1.4 |
-    | Boost.JSON | SAX, SAX (numbers: none) | 395 | 672 | 1,144 | 40,109 | 1.2 |
-    | yyjson | insitu (copy), read | 206 | 531 | 1,676 | 69,260 | 0.9 |
-    | serde_json (Rust) | IgnoredAny [U], from_utf8 + IgnoredAny | 387 (U 258) | 992 (U 846) | 1,558 (U 1,428) | 32,686 (U 30,731) | 1.5 (U 1.0) |
-    | simd-json (Rust) | tape (copy) | 323 | 887 | 2,670 | 107,087 | 1.7 |
-    | RapidJSON | SAX (default precision), SAX (default precision) (no encoding check) [U], SAX (no encoding check) [U], SAX (raw numbers), SAX (string stream, default precision), SAX (string stream, default precision) (no encoding check) [U], insitu (copy) | 937 (U 623) | 900 (U 728) | 2,075 | 123,143 (U 93,128) | 4.4 (U 2.2) |
+    | **nlohmann/json `json_document`** | accept | 157 | 302 | 701 | 22,783 | 0.8 |
+    | nlohmann/json `json` | accept | 213 | 478 | 1,175 | 24,995 | 0.9 |
+    | simdjson | DOM | 127 | 344 | 1,708 | 49,372 | 0.8 |
+    | sonic-rs (Rust) | IgnoredAny, Value | 285 | 593 | 1,263 | 34,643 | 1.2 |
+    | yyjson | insitu (copy), read, read (raw numbers) | 204 | 532 | 1,450 | 69,607 | 0.9 |
+    | sonic-cpp | Document [U] | – (U 243) | – (U 570) | – (U 1,772) | – (U 51,127) | – (U 1.0) |
+    | Boost.JSON | SAX, SAX (numbers: none) | 395 | 672 | 1,145 | 40,192 | 1.3 |
+    | Glaze | validate_json | 334 | 748 | 1,109 | 44,701 | 1.4 |
+    | serde_json (Rust) | IgnoredAny [U], from_utf8 + IgnoredAny | 390 (U 263) | 986 (U 839) | 1,560 (U 1,434) | 33,730 (U 31,073) | 1.4 (U 1.1) |
+    | simd-json (Rust) | tape (copy) | 336 | 911 | 2,688 | 107,850 | 1.7 |
+    | RapidJSON | SAX, SAX (default precision), SAX (default precision) (no encoding check) [U], SAX (raw numbers), SAX (string stream, default precision), SAX (string stream, default precision) (no encoding check) [U], insitu (copy) | 976 (U 578) | 895 (U 689) | 2,088 | 124,651 (U 92,751) | 4.3 (U 2.3) |
 
     **sum**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | parse | 208 | 501 | 1,918 | 46,213 | 1.1 |
-    | simdjson | DOM | 174 | 479 | 2,160 | 59,125 | 1.1 |
-    | nlohmann/json `json` | sax | 256 | 601 | 2,131 | 35,298 | 1.2 |
-    | sonic-rs (Rust) | visitor | 287 | 604 | 2,643 | 32,088 | 1.3 |
-    | yyjson | insitu (copy), read | 241 | 634 | 2,079 | 75,758 | 1.2 |
-    | sonic-cpp | Document [U] | – (U 293) | – (U 692) | – (U 2,141) | – (U 58,785) | – (U 1.2) |
-    | Boost.JSON | SAX | 392 | 675 | 3,399 | 39,552 | 1.2 |
-    | simd-json (Rust) | visitor (copy) | 384 | 1,021 | 3,151 | 118,952 | 2.1 |
-    | serde_json (Rust) | visitor | 772 | 1,228 | 4,790 | 70,198 | 2.5 |
-    | RapidJSON | SAX, SAX (no encoding check) [U], SAX (string stream), SAX (string stream) (no encoding check) [U], insitu (copy) | 977 (U 606) | 1,025 (U 804) | 6,628 | 129,798 (U 94,996) | 4.6 (U 2.5) |
-    | Glaze | generic (double) [P], generic (double, strict), lazy_json [P] | 1,362 | 2,299 | 6,012 | 143,894 (P 122,038) | 5.0 (P 3.2) |
+    | **nlohmann/json `json_document`** | parse | 206 | 493 | 1,912 | 34,409 | 1.1 |
+    | nlohmann/json `json` | sax | 248 | 608 | 2,133 | 34,726 | 1.2 |
+    | simdjson | DOM | 174 | 485 | 2,186 | 58,821 | 1.1 |
+    | sonic-rs (Rust) | visitor | 303 | 621 | 2,675 | 32,295 | 1.3 |
+    | sonic-cpp | Document [U] | – (U 277) | – (U 689) | – (U 2,183) | – (U 59,542) | – (U 1.3) |
+    | yyjson | insitu (copy), read | 244 | 654 | 2,177 | 76,046 | 1.2 |
+    | Boost.JSON | SAX | 392 | 674 | 3,408 | 39,724 | 1.3 |
+    | simd-json (Rust) | visitor (copy) | 397 | 1,027 | 3,164 | 117,681 | 2.1 |
+    | serde_json (Rust) | visitor | 776 | 1,232 | 4,779 | 70,724 | 2.5 |
+    | RapidJSON | SAX, SAX (no encoding check) [U], SAX (string stream), SAX (string stream) (no encoding check) [U], insitu (copy) | 969 (U 634) | 1,038 (U 774) | 6,609 | 131,699 (U 95,769) | 4.7 (U 2.5) |
+    | Glaze | generic (double) [P], generic (double, strict), lazy_json [P] | 1,373 | 2,410 | 6,021 | 141,329 (P 122,351) | 5.1 (P 3.2) |
 
     **select**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | parse | 170 | 374 | 714 | 46,743 | 1.0 |
-    | simdjson | DOM, On-Demand (key selectors) [P], On-Demand [P], On-Demand structs [P] | 137 (P 69.1) | 345 (P 219) | 1,704 (P 261) | 57,080 (P 19,564) | 0.9 (P 0.5) |
-    | sonic-rs (Rust) | Value, structs | 294 | 609 | 1,237 | 40,453 | 1.3 |
-    | yyjson | insitu (copy), read | 202 | 532 | 1,674 | 75,109 | 1.0 |
-    | Glaze | structs (validate_skipped), structs [P] | 303 (P 200) | 750 (P 226) | 1,129 (P 280) | 47,576 (P 35,865) | 1.2 (P 0.9) |
-    | sonic-cpp | Document [U] | – (U 261) | – (U 572) | – (U 1,752) | – (U 59,327) | – (U 1.0) |
-    | serde_json (Rust) | from_utf8 + structs, structs [U] | 434 (U 367) | 1,055 (U 946) | 1,560 (U 1,420) | 53,880 | 1.7 (U 1.6) |
-    | Boost.JSON | parse, parse_into structs | 422 | 715 | 3,815 | 53,913 | 1.7 |
-    | simd-json (Rust) | structs (copy) | 401 | 1,106 | 3,070 | 134,048 | 2.1 |
-    | RapidJSON | Document, Document (no encoding check) [U], Document (raw numbers), Document (string stream) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 1,034 (U 694) | 1,171 (U 901) | 5,223 | 147,421 (U 111,804) | 4.4 (U 2.8) |
-    | nlohmann/json `json` | parse, structs (from_json) | 1,858 | 2,782 | 5,057 | 256,520 | 9.8 |
+    | **nlohmann/json `json_document`** | parse, structs (from_json) | 169 | 385 | 725 | 35,844 | 1.0 |
+    | simdjson | DOM, On-Demand (key selectors) [P], On-Demand [P] | 139 (P 69.9) | 350 (P 219) | 1,708 (P 266) | 57,216 (P 19,582) | 0.9 (P 0.5) |
+    | sonic-rs (Rust) | Value, structs | 295 | 614 | 1,263 | 40,564 | 1.2 |
+    | yyjson | insitu (copy), read (raw numbers) | 201 | 538 | 1,456 | 75,679 | 1.0 |
+    | Glaze | structs (validate_skipped), structs [P] | 303 (P 201) | 774 (P 229) | 1,103 (P 277) | 47,164 (P 35,721) | 1.2 (P 0.9) |
+    | sonic-cpp | Document [U] | – (U 242) | – (U 573) | – (U 1,767) | – (U 59,643) | – (U 1.0) |
+    | serde_json (Rust) | from_utf8 + structs, structs [U] | 433 (U 368) | 1,058 (U 918) | 1,562 (U 1,444) | 53,949 | 1.7 |
+    | Boost.JSON | parse, parse_into structs | 425 | 712 | 3,830 | 53,572 | 1.8 |
+    | simd-json (Rust) | structs (copy) | 400 | 1,119 | 3,106 | 132,452 | 2.1 |
+    | RapidJSON | Document, Document (no encoding check) [U], Document (raw numbers), Document (raw numbers) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 1,068 (U 700) | 1,162 (U 906) | 5,227 | 152,944 (U 112,638) | 4.4 (U 2.8) |
+    | nlohmann/json `json` | parse, structs (from_json) | 1,844 | 2,801 | 5,193 | 254,236 | 9.3 |
 
     **edit**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | editable, editable (source numbers) [N] | 276 | 594 | 2,949 (N 1,324) | 103,847 | 1.8 (N 1.7) |
-    | sonic-cpp | Document [U] | – (U 364) | – (U 843) | – (U 5,309) | – (U 102,212) | – (U 1.7) |
-    | yyjson | insitu (copy) + mut copy, mut copy | 482 | 1,008 | 4,242 | 173,943 | 2.4 |
-    | sonic-rs (Rust) | Value | 668 | 1,374 | 4,662 | 246,664 | 4.2 |
-    | Boost.JSON | parse | 936 | 1,302 | 6,990 | 191,545 | 4.2 |
-    | simd-json (Rust) | borrowed (copy) | 1,224 | 2,630 | 8,994 | 226,271 | 5.8 |
-    | RapidJSON | Document, Document (no encoding check) [U], Document (string stream), Document (string stream) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 1,344 (U 989) | 1,610 (U 1,349) | 13,274 | 224,631 (U 188,305) | 6.9 (U 4.6) |
-    | nlohmann/json `json` | ordered_json, parse | 1,556 | 2,610 | 8,452 | 380,266 | 7.1 |
-    | serde_json (Rust) | Value | 2,423 | 3,549 | 10,095 | 389,645 | 9.5 |
-    | Glaze | generic (strict), generic [P] | 2,229 | 4,175 | 15,470 | 379,283 | 10.0 |
+    | **nlohmann/json `json_document`** | editable, editable (source numbers) [N] | 277 | 612 | 2,986 (N 1,383) | 92,460 | 1.8 (N 1.7) |
+    | sonic-cpp | Document [U] | – (U 351) | – (U 862) | – (U 5,344) | – (U 96,906) | – (U 1.7) |
+    | yyjson | insitu (copy) + mut copy, mut copy | 487 | 1,025 | 4,287 | 176,764 | 2.4 |
+    | sonic-rs (Rust) | Value | 686 | 1,401 | 4,697 | 245,456 | 4.2 |
+    | Boost.JSON | parse | 966 | 1,294 | 7,021 | 192,844 | 4.4 |
+    | simd-json (Rust) | borrowed (copy), owned (copy) | 1,220 | 2,646 | 9,021 | 223,389 | 5.7 |
+    | RapidJSON | Document, Document (no encoding check) [U], Document (string stream), Document (string stream) (no encoding check) [U], insitu (copy), insitu (copy) (no encoding check) [U] | 1,346 (U 988) | 1,614 (U 1,387) | 13,312 | 229,832 (U 191,375) | 6.7 (U 4.6) |
+    | nlohmann/json `json` | ordered_json, parse | 1,340 | 2,650 | 8,525 | 361,528 | 6.0 |
+    | serde_json (Rust) | Value | 2,456 | 3,588 | 10,300 | 390,884 | 9.6 |
+    | Glaze | generic (strict), generic [P] | 2,237 | 4,175 | 15,227 | 377,345 | 9.9 |
 
     **minify**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | parse + dump, parse + dump (source numbers) [N] | 257 | 535 | 2,705 (N 1,321) | 74,831 | 1.4 |
-    | yyjson | insitu (copy) + write, read (raw numbers) + write [N], read + write | 359 | 725 | 3,731 (N 2,460) | 113,348 | 1.8 |
-    | sonic-cpp | Document + Serialize [U] | – (U 366) | – (U 842) | – (U 5,313) | – (U 89,464) | – (U 1.6) |
-    | simdjson | DOM + to_string, minify [P] | 335 (P 25.8) | 706 (P 66.2) | 4,879 (P 133) | 143,106 (P 18,402) | 2.0 (P 0.1) |
-    | sonic-rs (Rust) | Value | 521 | 1,163 | 4,568 | 112,037 | 2.9 |
-    | Boost.JSON | parse + serialize | 949 | 1,277 | 6,991 | 173,183 | 4.2 |
-    | simd-json (Rust) | borrowed (copy) | 1,194 | 2,602 | 8,985 | 217,085 | 5.7 |
-    | RapidJSON | Document + Writer, SAX to Writer, SAX to Writer (no encoding check) [U], SAX to Writer (raw numbers) [N], SAX to Writer (string stream), SAX to Writer (string stream) (no encoding check) [U] | 1,273 (U 887) | 1,412 (U 1,141) | 13,200 (N 6,113) | 215,385 (U 159,026) | 7.2 (U 5.0) |
-    | nlohmann/json `json` | parse + dump | 2,190 | 3,111 | 8,509 | 306,446 | 10.9 |
-    | serde_json (Rust) | Value | 2,396 | 3,633 | 10,095 | 271,504 | 9.6 |
-    | Glaze | generic (strict), minify_json [P] | 2,161 (P 234) | 4,119 (P 659) | 15,484 (P 1,511) | 284,691 (P 48,839) | 9.6 (P 1.1) |
+    | **nlohmann/json `json_document`** | parse + dump, parse + dump (source numbers) [N] | 253 | 538 | 2,712 (N 1,341) | 63,269 | 1.4 |
+    | yyjson | insitu (copy) + write, read (raw numbers) + write [N], read + write | 366 | 741 | 3,743 (N 2,011) | 113,613 | 1.9 |
+    | sonic-cpp | Document + Serialize [U] | – (U 366) | – (U 847) | – (U 5,393) | – (U 86,943) | – (U 1.7) |
+    | simdjson | DOM + to_string, minify [P] | 338 (P 25.7) | 713 (P 67.8) | 4,914 (P 142) | 140,885 (P 18,500) | 2.0 (P 0.1) |
+    | sonic-rs (Rust) | Value | 522 | 1,175 | 4,640 | 113,458 | 2.9 |
+    | Boost.JSON | parse + serialize | 976 | 1,282 | 7,021 | 175,054 | 4.5 |
+    | simd-json (Rust) | borrowed (copy) | 1,217 | 2,595 | 9,020 | 215,386 | 5.7 |
+    | RapidJSON | SAX to Writer, SAX to Writer (no encoding check) [U], SAX to Writer (raw numbers) (no encoding check) [U N], SAX to Writer (string stream), SAX to Writer (string stream) (no encoding check) [U] | 1,193 (U 846) | 1,382 (U 1,093) | 13,210 (U N 6,204) | 218,863 (U 155,663) | 7.3 (U 5.0) |
+    | nlohmann/json `json` | parse + dump | 2,142 | 3,126 | 8,542 | 278,882 | 10.9 |
+    | serde_json (Rust) | Value | 2,427 | 3,664 | 10,128 | 272,783 | 9.6 |
+    | Glaze | generic (strict), minify_json [P] | 2,176 (P 235) | 4,122 (P 670) | 15,184 (P 1,517) | 281,151 (P 49,393) | 9.6 (P 1.1) |
 
     **write**
 
     | library | variant | `twitter.json` | `citm_catalog.json` | `canada.json` | `jeopardy.json` | one status (2.5 KB) |
     | --- | --- | --: | --: | --: | --: | --: |
-    | **nlohmann/json `json_document`** | dump, dump (source numbers) [N] | 80.0 | 162 | 1,978 (N 602) | 33,185 | 0.5 |
-    | yyjson | write | 132 | 190 | 2,053 | 41,226 | 0.8 |
-    | sonic-cpp | Serialize | 115 | 262 | 3,560 | 33,218 | 0.7 |
-    | simdjson | to_string | 189 | 356 | 3,256 | 83,260 | 1.1 |
-    | Glaze | generic, generic (strict) | 214 | 392 | 3,058 | 75,717 | 1.1 |
-    | sonic-rs (Rust) | Value | 230 | 515 | 2,458 | 49,042 | 1.3 |
-    | Boost.JSON | serialize | 253 | 438 | 3,162 | 72,223 | 1.3 |
-    | nlohmann/json `json` | dump | 308 | 382 | 3,330 | 81,811 | 1.2 |
-    | simd-json (Rust) | borrowed | 390 | 501 | 3,146 | 59,808 | 1.5 |
-    | RapidJSON | Writer | 296 | 454 | 6,485 | 73,086 | 1.7 |
-    | serde_json (Rust) | Value | 399 | 590 | 2,432 | 73,863 | 2.2 |
+    | **nlohmann/json `json_document`** | dump, dump (source numbers) [N] | 76.9 | 165 (N 158) | 1,980 (N 608) | 32,650 | 0.5 |
+    | sonic-cpp | Serialize | 116 | 266 | 3,561 | 30,544 | 0.6 |
+    | yyjson | write | 146 | 207 | 2,057 | 41,747 | 0.9 |
+    | simdjson | to_string | 186 | 356 | 3,280 | 82,628 | 1.1 |
+    | Glaze | generic, generic (strict) | 215 | 401 | 3,061 | 75,920 | 1.0 |
+    | sonic-rs (Rust) | Value | 228 | 526 | 2,460 | 51,314 | 1.3 |
+    | nlohmann/json `json` | dump | 287 | 378 | 3,250 | 74,772 | 1.1 |
+    | Boost.JSON | serialize | 271 | 453 | 3,167 | 74,904 | 1.5 |
+    | simd-json (Rust) | borrowed | 393 | 523 | 3,159 | 59,009 | 1.5 |
+    | RapidJSON | Writer | 324 | 440 | 6,458 | 72,962 | 1.7 |
+    | serde_json (Rust) | Value | 408 | 610 | 2,435 | 73,915 | 2.1 |
 
 ### F. Behavior changes
 
@@ -2536,45 +2546,46 @@ because 3.12.0 has no BON8.
 | machine | Apple M1 Max laptop on AC power, macOS 27.0.1 |
 | compiler | Apple clang 21, libc++ |
 | flags | `-O3 -flto -DNDEBUG`, the compiler's default standard, C++14 |
-| suite | 3 rounds × 4 repetitions per version, random interleaving, each round of a version started only when the load average was below 4 and repeated when it rose above 5 while running, except for two rounds that peaked at 6.1 and 7.3 (macOS's indexing and backups kept the load up) and that we kept because they were within 0.6% of the median; the rounds of a version differed by less than 1% overall; the median of all 12 |
-| noise | the coefficient of variation was 3% or less for 170 of the 184 rows with 3.12.0 and 169 with 3.13.0; the larger values come from single disturbed repetitions (up to 2.0× the median): without the slowest of its 12 repetitions, every row of 3.12.0 is at 2.8% or less and every row of 3.13.0 at 5.0% or less, 178 of them at 3% or less; the median is not moved by one such repetition |
+| suite | 3 rounds × 4 repetitions per version, random interleaving, each round of a version started only when the load average was below 5 and repeated when it rose above 8 while running (macOS's indexing kept the load up; two rounds were repeated, and the kept ones peaked at 4.5–6.8); every round was within 0.8% of its version's median; the median of all 12 |
+| noise | the coefficient of variation was 3% or less for 177 of the 184 rows with 3.12.0 and 173 with 3.13.0, and at most 4.9% and 6.1% |
 | inputs | the files of [Appendix A](#a-test-files), and number-heavy files |
-| Intel check | the suite again on a MacBook Pro (15-inch, 2016) with an Intel Core i7-6920HQ (Skylake, 4 cores), macOS 12.0.1, Apple clang 13, the same flags with C++11; 4 rounds × 4 repetitions per version, started below a load of 3, repeated above 4; the first round of each version dropped (3.13.0's was 4.1% slower than the others); the coefficient of variation was 3% or less for 162 rows with 3.12.0 and 153 of 184 with 3.13.0, so single rows are less reliable than on the M1 Max; geometric mean 3.28×, and two rows below 1× in every round: `==` of `citm_catalog.json` and a copy (0.90×) and copying it without destroying the copy (0.95×); copying `canada.json` and `twitter.json` that way is within noise of 1× |
+| Intel check | the suite again on a MacBook Pro (15-inch, 2016) with an Intel Core i7-6920HQ (Skylake, 4 cores), macOS 12.0.1, Apple clang 13, the same flags with C++11; 4 rounds × 4 repetitions per version, started below a load of 3, repeated above 4; the first round of each version dropped (3.13.0's was 4.0% slower than the others); the coefficient of variation was 3% or less for 171 rows with 3.12.0 and 168 of 184 with 3.13.0, so single rows are less reliable than on the M1 Max; geometric mean 3.35×, and three rows below 1× in every round: `==` of `citm_catalog.json` and a copy (0.98×) and copying `citm_catalog.json` (0.94×) or `canada.json` (0.97×) without destroying the copy; copying `twitter.json` that way is within noise of 1× |
 
 <p class="nj-table-caption" markdown>Setup of the Google Benchmark comparison of 3.12.0 and 3.13.0.</p>
 
 **The other measurements.** The timeline is
 [`tests/benchmarks/history`](https://github.com/nlohmann/json/tree/develop/tests/benchmarks/history): one program,
-compiled against `single_include` of 3.12.0 and of each of the 386 commits on `develop` up to 3.13.0 that changed
+compiled against `single_include` of 3.12.0 and of each of the 423 commits on `develop` up to 3.13.0 that changed
 `json.hpp` or `json_view.hpp` since (C++17, `-O3`, no LTO), 4 rounds in random order, median of the rounds (the mean of
 the two middle ones). Two commits that don't compile on their own are left out. The commits up to October 27 were run on
-October 27, those up to November 2 on November 3, those up to November 7 on November 7, and the later ones on November
-23, each time together with twelve of the earlier commits as a check: per workload, their median moved by 1.5% or less
-(3% for `json_view`'s parse of `canada.json`, which only three of them have). The algorithmic fixes come from small
-extra programs (C++17, `-O3`, median of 9 interleaved runs). The comparison with other libraries is described in
-[Appendix E](#e-comparison-with-other-libraries).
+October 27, those up to November 2 on November 3, those up to November 7 on November 7, those up to November 23 on
+November 23, and the later ones on December 17, each time together with 12–14 of the earlier commits as a check: per
+workload, their median moved by 1.5% or less (3% for `json_view`'s parse of `canada.json`, which only three of them
+have). The algorithmic fixes come from small extra programs (C++17, `-O3`, median of 9 interleaved runs). The comparison
+with other libraries is described in [Appendix E](#e-comparison-with-other-libraries).
 
 **Compile times.** The two programs of [The price](#the-price), each compiled as one translation unit with `-std=c++20`
 (modules need it) and `-O0` or `-O2`, with Apple clang 21 and Homebrew GCC 16.2 on the M1 Max. The time is the CPU time
-(user plus system) of the compiler process, the median of 5 rounds. In each round, the 8 builds of the precompiled headers and
-modules ran first and the 32 compilations of the programs after them, each group in a random order. The slowest of the
-5 runs was within 15% of the fastest for every program and every build of the precompiled header or
-the module. Every variant was also linked and run once, with the same output from all of them.
+(user plus system) of the compiler process, the mean of the medians of two runs of 5 rounds each. In each round, the 8
+builds of the precompiled headers and modules ran first and the 32 compilations of the programs after them, each group
+in a random order. The slowest of the 10 rounds was within 19% of the fastest for every program and every build of the
+precompiled header or the module. Every variant was also linked and run once, with the same output from all of them.
 
 | build | program | 3.12.0 | 3.13.0 | 3.13.0, PCH | 3.13.0, module |
 | --- | --- | --: | --: | --: | --: |
-| Apple clang `-O0` | `count_numbers` | 886 | 1,245 | 664 | 871 |
-|  | `server_config` | 1,037 | 1,472 | 809 | 1,072 |
-| Apple clang `-O2` | `count_numbers` | 1,348 | 1,992 | 1,391 | 1,637 |
-|  | `server_config` | 1,647 | 2,412 | 1,854 | 2,047 |
-| GCC 16 `-O0` | `count_numbers` | 1,514 | 2,490 | 1,667 | 1,652 |
-|  | `server_config` | 1,948 | 2,926 | 2,192 | 2,208 |
-| GCC 16 `-O2` | `count_numbers` | 2,254 | 3,653 | 2,863 | 2,854 |
-|  | `server_config` | 2,984 | 4,589 | 3,913 | 3,897 |
+| Apple clang `-O0` | `count_numbers` | 826 | 1,154 | 603 | 784 |
+|  | `server_config` | 941 | 1,276 | 740 | 948 |
+| Apple clang `-O2` | `count_numbers` | 1,236 | 1,853 | 1,289 | 1,454 |
+|  | `server_config` | 1,516 | 2,184 | 1,690 | 1,920 |
+| GCC 16 `-O0` | `count_numbers` | 1,278 | 2,200 | 1,386 | 1,402 |
+|  | `server_config` | 1,655 | 2,518 | 1,832 | 1,878 |
+| GCC 16 `-O2` | `count_numbers` | 2,108 | 3,419 | 2,654 | 2,620 |
+|  | `server_config` | 2,775 | 4,302 | 3,583 | 3,677 |
 
 <p class="nj-table-caption" markdown>Compile time in milliseconds of the two programs in [The price](#the-price) (CPU
-time of the compiler, median of 5 runs). Building the precompiled header took 918 and 944 ms with Apple clang (`-O0`,
-`-O2`) and 2,502 and 2,525 ms with GCC; building the module took 1,559 and 1,542 ms or 2,432 and 2,445 ms.</p>
+time of the compiler, mean of the medians of two runs of 5 rounds). Building the precompiled header took 876 and 882 ms
+with Apple clang (`-O0`, `-O2`) and 2,296 and 2,312 ms with GCC; building the module took 1,434 and 1,447 ms or 2,378
+and 2,406 ms.</p>
 
 ??? example "The programs and the build commands"
 
@@ -2714,41 +2725,48 @@ measure on Windows, and we did not measure binary size or memory use.
 ### H. Pull requests by theme
 
 - <a class="nj-theme" href="#theme-1" title="theme 1">1</a> **Specialize for each input source:** contiguous input
-  [#5283][5283]; streams and `FILE*` [#5828][5828], [#5884][5884]; the buffer of a `FILE` [#6030][6030]; iterator
-  pairs [#6029][6029]; one loop for parser and lexer [#6031][6031]; binary strings in bulk [#5233][5233]; sized
-  sentinels [#5268][5268].
+  [#5283][5283]; streams and `FILE*` [#5828][5828], [#5884][5884]; the buffer of a `FILE` [#6030][6030]; iterator pairs
+  [#6029][6029]; one loop for parser and lexer [#6031][6031]; binary strings in bulk [#5233][5233]; sized sentinels
+  [#5268][5268]; `json_document` reading files and streams in one block [#6164][6164].
 - <a class="nj-theme" href="#theme-2" title="theme 2">2</a> **Work on words, not bytes:** word-at-a-time strings, UTF-8
   runs, and digits [#5283][5283], [#5738][5738], [#5851][5851]; indentation [#5810][5810]; `dump()` runs [#5285][5285];
   SSE2 and NEON [#5853][5853], [#5628][5628]; `json_document` with `ensure_ascii` [#5879][5879]; short strings
   [#5878][5878], [#5883][5883]; escape table [#5822][5822]; loop shape [#5490][5490]; fraction digits [#5971][5971];
   BSON keys [#5968][5968]; UTF-8 checks of binary strings [#5982][5982]; one SIMD macro set [#5921][5921]; fewer
-  operations per word and vector [#6033][6033].
+  operations per word and vector [#6033][6033], [#6099][6099]; UTF-8 checks with a shift-based DFA, with AVX2, and with
+  an ASCII skip [#6180][6180], [#6165][6165], [#6163][6163]; digits and indentation in `json_view` [#6208][6208],
+  [#6211][6211]; escapes [#6227][6227].
 - <a class="nj-theme" href="#theme-3" title="theme 3">3</a> **Own the number conversions:** Eisel-Lemire [#5617][5617];
   long numbers [#5738][5738]; one pass over the digits [#5851][5851]; Żmij [#5634][5634]; long integers in `dump()`
-  [#5964][5964]; MSVC intrinsics for the 128-bit multiplication [#5782][5782].
+  [#5964][5964]; MSVC intrinsics for the 128-bit multiplication [#5782][5782]; Żmij for `float` [#6166][6166].
 - <a class="nj-theme" href="#theme-4" title="theme 4">4</a> **Don't do unnecessary work:** float token text
   [#5852][5852]; token buffer [#5234][5234], [#5828][5828]; positions on error [#5809][5809]; binary readers' copy
   [#5501][5501]; `ordered_json` growth [#5609][5609]; arrays at their final size [#5882][5882]; moving keys
   [#5458][5458], [#5855][5855]; separator check [#5592][5592]; CBOR keys [#5328][5328]; `accept()` without copies
   [#5978][5978]; runs of scalars in binary arrays [#5975][5975], [#5980][5980], [#5981][5981], [#6008][6008]; BJData
   marker list [#5555][5555]; `from_json()` into containers [#5833][5833]; binary strings without a zero fill
-  [#6028][6028].
+  [#6028][6028]; `dump()`'s output reserved in big steps [#6175][6175]; `ordered_json` members collected on the stack
+  [#6174][6174]; strings without escapes constructed in place [#6206][6206]; string storage and JSON Pointer tokens
+  reused [#6183][6183], [#6184][6184]; map buckets reserved [#6217][6217].
 - <a class="nj-theme" href="#theme-5" title="theme 5">5</a> **Read the assembly:** stack canary [#5854][5854];
   exceptions and inlining [#5838][5838], [#5840][5840], [#5839][5839], [#5836][5836]; aliasing [#5633][5633]; forced
   inlining [#5878][5878]; branch-free selections [#5908][5908]; code size [#5902][5902]; the order of the iterator's
-  type tests [#6039][6039]; forced inlining only when optimizing [#6117][6117].
+  type tests [#6039][6039]; forced inlining only when optimizing [#6117][6117]; no `rep movsq` for short strings with
+  GCC [#6167][6167].
 - <a class="nj-theme" href="#theme-6" title="theme 6">6</a> **Write through a cursor:** write buffer [#5285][5285];
   adapter on the stack [#5449][5449]; binary sinks [#5286][5286]; cursor and runs of numbers [#5824][5824],
   [#5885][5885]; `to_bson()` in one pass [#5979][5979]; a window instead of zeroing the whole capacity [#6020][6020].
 - <a class="nj-theme" href="#theme-7" title="theme 7">7</a> **Fix the algorithm first:** `diff()` [#5461][5461]; parse
   callbacks [#5457][5457]; `operator<` [#5390][5390]; `flatten()` [#5834][5834]; `unflatten()` [#5793][5793]; JSON
   Pointer and Patch [#5861][5861], [#5886][5886]; `to_bson()` [#5553][5553]; `JSON_DIAGNOSTICS` [#5832][5832]; bounded
-  recursion [#5285][5285], [#5389][5389], [#5547][5547], [#6081][6081]; destructor [#5762][5762], [#5835][5835]; long keys
-  and paths [#6076][6076], [#6077][6077].
+  recursion [#5285][5285], [#5389][5389], [#5547][5547], [#6081][6081]; destructor [#5762][5762], [#5835][5835]; long
+  keys and paths [#6076][6076], [#6077][6077]; large `ordered_json` objects from binary formats [#6148][6148]; `count()`
+  and `back()` of views [#6221][6221], [#6219][6219].
 - <a class="nj-theme" href="#theme-8" title="theme 8">8</a> **Build a different data structure:** `json_document`
   [#5620][5620], [#5627][5627], [#5628][5628], [#5622][5622], [#5908][5908], [#5879][5879]; `accept()` without an index
   [#5970][5970]; reading and indexing [#5888][5888], [#5915][5915], [#5889][5889], [#5890][5890]; editing [#5630][5630],
-  [#5919][5919], [#5926][5926].
+  [#5919][5919], [#5926][5926], [#6226][6226]; transparent huge pages on Linux [#6160][6160]; an arena that isn't zeroed
+  first [#6207][6207]; no room check per comma [#6210][6210]; values materialized without a SAX replay [#6209][6209].
 - **Validation:** guard pages [#5826][5826]; differential fuzzing [#5827][5827]; float checks [#5617][5617],
   [#5908][5908]; mutation checks [#5878][5878].
 - **The UTF-8 check that came and went:** [#5185][5185], [#5531][5531], [#5741][5741], [#5746][5746].
@@ -2957,4 +2975,28 @@ These are the checks behind the themes:
 [6076]: https://github.com/nlohmann/json/pull/6076
 [6077]: https://github.com/nlohmann/json/pull/6077
 [6081]: https://github.com/nlohmann/json/pull/6081
+[6099]: https://github.com/nlohmann/json/pull/6099
 [6117]: https://github.com/nlohmann/json/pull/6117
+[6148]: https://github.com/nlohmann/json/pull/6148
+[6160]: https://github.com/nlohmann/json/pull/6160
+[6163]: https://github.com/nlohmann/json/pull/6163
+[6164]: https://github.com/nlohmann/json/pull/6164
+[6165]: https://github.com/nlohmann/json/pull/6165
+[6166]: https://github.com/nlohmann/json/pull/6166
+[6167]: https://github.com/nlohmann/json/pull/6167
+[6174]: https://github.com/nlohmann/json/pull/6174
+[6175]: https://github.com/nlohmann/json/pull/6175
+[6180]: https://github.com/nlohmann/json/pull/6180
+[6183]: https://github.com/nlohmann/json/pull/6183
+[6184]: https://github.com/nlohmann/json/pull/6184
+[6206]: https://github.com/nlohmann/json/pull/6206
+[6207]: https://github.com/nlohmann/json/pull/6207
+[6208]: https://github.com/nlohmann/json/pull/6208
+[6209]: https://github.com/nlohmann/json/pull/6209
+[6210]: https://github.com/nlohmann/json/pull/6210
+[6211]: https://github.com/nlohmann/json/pull/6211
+[6217]: https://github.com/nlohmann/json/pull/6217
+[6219]: https://github.com/nlohmann/json/pull/6219
+[6221]: https://github.com/nlohmann/json/pull/6221
+[6226]: https://github.com/nlohmann/json/pull/6226
+[6227]: https://github.com/nlohmann/json/pull/6227
