@@ -97,12 +97,6 @@ You can sponsor this library at [GitHub Sponsors](https://github.com/sponsors/nl
 - [Robert Jefe Lindstädt](https://github.com/eljefedelrodeodeljefe)
 - [Steve Wagner](https://github.com/ciroque)
 
-### Further support
-
-The development of the library is further supported by JetBrains by providing free access to their IDE tools.
-
-[![JetBrains logo.](https://resources.jetbrains.com/storage/products/company/brand/logos/jetbrains.svg)](https://jb.gg/OpenSourceSupport)
-
 Thanks everyone!
 
 ## Support
@@ -1889,6 +1883,23 @@ I deeply appreciate the help of the following people.
 442. [Afonso Januário](https://github.com/afonsojanu) made `std::hash<basic_json>` consistent with `operator==` for numbers.
 443. [Kartik Gupta](https://github.com/KartikeyG-world) limited the natvis namespace variants to two ABI tags.
 444. [manop55555](https://github.com/manop55555) reported a buffer over-read in `dump()` with large indentation values.
+445. [Shubham Shakti](https://github.com/0xmyst3ry) corrected the documentation of `erase()` for empty ranges and of moving from initializer lists.
+446. [Aditya Singh Bakawat](https://github.com/CyberKun) corrected the documented assertion conditions and removed stale diagnostic locations.
+447. [Anshika Grover](https://github.com/anshikagrover15) fixed the exception thrown by the subscript operator of reverse iterators for objects.
+448. [jatinninety9](https://github.com/jatinninety9) added big-endian test coverage on s390x to the CI.
+449. [Prateek Singh](https://github.com/prateeknitcse) fixed dead links in the list of customers.
+450. [Dickson Wu](https://github.com/DicksonWu654) added the JSON Merge Patch test cases of RFC 7396.
+451. [Krishna221308](https://github.com/Krishna221308) simplified the SWAR string delimiter scans.
+452. [Mohit-Gaur75](https://github.com/Mohit-Gaur75) fixed the error message when reading an enum-keyed map from a value of the wrong type.
+453. [Santhi Prakash](https://github.com/santhiprakash) used the key index in the binary readers, kept only the first of repeated keys when building an object from a compatible map, and split the AppVeyor jobs to stay under the time limit.
+454. [yss25](https://github.com/yss25) reported and fixed a dozen issues in the zero-copy views, from conversions and `items()` to JSON Pointer unescaping and 32-bit edit indices.
+455. [Atharva Potdar](https://github.com/atharva-potdar) kept the source spelling of floats copied into an editable document.
+456. [joyhsia](https://github.com/joyhsia) added tests for the SSE2 string scanning without SSSE3.
+457. [Archit](https://github.com/jarchit27) reported and fixed that `set()` and `erase()` of editable documents ignored the object hash index.
+458. [Zain Qureshi](https://github.com/ZainnQureshii) made `JSON_DIAGNOSTICS` append to the definitions of a pre-installed target instead of replacing them.
+459. [yash](https://github.com/yxshee) removed the need for `reserve()` in the direct materialization of views.
+460. [chaosreload](https://github.com/chaosreload) sped up the UTF-8 validation by skipping ASCII runs with SIMD/SWAR.
+461. [Sihu Hwang](https://github.com/hwangsihu) reported and fixed a compile error with MinGW-w64 when `<intrin.h>` is included after the library.
 
 Thanks a lot for helping out! Please [let me know](mailto:mail@nlohmann.me) if I forgot someone.
 
@@ -1971,7 +1982,7 @@ Like comments, you can set parameter `ignore_trailing_commas` to true in the `pa
 
 This library does not add trailing commas when serializing JSON data.
 
-For more information, see [JSON With Commas and Comments (JWCC)](https://nigeltao.github.io/blog/2021/json-with-commas-comments.html).
+For more information, see [JSON With Commas and Comments (JWCC)](https://nigeltao.github.io/blog/2021/json-with-commas-comments.html). The [**documentation on JSON variants**](https://json.nlohmann.me/features/parsing/json_variants/) describes how far the library can read related formats such as JSONC, JSON5, or JSON Lines.
 
 ### Order of object keys
 
