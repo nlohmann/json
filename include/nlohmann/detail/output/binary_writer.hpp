@@ -8,15 +8,17 @@
 
 #pragma once
 
-#include <algorithm> // max, min, reverse
+#include <algorithm> // adjacent_find, max, min, reverse, sort
 #include <array> // array
 #include <cmath> // isnan, isinf
-#include <cstdint> // uint8_t, uint16_t, uint32_t, uint64_t
-#include <cstring> // memcpy
+#include <cstddef> // ptrdiff_t, size_t
+#include <cstdint> // int32_t, uint8_t, uint16_t, uint32_t, uint64_t
+#include <cstring> // memcmp, memcpy
+#include <iterator> // next
 #include <limits> // numeric_limits
 #include <string> // string
 #include <type_traits> // enable_if, is_constructible
-#include <utility> // move
+#include <utility> // move, pair
 #include <vector> // vector
 
 #include <nlohmann/detail/bit_ops.hpp>
@@ -40,6 +42,39 @@ enum class bjdata_version_t
     draft2,
     draft3,
 };
+
+/// how to serialize CBOR
+enum class cbor_serialization_t
+{
+    standard,      ///< the encoding of previous versions
+    deterministic, ///< deterministically encoded CBOR (RFC 8949, section 4.2.1)
+};
+
+/*!
+@brief the error handler to construct a CBOR writer with for @a error_handler
+       and @a serialization
+
+Deterministic CBOR requires valid UTF-8 (CDE, Appendix C.3.1), and the keys of
+an object are sorted by their bytes, which error_handler_t::replace and
+error_handler_t::ignore could change, or make equal. So error_handler_t::keep,
+the default, becomes error_handler_t::strict, and the other two are rejected.
+
+@throw other_error.503 if @a serialization is
+       cbor_serialization_t::deterministic and @a error_handler is
+       error_handler_t::replace or error_handler_t::ignore
+*/
+inline error_handler_t cbor_error_handler(const error_handler_t error_handler, const cbor_serialization_t serialization)
+{
+    if (serialization == cbor_serialization_t::standard)
+    {
+        return error_handler;
+    }
+    if (error_handler == error_handler_t::replace || error_handler == error_handler_t::ignore)
+    {
+        JSON_THROW(other_error::create(exception_id::deterministic_requires_strict, "cbor_serialization_t::deterministic requires error_handler_t::strict", nullptr));
+    }
+    return error_handler_t::strict;
+}
 
 ///////////////////
 // binary writer //
@@ -189,6 +224,29 @@ class binary_writer
     }
 
     /*!
+    @brief serialize @a j to CBOR as @a serialization_ says
+
+    @param[in] j               JSON value to serialize
+    @param[in] serialization_  how to serialize @a j; for
+                               cbor_serialization_t::deterministic, the writer
+                               must have been constructed with the error
+                               handler @ref cbor_error_handler returns
+    @throw type_error.316 if a string value or an object key is not valid
+           UTF-8
+    @throw type_error.321 if @a j or a value nested in it is discarded
+    @throw other_error.504 if @a serialization_ is
+           cbor_serialization_t::deterministic and an object has two keys with
+           the same encoding
+    */
+    void write_cbor(const BasicJsonType& j, const cbor_serialization_t serialization_)
+    {
+        JSON_ASSERT(serialization_ == cbor_serialization_t::standard || error_handler == error_handler_t::strict);
+        serialization = serialization_;
+        cbor_sorted_entries.clear();
+        write_cbor(j);
+    }
+
+    /*!
     @param[in] j      JSON value to serialize
     @param[in] depth  nesting level of @a j, counted from the top-level value
                       passed to @ref basic_json::to_cbor
@@ -241,24 +299,8 @@ class binary_writer
 
             case value_t::number_float:
             {
-                if (std::isnan(j.m_data.m_value.number_float))
-                {
-                    // NaN is 0xf97e00 in CBOR
-                    oa.write_character(to_char_type(0xF9));
-                    oa.write_character(to_char_type(0x7E));
-                    oa.write_character(to_char_type(0x00));
-                }
-                else if (std::isinf(j.m_data.m_value.number_float))
-                {
-                    // Infinity is 0xf97c00, -Infinity is 0xf9fc00
-                    oa.write_character(to_char_type(0xf9));
-                    oa.write_character(j.m_data.m_value.number_float > 0 ? to_char_type(0x7C) : to_char_type(0xFC));
-                    oa.write_character(to_char_type(0x00));
-                }
-                else
-                {
-                    write_compact_float(j.m_data.m_value.number_float, to_char_type(0xFA), to_char_type(0xFB));
-                }
+                // the same encoder as for the elements of an array of floats
+                oa.commit(encode_cbor_float(oa.reserve(integer_encoding_space), j.m_data.m_value.number_float));
                 break;
             }
 
@@ -276,15 +318,20 @@ class binary_writer
 
             case value_t::binary:
             {
-                if (j.m_data.m_value.binary->has_subtype())
+                if (j.m_data.m_value.binary->has_subtype() && serialization == cbor_serialization_t::deterministic)
                 {
-                    // The subtype is always written as a tag with a 0xD8..0xDB
-                    // head, never in the one-byte form 0xC0..0xD7 that CBOR
-                    // allows for tags 0..23 (so this is not write_cbor_head).
-                    // binary_reader with cbor_tag_handler_t::store only turns
-                    // 0xD8..0xDB into a subtype and ignores the one-byte tags,
-                    // so the shorter form would lose subtypes 0..23 on a round
-                    // trip.
+                    // deterministic CBOR: the shortest head, so a subtype 0..23
+                    // is written in the one-byte form 0xC0..0xD7
+                    write_cbor_head(0xC0, j.m_data.m_value.binary->subtype());
+                }
+                else if (j.m_data.m_value.binary->has_subtype())
+                {
+                    // The standard serialization writes the subtype as a tag
+                    // with a 0xD8..0xDB head, never in the one-byte form
+                    // 0xC0..0xD7 that CBOR allows for tags 0..23, as before:
+                    // binary_reader with cbor_tag_handler_t::store before
+                    // version 3.13.0 only turned 0xD8..0xDB into a subtype, so
+                    // it would lose subtypes 0..23 written in the shorter form.
                     if (j.m_data.m_value.binary->subtype() <= (std::numeric_limits<std::uint8_t>::max)())
                     {
                         write_number(static_cast<std::uint8_t>(0xd8));
@@ -923,6 +970,15 @@ class binary_writer
         JSON_THROW(other_error::create(exception_id::size_marker_required, "use_type requires use_size = true", &j));
     }
 
+    /// @throw other_error.504 always, as the object @a j has two keys with the
+    ///        same deterministic CBOR encoding
+    JSON_HEDLEY_NO_RETURN JSON_HEDLEY_NEVER_INLINE
+    static void throw_duplicate_key(const BasicJsonType& j)
+    {
+        static_cast<void>(j); // unused when JSON_NOEXCEPTION is defined
+        JSON_THROW(other_error::create(exception_id::duplicate_key, "deterministic CBOR cannot encode two keys with the same encoding", &j));
+    }
+
     /// @brief write @a size bytes starting at @a data to the output adapter
     JSON_HEDLEY_ALWAYS_INLINE
     void write_bytes(const void* data, const std::size_t size)
@@ -1008,9 +1064,37 @@ class binary_writer
         typename BasicJsonType::array_t::const_iterator array_it{};
     };
 
+    /// @brief a CBOR array or object whose elements @ref write_container_iterative
+    ///        is still writing; for deterministic CBOR, it can follow the
+    ///        sorted entries of an object
+    struct cbor_frame : binary_container_frame
+    {
+        explicit cbor_frame(const BasicJsonType* value_) noexcept
+            : binary_container_frame(value_)
+        {}
+
+        // declared for GCC's -Weffc++, which asks for them in a class with
+        // pointer members and a non-trivial destructor; the exception
+        // specifications are left implicit, as GCC 4.8 rejects explicit ones
+        // that differ from them
+        cbor_frame(const cbor_frame&) = default;
+        cbor_frame(cbor_frame&&) = default;
+        cbor_frame& operator=(const cbor_frame&) = default;
+        cbor_frame& operator=(cbor_frame&&) = default;
+        ~cbor_frame() = default;
+
+        /// deterministic CBOR, for an object whose keys had to be sorted: the
+        /// next entry to write and the end of its entries in
+        /// cbor_sorted_entries; sorted_end is 0 if object_it is used instead
+        std::size_t sorted_next = 0;
+        std::size_t sorted_end = 0;
+    };
+
     /// @brief the CBOR specifics of @ref write_container_iterative
     struct cbor_walk
     {
+        using frame = cbor_frame;
+
         static void array_head(binary_writer& w, const BasicJsonType& j)
         {
             w.write_cbor_head(0x80, j.m_data.m_value.array->size());
@@ -1036,11 +1120,52 @@ class binary_writer
         {
             w.write_cbor_key(k, object);
         }
+
+        /// deterministic CBOR: let the frame of an object follow the order
+        /// of its encoded keys
+        static void object_pushed(binary_writer& w, cbor_frame& f)
+        {
+            const std::size_t size = f.value->m_data.m_value.object->size();
+            if (w.serialization == cbor_serialization_t::deterministic && size > 1 && w.cbor_sort_entries(*f.value))
+            {
+                f.sorted_end = w.cbor_sorted_entries.size();
+                f.sorted_next = f.sorted_end - size;
+            }
+        }
+
+        /*!
+        @brief deterministic CBOR: write the next entry of the object on top
+               of @a stack, if its keys had to be sorted
+        @return false for an object written in its own order, which
+                @ref write_container_iterative then writes
+        */
+        static bool write_sorted_entry(binary_writer& w, std::vector<cbor_frame>& stack)
+        {
+            const cbor_frame current = stack.back();
+            if (current.sorted_end == 0)
+            {
+                return false;
+            }
+            if (current.sorted_next == current.sorted_end)
+            {
+                w.cbor_sorted_entries.resize(current.sorted_end - current.value->m_data.m_value.object->size());
+                stack.pop_back();
+                return true;
+            }
+            const auto& entry = *w.cbor_sorted_entries[current.sorted_next];
+            key(w, entry.first, *current.value);
+            const BasicJsonType* child = &entry.second;
+            ++stack.back().sorted_next;
+            w.template write_container_value_or_push<cbor_walk>(*child, stack);
+            return true;
+        }
     };
 
     /// @brief the MessagePack specifics of @ref write_container_iterative
     struct msgpack_walk
     {
+        using frame = binary_container_frame;
+
         static void array_head(binary_writer& w, const BasicJsonType& j)
         {
             w.write_msgpack_array_prefix(j.m_data.m_value.array->size(), j);
@@ -1066,6 +1191,15 @@ class binary_writer
         {
             w.write_msgpack_key(k, object);
         }
+
+        /// MessagePack writes an object in its own order
+        static void object_pushed(binary_writer& /*w*/, binary_container_frame& /*f*/) noexcept {}
+
+        /// MessagePack writes an object in its own order
+        static constexpr bool write_sorted_entry(binary_writer& /*w*/, std::vector<binary_container_frame>& /*stack*/) noexcept
+        {
+            return false;
+        }
     };
 
     /*!
@@ -1079,7 +1213,7 @@ class binary_writer
     */
     template<typename Walk>
     JSON_HEDLEY_ALWAYS_INLINE
-    void write_container_value_or_push(const BasicJsonType& j, std::vector<binary_container_frame>& stack)
+    void write_container_value_or_push(const BasicJsonType& j, std::vector<typename Walk::frame>& stack)
     {
         if (j.is_array())
         {
@@ -1097,6 +1231,7 @@ class binary_writer
             if (!j.m_data.m_value.object->empty())
             {
                 stack.emplace_back(&j);
+                Walk::object_pushed(*this, stack.back());
             }
             return;
         }
@@ -1119,12 +1254,12 @@ class binary_writer
     void write_container_iterative(const BasicJsonType& root)
     {
         // only a container with elements is ever pushed; see write_container_value_or_push
-        std::vector<binary_container_frame> stack;
+        std::vector<typename Walk::frame> stack;
         write_container_value_or_push<Walk>(root, stack);
 
         while (!stack.empty())
         {
-            const binary_container_frame current = stack.back();
+            const typename Walk::frame current = stack.back();
 
             if (current.value->is_array())
             {
@@ -1140,7 +1275,7 @@ class binary_writer
                 ++stack.back().array_it;
                 write_container_value_or_push<Walk>(*child, stack);
             }
-            else
+            else if (!Walk::write_sorted_entry(*this, stack))
             {
                 const auto& object = *current.value->m_data.m_value.object;
                 if (current.object_it == object.cend())
@@ -2850,49 +2985,181 @@ class binary_writer
 
     A member whose value is null, a boolean, an integer, or a string is written
     without a call of @ref write_cbor. Kept out of line, like @ref write_cbor_array.
+    In deterministic CBOR, the members are written in the order of their
+    encoded keys (see @ref cbor_sort_entries).
     */
     JSON_HEDLEY_NEVER_INLINE
     void write_cbor_object(const BasicJsonType& j, const std::size_t depth)
     {
         // step 1: write control byte and the object size
-        write_cbor_container_head(0xA0, j.m_data.m_value.object->size());
+        const std::size_t size = j.m_data.m_value.object->size();
+        write_cbor_container_head(0xA0, size);
+
+        if (JSON_HEDLEY_UNLIKELY(serialization == cbor_serialization_t::deterministic) && size > 1 && cbor_sort_entries(j))
+        {
+            const std::size_t end = cbor_sorted_entries.size();
+            const std::size_t begin = end - size;
+            for (std::size_t i = begin; i < end; ++i)
+            {
+                // by index: the objects nested in this one append to the vector
+                write_cbor_member(*cbor_sorted_entries[i], j, depth);
+            }
+            cbor_sorted_entries.resize(begin);
+            return;
+        }
 
         for (const auto& el : *j.m_data.m_value.object)
         {
-            // el.first is written directly (not via a temporary
-            // basic_json), with the object as diagnostics context
-            write_cbor_key(el.first, j);
+            write_cbor_member(el, j, depth);
+        }
+    }
 
-            const BasicJsonType& value = el.second;
-            switch (value.type())
+    /// write the key and the value of the member @a el of the object @a j
+    JSON_HEDLEY_ALWAYS_INLINE
+    void write_cbor_member(const typename BasicJsonType::object_t::value_type& el, const BasicJsonType& j, const std::size_t depth)
+    {
+        // el.first is written directly (not via a temporary
+        // basic_json), with the object as diagnostics context
+        write_cbor_key(el.first, j);
+
+        const BasicJsonType& value = el.second;
+        switch (value.type())
+        {
+            case value_t::null:
+                oa.write_character(to_char_type(0xF6));
+                break;
+
+            case value_t::boolean:
+                oa.write_character(value.m_data.m_value.boolean ? to_char_type(0xF5) : to_char_type(0xF4));
+                break;
+
+            case value_t::number_integer:
+            case value_t::number_unsigned:
+                write_cbor_integer(value, std::integral_constant<bool, integers_fit_64_bits()>());
+                break;
+
+            case value_t::string:
+                write_cbor_string(*value.m_data.m_value.string, value);
+                break;
+
+            case value_t::object:
+            case value_t::array:
+            case value_t::binary:
+            case value_t::number_float:
+            case value_t::discarded:
+            default:
+                write_cbor(value, depth + 1);
+                break;
+        }
+    }
+
+    /*!
+    @brief deterministic CBOR: append the entries of the object @a j to
+           @ref cbor_sorted_entries in the order of their encoded keys, unless
+           they are in that order already
+
+    RFC 8949, section 4.2.1, sorts the keys of a map bytewise by their
+    encodings. A text string's encoding starts with its length, so for keys
+    written as text strings this is "shorter first, then bytewise". Two keys
+    with the same encoding are rejected (CDE, section 3.3). Only called for an
+    object with at least two entries.
+
+    @return whether the entries were appended
+
+    @throw other_error.504 if two keys of @a j have the same encoding
+    */
+    template<typename Key = typename BasicJsonType::object_t::key_type,
+             enable_if_t<std::is_convertible<Key, string_t>::value, int> = 0>
+    bool cbor_sort_entries(const BasicJsonType& j)
+    {
+        const auto& object = *j.m_data.m_value.object;
+        const auto key_less = [](const typename BasicJsonType::object_t::value_type * a,
+                                 const typename BasicJsonType::object_t::value_type * b)
+        {
+            return compare_cbor_text_keys(a->first, b->first) < 0;
+        };
+
+        // strictly increasing already: write the object in its own order
+        bool increasing = true;
+        for (auto prev = object.cbegin(), it = std::next(prev); it != object.cend(); prev = it++)
+        {
+            if (compare_cbor_text_keys(prev->first, it->first) >= 0)
             {
-                case value_t::null:
-                    oa.write_character(to_char_type(0xF6));
-                    break;
-
-                case value_t::boolean:
-                    oa.write_character(value.m_data.m_value.boolean ? to_char_type(0xF5) : to_char_type(0xF4));
-                    break;
-
-                case value_t::number_integer:
-                case value_t::number_unsigned:
-                    write_cbor_integer(value, std::integral_constant<bool, integers_fit_64_bits()>());
-                    break;
-
-                case value_t::string:
-                    write_cbor_string(*value.m_data.m_value.string, value);
-                    break;
-
-                case value_t::object:
-                case value_t::array:
-                case value_t::binary:
-                case value_t::number_float:
-                case value_t::discarded:
-                default:
-                    write_cbor(value, depth + 1);
-                    break;
+                increasing = false;
+                break;
             }
         }
+        if (increasing)
+        {
+            return false;
+        }
+
+        const std::size_t begin = cbor_sorted_entries.size();
+        for (const auto& el : object)
+        {
+            cbor_sorted_entries.push_back(&el);
+        }
+        const auto first = cbor_sorted_entries.begin() + static_cast<std::ptrdiff_t>(begin);
+        std::sort(first, cbor_sorted_entries.end(), key_less);
+        // sorted, so two neighbours that are not increasing are equal
+        const auto key_not_less = [&key_less](const typename BasicJsonType::object_t::value_type * a,
+                                              const typename BasicJsonType::object_t::value_type * b)
+        {
+            return !key_less(a, b);
+        };
+        if (std::adjacent_find(first, cbor_sorted_entries.end(), key_not_less) != cbor_sorted_entries.end())
+        {
+            throw_duplicate_key(j);
+        }
+        return true;
+    }
+
+    /// @ref cbor_sort_entries for keys that are not convertible to string_t:
+    /// such a key is written as a basic_json value (see @ref write_object_key),
+    /// so the keys are sorted by their deterministic encodings
+    template<typename Key = typename BasicJsonType::object_t::key_type,
+             enable_if_t<negation<std::is_convertible<Key, string_t>>::value, int> = 0>
+    bool cbor_sort_entries(const BasicJsonType& j)
+    {
+        using entry_t = std::pair<std::vector<std::uint8_t>, const typename BasicJsonType::object_t::value_type*>;
+        std::vector<entry_t> encoded;
+        encoded.reserve(j.m_data.m_value.object->size());
+        for (const auto& el : *j.m_data.m_value.object)
+        {
+            encoded.emplace_back(BasicJsonType::to_cbor(BasicJsonType(el.first), error_handler, cbor_serialization_t::deterministic), &el);
+        }
+        const auto encoding_less = [](const entry_t& a, const entry_t& b)
+        {
+            return a.first < b.first;
+        };
+        const auto same_encoding = [](const entry_t& a, const entry_t& b)
+        {
+            return a.first == b.first;
+        };
+        std::sort(encoded.begin(), encoded.end(), encoding_less);
+        if (std::adjacent_find(encoded.begin(), encoded.end(), same_encoding) != encoded.end())
+        {
+            throw_duplicate_key(j);
+        }
+        for (const auto& entry : encoded)
+        {
+            cbor_sorted_entries.push_back(entry.second);
+        }
+        return true;
+    }
+
+    /// compare the CBOR encodings of two keys written as text strings: the
+    /// shorter key first, then bytewise
+    template<typename Key>
+    static int compare_cbor_text_keys(const Key& a, const Key& b)
+    {
+        const object_key_string_t sa = a;
+        const object_key_string_t sb = b;
+        if (sa.size() != sb.size())
+        {
+            return sa.size() < sb.size() ? -1 : 1;
+        }
+        return std::memcmp(sa.data(), sb.data(), sa.size() * sizeof(typename string_t::value_type));
     }
 
     /*!
@@ -5357,6 +5624,10 @@ class binary_writer
     */
     std::size_t encode_cbor_float(CharType* out, const number_float_t n) const noexcept
     {
+        if (JSON_HEDLEY_UNLIKELY(serialization == cbor_serialization_t::deterministic))
+        {
+            return encode_cbor_float_deterministic(out, n);
+        }
         if (JSON_HEDLEY_UNLIKELY(!std::isfinite(n)))
         {
             // NaN is 0xf97e00, Infinity is 0xf97c00, -Infinity is 0xf9fc00
@@ -5373,6 +5644,110 @@ class binary_writer
             return 3;
         }
         return encode_compact_float(out, n, to_char_type(0xFA), to_char_type(0xFB));
+    }
+
+    /*!
+    @brief encode a float as deterministic CBOR writes it: in the shortest of
+           binary16, binary32, and binary64 that keeps its value exactly
+
+    RFC 8949, section 4.2.1, with the choices of draft-ietf-cbor-cde-13 (CDE),
+    section 3.1.2: -0.0 stays -0.0, an integral value stays a float, and a NaN
+    keeps its sign and payload, so it is only narrowed if no payload bits are
+    lost (RFC 8949, section 4.1).
+
+    @return the number of characters, 3, 5 or 9
+    */
+    std::size_t encode_cbor_float_deterministic(CharType* out, const number_float_t n) const noexcept
+    {
+        const std::uint64_t b64 = binary64_bits(n, std::is_same<number_float_t, float>());
+        const std::int32_t b16 = try_float16_encode(b64);
+        if (b16 >= 0)
+        {
+            out[0] = to_char_type(0xF9);
+            store_number(out + 1, static_cast<std::uint16_t>(b16), false);
+            return 3;
+        }
+
+        // infinity and the zeros fit binary16, so only a NaN has this exponent here
+        const bool is_nan = (b64 & 0x7FF0000000000000u) == 0x7FF0000000000000u;
+        if (is_nan ? (b64 & 0x1FFFFFFFu) == 0 : fits_float32(n))
+        {
+            // a NaN is narrowed from its bits, as a conversion could set its quiet bit
+            const std::uint32_t b32 = is_nan
+                                      ? static_cast<std::uint32_t>(((b64 >> 32u) & 0x80000000u) | 0x7F800000u | ((b64 & 0xFFFFFFFFFFFFFu) >> 29u))
+                                      : bit_cast<std::uint32_t>(static_cast<float>(n));
+            out[0] = to_char_type(0xFA);
+            store_number(out + 1, b32, false);
+            return 5;
+        }
+
+        out[0] = to_char_type(0xFB);
+        store_number(out + 1, b64, false);
+        return 9;
+    }
+
+    /// the bits of @a n as binary64, for a number_float_t of double
+    static std::uint64_t binary64_bits(const number_float_t n, std::false_type /*is_float*/) noexcept
+    {
+        return bit_cast<std::uint64_t>(n);
+    }
+
+    /// the bits of @a n widened to binary64, for a number_float_t of float; a
+    /// NaN is widened from its bits, as a conversion could set its quiet bit
+    static std::uint64_t binary64_bits(const number_float_t n, std::true_type /*is_float*/) noexcept
+    {
+        const auto b32 = bit_cast<std::uint32_t>(n);
+        if ((b32 & 0x7F800000u) == 0x7F800000u && (b32 & 0x7FFFFFu) != 0)
+        {
+            return (static_cast<std::uint64_t>(b32 & 0x80000000u) << 32u) | 0x7FF0000000000000u
+                   | (static_cast<std::uint64_t>(b32 & 0x7FFFFFu) << 29u);
+        }
+        return bit_cast<std::uint64_t>(static_cast<double>(n));
+    }
+
+    /*!
+    @brief the binary16 encoding of the binary64 value with the bits @a b64,
+           if binary16 represents it exactly (a NaN with its sign and payload)
+    @return 0 to 0xFFFF, or -1 if binary16 cannot represent the value exactly
+
+    Adapted from try_float16_encode() in Appendix F of C. Bormann, "CBOR Common
+    Deterministic Encoding (CDE)", draft-ietf-cbor-cde-13, October 2025.
+    Copyright (c) 2025 IETF Trust and the persons identified as the document
+    authors. All rights reserved. Licensed under the Revised BSD License
+    (BSD-3-Clause, see LICENSES/BSD-3-Clause.txt). Changes: std::uint64_t in
+    place of unsigned long, which has only 32 bits on some platforms; a
+    std::int32_t result.
+    */
+    static std::int32_t try_float16_encode(const std::uint64_t b64) noexcept
+    {
+        const std::uint64_t s16 = (b64 >> 48u) & 0x8000u;
+        const std::uint64_t mant = b64 & 0xFFFFFFFFFFFFFu;
+        const std::uint64_t exp = (b64 >> 52u) & 0x7FFu;
+        if (exp == 0 && mant == 0)          // binary64 subnormals are out of range,
+        {
+            return static_cast<std::int32_t>(s16);    // so handle 0.0 and -0.0 only
+        }
+        if (exp >= 999 && exp < 1009)       // binary16 subnormal, exponent 0
+        {
+            if ((mant & ((std::uint64_t{1} << (1051u - exp)) - 1u)) != 0)
+            {
+                return -1;                  // bits lost in the binary16 subnormal
+            }
+            return static_cast<std::int32_t>(s16 + ((mant + 0x10000000000000u) >> (1051u - exp)));
+        }
+        if ((mant & 0x3FFFFFFFFFFu) != 0)
+        {
+            return -1;                      // bits lost in binary16
+        }
+        if (exp >= 1009 && exp <= 1038)     // normal binary16
+        {
+            return static_cast<std::int32_t>(s16 + ((exp - 1008u) << 10u) + (mant >> 42u));
+        }
+        if (exp == 2047)                    // infinity, NaN
+        {
+            return static_cast<std::int32_t>(s16 + 0x7C00u + (mant >> 42u));
+        }
+        return -1;
     }
 
     /// @brief write @a n using @a float32_marker if it round-trips through
@@ -5458,6 +5833,16 @@ class binary_writer
     /// how to treat a string value or object key that is not valid UTF-8
     /// (CBOR, MessagePack, UBJSON, BJData, and BSON; not BON8)
     const error_handler_t error_handler = binary_writer_default_error_handler();
+
+    /// how to serialize CBOR; set for one write by
+    /// write_cbor(const BasicJsonType&, cbor_serialization_t)
+    cbor_serialization_t serialization = cbor_serialization_t::standard;
+
+    /// deterministic CBOR: the entries of the objects being written whose
+    /// keys had to be sorted, in the order of their encoded keys. Used as a
+    /// stack: an object appends its entries, writes them, and removes them,
+    /// and the objects nested in it do the same in between.
+    std::vector<const typename BasicJsonType::object_t::value_type*> cbor_sorted_entries{};
 
     /// UBJSON: the number of elements written so far in optimized arrays of a
     /// valueless type, which a reader adds up and bounds

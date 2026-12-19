@@ -143,6 +143,7 @@ Linear in the size of the input.
   number of elements per byte can be set with
   [`JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE`](../macros/json_ubjson_valueless_elements_per_byte.md), for example to read
   files written by version 3.12.0 and earlier that exceed the default.
+- Fixed single-precision NaN reads silently casting away mantissa information in version 3.13.0.
 
 !!! warning "Deprecation"
 

@@ -18,10 +18,10 @@ ignore
 :   ignore tags (also in front of a text string map key)
 
 store
-:   store tagged byte strings (for bytes 0xd8..0xdb) as binary values with the tag as subtype; other tagged values are
-    read as if the tag were ignored. If several tags precede a byte string, only the tag directly in front of it is
-    stored, and only when it has the form 0xd8..0xdb (a tag 0..23 written as 0xc0..0xd7 is skipped). Tags in front of a
-    text string map key are skipped.
+:   store tagged byte strings as binary values with the tag as subtype, whether the tag number is in the head
+    (0xc0..0xd7) or follows it (0xd8..0xdb); other tagged values are read as if the tag were ignored. If several tags
+    precede a byte string, only the tag directly in front of it is stored. Tags in front of a text string map key are
+    skipped.
 
 ## Examples
 
@@ -50,3 +50,4 @@ store
 ## Version history
 
 - Added in version 3.9.0. Added value `store` in 3.10.0.
+- `store` also keeps tags 0..23 written as 0xc0..0xd7 as subtypes in version 3.13.0.

@@ -11,9 +11,19 @@
 #include <array> // array
 #include <cstdint> // uint8_t
 #include <cstddef> // size_t
+#include <cstring> // memcpy
 #include <fstream> // ifstream, ios
 #include <iterator> // istream_iterator
 #include <vector> // vector
+
+// On 32-bit x86, floating-point values returned from functions pass through the
+// x87 FPU, which sets the quiet bit of a signaling NaN. Checks that a signaling
+// NaN keeps its quiet bit clear are skipped there.
+#if defined(__i386__) || defined(_M_IX86)
+    #define JSON_TEST_SIGNALING_NAN_KEPT 0
+#else
+    #define JSON_TEST_SIGNALING_NAN_KEPT 1
+#endif
 
 namespace utils
 {
@@ -98,5 +108,21 @@ struct istreambuf_sentinel
         return it != std::istreambuf_iterator<char>();
     }
 };
+
+// The bits of a floating-point value, taken through a reference so that the
+// value itself is not copied, which on 32-bit x86 could change a NaN.
+inline std::uint64_t bits_of(const double& d) noexcept
+{
+    std::uint64_t b = 0;
+    std::memcpy(&b, &d, sizeof(b));
+    return b;
+}
+
+inline std::uint32_t bits_of(const float& f) noexcept
+{
+    std::uint32_t b = 0;
+    std::memcpy(&b, &f, sizeof(b));
+    return b;
+}
 
 } // namespace utils

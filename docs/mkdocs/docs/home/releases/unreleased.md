@@ -20,6 +20,16 @@ These changes are part of the `develop` branch, but not of a release yet.
   `#!cpp std::vector<char8_t>` / `#!cpp std::vector<std::uint8_t>`, now sees a string; to keep the array form, convert
   explicitly, e.g., `#!cpp json(std::vector<char8_t>(s.begin(), s.end()))`. `#!cpp std::u8string_view` and
   `#!cpp char8_t` arrays are unchanged (arrays of code units). See [`basic_json`](../../api/basic_json/basic_json.md).
+- Fixed single- and half-precision NaN reads silently casting away mantissa information: half precision in CBOR and
+  BJData, single precision in CBOR, MessagePack, UBJSON, BJData, and BON8. See
+  [`from_cbor`](../../api/basic_json/from_cbor.md).
+- `to_cbor` can write deterministically encoded CBOR (RFC 8949, Section 4.2.1), selected with the new parameter
+  `serialization` and [`cbor_serialization_t::deterministic`](../../api/basic_json/cbor_serialization_t.md): every
+  value then has one encoding, so encoded values can be compared or hashed byte by byte. The default output is
+  unchanged. See [`to_cbor`](../../api/basic_json/to_cbor.md).
+- `from_cbor` with `cbor_tag_handler_t::store` also keeps a tag 0..23 written in one byte (0xC0..0xD7) as the subtype of
+  the byte string it tags, as it already did for 0xD8..0xDB; previously such a tag was skipped. For example, the bignum
+  tags 2 and 3 now give subtypes 2 and 3. See [`cbor_tag_handler_t`](../../api/basic_json/cbor_tag_handler_t.md).
 
 ## API changes
 

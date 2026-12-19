@@ -226,6 +226,8 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
     using cbor_tag_handler_t = detail::cbor_tag_handler_t;
     /// how to encode BJData
     using bjdata_version_t = detail::bjdata_version_t;
+    /// how to serialize CBOR
+    using cbor_serialization_t = detail::cbor_serialization_t;
     /// base class used to inject custom functionality into each instance of basic_json
     /// @sa https://json.nlohmann.me/api/basic_json/json_base_class_t/
     using json_base_class_t = ::nlohmann::detail::json_base_class<CustomBaseClass>;
@@ -6388,31 +6390,34 @@ public:
     /// @brief create a CBOR serialization of a given JSON value
     /// @sa https://json.nlohmann.me/api/basic_json/to_cbor/
     static std::vector<std::uint8_t> to_cbor(const basic_json& j,
-            const error_handler_t error_handler = detail::binary_writer_default_error_handler())
+            const error_handler_t error_handler = detail::binary_writer_default_error_handler(),
+            const cbor_serialization_t serialization = cbor_serialization_t::standard)
     {
-        return to_binary_vector(j, error_handler, [&](vector_binary_writer<std::uint8_t>& w)
+        return to_binary_vector(j, detail::cbor_error_handler(error_handler, serialization), [&](vector_binary_writer<std::uint8_t>& w)
         {
-            w.write_cbor(j);
+            w.write_cbor(j, serialization);
         });
     }
 
     /// @brief create a CBOR serialization of a given JSON value
     /// @sa https://json.nlohmann.me/api/basic_json/to_cbor/
     static void to_cbor(const basic_json& j, detail::output_adapter<std::uint8_t> o,
-                        const error_handler_t error_handler = detail::binary_writer_default_error_handler())
+                        const error_handler_t error_handler = detail::binary_writer_default_error_handler(),
+                        const cbor_serialization_t serialization = cbor_serialization_t::standard)
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
-        writer.write_cbor(j);
+        binary_writer<std::uint8_t> writer(o, detail::cbor_error_handler(error_handler, serialization));
+        writer.write_cbor(j, serialization);
         writer.flush();
     }
 
     /// @brief create a CBOR serialization of a given JSON value
     /// @sa https://json.nlohmann.me/api/basic_json/to_cbor/
     static void to_cbor(const basic_json& j, detail::output_adapter<char> o,
-                        const error_handler_t error_handler = detail::binary_writer_default_error_handler())
+                        const error_handler_t error_handler = detail::binary_writer_default_error_handler(),
+                        const cbor_serialization_t serialization = cbor_serialization_t::standard)
     {
-        binary_writer<char> writer(o, error_handler);
-        writer.write_cbor(j);
+        binary_writer<char> writer(o, detail::cbor_error_handler(error_handler, serialization));
+        writer.write_cbor(j, serialization);
         writer.flush();
     }
 
