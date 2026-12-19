@@ -29,6 +29,7 @@ using nlohmann::json;
 #include <list>
 #include <map>
 #include <set>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <valarray>
@@ -934,6 +935,64 @@ TEST_CASE("std::optional")
 #if !defined(_MSC_VER) || defined(__clang__) || _MSC_VER >= 1920
         static_assert(!std::is_nothrow_constructible<json, const std::optional<throwing_to_json_type>&>::value);
         static_assert(std::is_nothrow_constructible<json, const std::optional<int>&>::value);
+#endif
+    }
+#endif
+}
+#endif
+
+namespace
+{
+struct conversion_order_recorder
+{
+    int value = 0;
+};
+
+std::vector<int>& conversion_order_log()
+{
+    static std::vector<int> log;
+    return log;
+}
+
+void from_json(const json& j, conversion_order_recorder& r)
+{
+    r.value = j.get<int>();
+    conversion_order_log().push_back(r.value);
+}
+}  // namespace
+
+// GCC 4.8 evaluates the elements of a braced-init-list right to left (GCC bug 51253,
+// fixed in 4.9), so the order this test asserts is not reachable with that compiler.
+#if !defined(__GNUC__) || defined(__clang__) || __GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9)
+TEST_CASE("std::tuple elements are converted in order")
+{
+    SECTION("element conversions are performed in element order")
+    {
+        const json j = {1, 2, 3};
+        conversion_order_log().clear();
+        const auto t = j.get<std::tuple<conversion_order_recorder, conversion_order_recorder, conversion_order_recorder>>();
+        CHECK(std::get<0>(t).value == 1);
+        CHECK(std::get<1>(t).value == 2);
+        CHECK(std::get<2>(t).value == 3);
+        // The elements used to be passed as function arguments, whose evaluation
+        // order is unspecified; GCC evaluated them right to left.
+        CHECK(conversion_order_log() == (std::vector<int> {1, 2, 3}));
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    SECTION("the first failing element is reported")
+    {
+        const json j = json::parse(R"([1,"x"])");
+        // Element 1 is the first one that cannot be converted; the conversion
+        // used to start at element 2 and report out_of_range.401 instead.
+#if JSON_DIAGNOSTICS
+        CHECK_THROWS_WITH_AS((j.get<std::tuple<int, int, int>>()),
+                             "[json.exception.type_error.302] (/1) type must be number, but is string",
+                             json::type_error&);
+#else
+        CHECK_THROWS_WITH_AS((j.get<std::tuple<int, int, int>>()),
+                             "[json.exception.type_error.302] type must be number, but is string",
+                             json::type_error&);
 #endif
     }
 #endif
