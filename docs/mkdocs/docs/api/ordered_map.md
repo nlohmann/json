@@ -107,10 +107,6 @@ This differs from `#!cpp std::map`, where the same operations are O(log n).
     many members in a hash table and take linear time, for JSON text as well as for the binary formats such as
     [`from_cbor`](basic_json/from_cbor.md).
 
-    If the keys are already known to be unique, **emplace_new_key** appends each of them without the scan, so
-    building an object of `n` keys takes linear time. It does not check for duplicates: a repeated key leaves the
-    container with duplicate keys.
-
     The cost is negligible for the object sizes typically found in configuration files or API payloads, but it grows
     steeply for machine-generated objects with many thousands of keys. Measured with Apple clang 21, `-O2 -DNDEBUG`,
     arm64, for a flat object of `n` keys (best of seven runs):
