@@ -15,7 +15,10 @@ using nlohmann::ordered_json;
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 TEST_CASE("ordered_json")
@@ -689,9 +692,40 @@ TEST_CASE("JSON pointers on ordered_json")
 
         j[pointer("/a")] = 3;
         j[pointer("/x/b")] = 4;
+        j[pointer("/x/nested/leaf")] = 5;
+        j[pointer("/deep/0/val")] = 6;
 
-        CHECK(j == ordered_json({{"z", 1}, {"x", {{"y", 2}, {"b", 4}}}, {"a", 3}}));
-        CHECK(j.dump() == R"({"z":1,"x":{"y":2,"b":4},"a":3})");
+        CHECK(j == ordered_json({{"z", 1}, {"x", {{"y", 2}, {"b", 4}, {"nested", {{"leaf", 5}}}}}, {"a", 3}, {"deep", {{{"val", 6}}}}}));
+        CHECK(j.dump() == R"({"z":1,"x":{"y":2,"b":4,"nested":{"leaf":5}},"a":3,"deep":[{"val":6}]})");
+
+        // pointer write into an existing nested object preserves existing members and avoids duplicates
+        ordered_json k = {{"a", {{"existing", 1}}}};
+        k[pointer("/a/existing")] = 99;
+        CHECK(k["a"].size() == 1);
+        CHECK(k.dump() == R"({"a":{"existing":99}})");
+        k[pointer("/a/new_leaf")] = 2;
+        CHECK(k["a"].size() == 2);
+        CHECK(k.dump() == R"({"a":{"existing":99,"new_leaf":2}})");
+        k[pointer("/a/new_branch/leaf")] = 3;
+        CHECK(k["a"].size() == 3);
+        CHECK(k.dump() == R"({"a":{"existing":99,"new_leaf":2,"new_branch":{"leaf":3}}})");
+
+        // growth & rollback preserve existing keys and parent links (JSON_DIAGNOSTICS)
+        for (int i = 0; i < 32; ++i)
+        {
+            j[pointer("/k" + std::to_string(i))] = i;
+        }
+        CHECK(j.at(pointer("/k31")) == 31);
+#if JSON_DIAGNOSTICS
+        CHECK_THROWS_WITH_AS(j.find("k0")->get<std::string>(),
+                             "[json.exception.type_error.302] (/k0) type must be string, but is number",
+                             ordered_json::type_error&);
+        CHECK_THROWS_WITH_AS(j.find("k31")->get<std::string>(),
+                             "[json.exception.type_error.302] (/k31) type must be string, but is number",
+                             ordered_json::type_error&);
+#endif
+        CHECK_THROWS_AS(j[pointer("/rollback_key/9999999999999999999999")] = 7, ordered_json::out_of_range&);
+        CHECK_FALSE(j.contains("rollback_key"));
     }
 
     SECTION("unflatten of a flattened object whose keys are not sorted")
@@ -702,5 +736,155 @@ TEST_CASE("JSON pointers on ordered_json")
 
         CHECK(flat.unflatten() == expected);
         CHECK(expected.flatten().unflatten() == expected);
+
+        // existing shared object prefix and capacity growth keep order and diagnostics intact
+        ordered_json flat_obj = ordered_json::object();
+        for (int i = 0; i < 32; ++i)
+        {
+            flat_obj["/shared/member_" + std::to_string(i)] = i;
+        }
+        const ordered_json unflattened = flat_obj.unflatten();
+        CHECK(unflattened.at("shared").size() == 32);
+        CHECK(unflattened.at("shared").at("member_0") == 0);
+        CHECK(unflattened.at("shared").at("member_31") == 31);
+#if JSON_DIAGNOSTICS
+        CHECK_THROWS_WITH_AS(unflattened.find("shared")->find("member_0")->get<std::string>(),
+                             "[json.exception.type_error.302] (/shared/member_0) type must be string, but is number",
+                             ordered_json::type_error&);
+        CHECK_THROWS_WITH_AS(unflattened.find("shared")->find("member_31")->get<std::string>(),
+                             "[json.exception.type_error.302] (/shared/member_31) type must be string, but is number",
+                             ordered_json::type_error&);
+#endif
+    }
+}
+
+namespace
+{
+// counts of calls the JSON pointer functions make into counting_map
+struct counting_map_calls
+{
+    // emplace() on an object that is not empty, which searches its members
+    static std::size_t searching_emplace;
+    // find() on an object
+    static std::size_t find;
+
+    static void reset()
+    {
+        searching_emplace = 0;
+        find = 0;
+    }
+};
+
+std::size_t counting_map_calls::searching_emplace = 0;
+std::size_t counting_map_calls::find = 0;
+
+// an ordered_map that counts its searches; inserting a key known to be
+// missing must not search for it a second time (#6242). The output is the
+// same either way, so the number of searches is the only observable
+// difference.
+template<class Key, class T, class IgnoredLess = std::less<Key>,
+         class Allocator = std::allocator<std::pair<const Key, T>>>
+             struct counting_map : nlohmann::ordered_map<Key, T, IgnoredLess, Allocator>
+{
+    using base_type = nlohmann::ordered_map<Key, T, IgnoredLess, Allocator>;
+    using iterator = typename base_type::iterator;
+    using base_type::base_type;
+
+    template<typename... Args>
+    std::pair<iterator, bool> emplace(Args&& ... args)
+    {
+        if (!this->empty())
+        {
+            ++counting_map_calls::searching_emplace;
+        }
+        return base_type::emplace(std::forward<Args>(args)...);
+    }
+
+    template<typename... Args>
+    auto find(Args&& ... args) -> decltype(std::declval<base_type&>().find(std::forward<Args>(args)...))
+    {
+        ++counting_map_calls::find;
+        return base_type::find(std::forward<Args>(args)...);
+    }
+
+    template<typename... Args>
+    auto find(Args&& ... args) const -> decltype(std::declval<const base_type&>().find(std::forward<Args>(args)...))
+    {
+        ++counting_map_calls::find;
+        return base_type::find(std::forward<Args>(args)...);
+    }
+};
+
+using counting_json = nlohmann::basic_json<counting_map>;
+} // namespace
+
+TEST_CASE("JSON pointers insert missing keys into ordered_map without searching twice")
+{
+    using pointer = counting_json::json_pointer;
+
+    SECTION("operator[] with one reference token")
+    {
+        counting_json j = {{"z", 1}, {"x", 2}};
+        counting_map_calls::reset();
+        for (int i = 0; i < 32; ++i)
+        {
+            j[pointer("/k" + std::to_string(i))] = i;
+        }
+        // one search per key, in get_unchecked
+        CHECK(counting_map_calls::find == 32);
+        CHECK(counting_map_calls::searching_emplace == 0);
+        CHECK(j.size() == 34);
+        CHECK(j.items().begin().key() == "z");
+        CHECK(j.at("k31") == 31);
+    }
+
+    SECTION("operator[] with more than one reference token")
+    {
+        counting_json j = {{"z", 1}};
+        counting_map_calls::reset();
+        for (int i = 0; i < 32; ++i)
+        {
+            j[pointer("/b" + std::to_string(i) + "/leaf/x")] = i;
+        }
+        // one search per key, in get_unchecked; the objects below are new
+        CHECK(counting_map_calls::find == 32);
+        CHECK(counting_map_calls::searching_emplace == 0);
+        CHECK(j.size() == 33);
+        CHECK(j.dump().find(R"("b31":{"leaf":{"x":31}})") != std::string::npos);
+    }
+
+    SECTION("operator[] with more than one reference token into a non-empty nested object")
+    {
+        counting_json j = {{"z", 1}, {"a", {{"p", 1}}}};
+        counting_map_calls::reset();
+        for (int i = 0; i < 32; ++i)
+        {
+            j[pointer("/a/k" + std::to_string(i) + "/x")] = i;
+        }
+        // two searches per key in get_unchecked: "a" in the root, the key in "a"
+        CHECK(counting_map_calls::find == 64);
+        CHECK(counting_map_calls::searching_emplace == 0);
+        CHECK(j["a"].size() == 33);
+        CHECK(j["a"].items().begin().key() == "p");
+        CHECK(j.dump().find(R"("k31":{"x":31})") != std::string::npos);
+    }
+
+    SECTION("unflatten")
+    {
+        counting_json flat = counting_json::object();
+        counting_json expected = counting_json::object();
+        for (int i = 0; i < 32; ++i)
+        {
+            flat["/container/k" + std::to_string(i)] = i;
+            expected["container"]["k" + std::to_string(i)] = i;
+        }
+        counting_map_calls::reset();
+        const counting_json unflattened = flat.unflatten();
+        // the first key creates both objects; each later key is searched
+        // once in "container", which unflatten remembers from the previous key
+        CHECK(counting_map_calls::find == 31);
+        CHECK(counting_map_calls::searching_emplace == 0);
+        CHECK(unflattened == expected);
+        CHECK(unflattened.dump() == expected.dump());
     }
 }

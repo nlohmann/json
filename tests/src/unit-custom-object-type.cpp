@@ -499,7 +499,7 @@ TEST_CASE("object type without key_compare")
         // "o" has a key that looks like an array index, so unflatten() must
         // not turn it into an array
         const auto j = no_key_compare_json::parse(
-                           R"({"c":[1,2,3],"d":{"e":"s"},"n":[[0,1],[2]],"o":{"2":"x"}})");
+                           R"({"c":[1,2,3],"d":{"e":"s","f":"t"},"n":[[0,1],[2]],"o":{"2":"x"}})");
         CHECK(j.flatten().unflatten() == j);
     }
 
