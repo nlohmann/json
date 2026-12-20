@@ -80,7 +80,7 @@ NLOHMANN_JSON_TYPE(TwoLevels, options(base(OnBase)), y)
 // a base whose to_json() writes null: to_json() of the derived type makes an object of it
 struct NullBase {};
 template<typename BasicJsonType>
-void to_json(BasicJsonType& j, const NullBase& /*unused*/)
+void to_json(BasicJsonType& j, const NullBase& /*unused*/) noexcept
 {
     j = nullptr;
 }
@@ -121,7 +121,7 @@ struct Node
     Node() = default;
     Node(int v_, std::vector<Node> kids_) : v(v_), kids(std::move(kids_)) {}
     int v = 0;
-    std::vector<Node> kids;
+    std::vector<Node> kids{};
 };
 NLOHMANN_JSON_TYPE(Node, v, kids)
 
@@ -135,6 +135,29 @@ class Private
     int secret = 6;
     NLOHMANN_JSON_TYPE(Private, options(intrusive), (secret, "the \"secret\""))
 };
+
+// the members of newer standards (no #if inside the macro's arguments)
+struct Extra
+{
+#ifdef JSON_HAS_CPP_14
+    std::map<std::string, int, std::less<>> transparent {{"b", 2}, {"a", 1}};
+#endif
+#ifdef JSON_HAS_CPP_17
+    std::optional<int> oi = 3;
+    std::optional<int> oe{};
+    std::optional<std::string> os = std::string("opt");
+    std::optional<Inner> oin = Inner{};
+    std::optional<double> od{};
+    std::string_view sv = "view\"";
+#endif
+};
+#if defined(JSON_HAS_CPP_17)
+    NLOHMANN_JSON_TYPE(Extra, transparent, oi, oe, os, oin, od, sv)
+#elif defined(JSON_HAS_CPP_14)
+    NLOHMANN_JSON_TYPE(Extra, transparent)
+#else
+    NLOHMANN_JSON_TYPE(Extra)
+#endif
 
 struct All
 {
@@ -158,13 +181,13 @@ struct All
     const char* cs = "literal";
     std::string s = "h\"i\\\x01\x7f \xc3\xa9 \xf0\x9f\x98\x80";
     std::vector<int> vi{1, 2, 3};
-    std::vector<int> empty_v;
+    std::vector<int> empty_v{};
     std::vector<bool> vb{true, false};
     std::array<double, 3> ad{{0.5, -1, 1e-7}};
     std::deque<std::string> dq{"a", "b"};
     std::list<Inner> li{Inner{}, Inner{}};
     std::map<std::string, Inner> m{{"k\n", Inner{}}, {"a", Inner{}}};
-    std::map<std::string, int> empty_m;
+    std::map<std::string, int> empty_m{};
     std::map<int, std::string> mi{{2, "two"}, {1, "one"}};
     std::unordered_map<std::string, int> um{{"only", 1}};
     std::pair<int, std::string> pr{1, "p"};
@@ -173,37 +196,20 @@ struct All
     Color col = Color::green;
     std::vector<Color> cols{Color::red, Color::green};
     Plain pl = p1;
-    Legacy leg;
-    Special sp;
+    Legacy leg{};
+    Special sp{};
     Node tree{1, {Node{2, {}}, Node{3, {Node{4, {}}}}}};
-    TwoLevels two;
-    OnNullBase nb;
+    TwoLevels two{};
+    OnNullBase nb{};
     Private priv{7};
     nlohmann::json j = {{"z", 1}, {"a", {1, 2}}, {"s", "x\ty"}, {"f", 0.25}, {"n", nullptr}, {"t", true}};
     nlohmann::ordered_json oj = {{"z", 1}, {"a", 2}};
     nlohmann::json js = "a string value";
-#ifdef JSON_HAS_CPP_14
-    std::map<std::string, int, std::less<>> transparent {{"b", 2}, {"a", 1}};
-#endif
-#ifdef JSON_HAS_CPP_17
-    std::optional<int> oi = 3;
-    std::optional<int> oe;
-    std::optional<std::string> os = std::string("opt");
-    std::optional<Inner> oin = Inner{};
-    std::optional<double> od;
-    std::string_view sv = "view\"";
-#endif
+    Extra extra{};
 };
 NLOHMANN_JSON_TYPE(All, b, n, i8, u8, i16, u16, i, u, ll, ull, f, d, big, tiny, nan, ld, c, cs, (s, "the \"string\""),
                    vi, empty_v, vb, ad, dq, li, m, empty_m, mi, um, pr, tu, vv, col, cols, pl, leg, sp, tree, two, nb, priv,
-                   j, oj, js
-#ifdef JSON_HAS_CPP_14
-    , transparent
-#endif
-#ifdef JSON_HAS_CPP_17
-    , oi, oe, os, oin, od, sv
-#endif
-                  )
+                   j, oj, js, extra)
 }  // namespace json_write_test
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
@@ -350,9 +356,9 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
                 {
                     std::string s(length, 'x');
                     s[pos] = static_cast<char>(b);
-                    CAPTURE(length);
-                    CAPTURE(pos);
-                    CAPTURE(b);
+                    CAPTURE(length)
+                    CAPTURE(pos)
+                    CAPTURE(b)
                     CHECK(write_or_exception<Json>(s) == dump_or_exception<Json>(s));
                 }
             }
@@ -368,7 +374,7 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
             {
                 s += (rng() % 50 == 0) ? pieces[8] : pieces[rng() % 8];
             }
-            CAPTURE(s);
+            CAPTURE(s)
             CHECK(write_or_exception<Json>(s) == dump_or_exception<Json>(s));
             const std::map<std::string, std::string> as_key{{s, s}};
             CHECK(write_or_exception<Json>(as_key) == dump_or_exception<Json>(as_key));

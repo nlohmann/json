@@ -508,7 +508,8 @@ class basic_json_writer<BasicJsonType>::cursor
     JSON_HEDLEY_NEVER_INLINE static void invalid_utf8(const char* s, const std::size_t n)
     {
         const BasicJsonType j = typename BasicJsonType::string_t(s, n);
-        static_cast<void>(j.dump());
+        const auto text = j.dump(); // throws
+        static_cast<void>(text);
         JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
     }
 
