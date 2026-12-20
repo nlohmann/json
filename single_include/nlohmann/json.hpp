@@ -40788,9 +40788,10 @@ class serializer
             const auto value = static_cast<std::uint64_t>(abs_value); // fits: abs_value < 10^10
             const std::uint64_t top = value / 100000000u; // 1 to 99
             char* const p = buffer_ptr + n_chars;
+            const auto index = static_cast<std::size_t>(top); // (size_t has 32 bits on 32-bit targets)
             const unsigned int lead = top >= 10 ? 2u : 1u;
-            p[0] = digits_to_99[top][2 - lead]; // (its second digit if top < 10)
-            p[1] = digits_to_99[top][1];
+            p[0] = digits_to_99[index][2 - lead]; // (its second digit if top < 10)
+            p[1] = digits_to_99[index][1];
             dtoa_impl::store_msb_first(p + lead, dtoa_impl::eight_digit_bytes(value - (top * 100000000u)) + 0x3030303030303030u);
             write_buffer_pos += n_chars + lead + 8;
             return;
