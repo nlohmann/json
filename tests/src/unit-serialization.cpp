@@ -1509,11 +1509,12 @@ TEST_CASE("strings of more than 32 bytes are copied 16 bytes at a time up to the
     // the copy needs room for the whole string and its quotes in the write
     // buffer; end the string before it at every position near the end of the
     // buffer, so that the room is just enough, one byte short, or less
+    const std::array<char, 2> lasts = {{'a', '\n'}};
     for (std::size_t before = 980; before <= 1024; ++before)
     {
         for (std::size_t length = 33; length <= 50; ++length)
         {
-            for (const auto& last : {"a", "\n"})
+            for (const char last : lasts)
             {
                 const std::string a(before, 'x');
                 const std::string b = std::string(length - 1, 'b') + last;
