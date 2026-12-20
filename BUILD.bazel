@@ -65,6 +65,7 @@ cc_library(
         "include/nlohmann/detail/output/error_handler.hpp",
         "include/nlohmann/detail/output/output_adapters.hpp",
         "include/nlohmann/detail/output/serializer.hpp",
+        "include/nlohmann/detail/output/struct_writer.hpp",
         "include/nlohmann/detail/output/text_at.hpp",
         "include/nlohmann/detail/recursion_depth_limit.hpp",
         "include/nlohmann/detail/string_concat.hpp",
