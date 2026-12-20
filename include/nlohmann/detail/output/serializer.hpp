@@ -1992,6 +1992,21 @@ class serializer
             abs_value = static_cast<number_magnitude_t>(x);
         }
 
+        // 9 and 10 digits (ids and timestamps): the first one or two from the
+        // table, then eight at a time
+        if (abs_value >= 100000000u && abs_value < 10000000000u)
+        {
+            const auto value = static_cast<std::uint64_t>(abs_value); // fits: abs_value < 10^10
+            const std::uint64_t top = value / 100000000u; // 1 to 99
+            char* const p = buffer_ptr + n_chars;
+            const unsigned int lead = top >= 10 ? 2u : 1u;
+            p[0] = digits_to_99[top][2 - lead]; // (its second digit if top < 10)
+            p[1] = digits_to_99[top][1];
+            dtoa_impl::store_msb_first(p + lead, dtoa_impl::eight_digit_bytes(value - (top * 100000000u)) + 0x3030303030303030u);
+            write_buffer_pos += n_chars + lead + 8;
+            return;
+        }
+
         // up to 16 digits: eight at a time (as the digits of floats), written
         // without leading zeros
         if (abs_value < 10000000000000000u)
