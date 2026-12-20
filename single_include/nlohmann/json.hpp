@@ -13105,9 +13105,11 @@ inline bool vector_utf8_tail(const unsigned char* start, const unsigned char* bl
     }
     else
     {
-        alignas(16) unsigned char buf[16] = {};
-        std::memcpy(buf, block, static_cast<std::size_t>(e - block));
-        in = vld1q_u8(buf);
+        // (the rest of the 16 bytes is zero: a control character, so the
+        // check stops at the end, and a cut-off sequence there is an error)
+        alignas(16) std::array<unsigned char, 16> buf{};
+        std::memcpy(buf.data(), block, static_cast<std::size_t>(e - block)); // e - block < 16
+        in = vld1q_u8(buf.data());
     }
     const uint8x16_t t1h = vld1q_u8(lookup::byte_1_high.data());
     const uint8x16_t t1l = vld1q_u8(lookup::byte_1_low.data());
@@ -13144,9 +13146,9 @@ JSON_SCAN_SSSE3_TARGET JSON_HEDLEY_ALWAYS_INLINE bool vector_utf8_tail(const uns
     }
     else
     {
-        alignas(16) unsigned char buf[16] = {};
-        std::memcpy(buf, block, static_cast<std::size_t>(e - block));
-        in = _mm_load_si128(static_cast<const __m128i*>(static_cast<const void*>(buf))); // NOLINT(bugprone-casting-through-void)
+        alignas(16) std::array<unsigned char, 16> buf{}; // (zero-filled as with NEON)
+        std::memcpy(buf.data(), block, static_cast<std::size_t>(e - block)); // e - block < 16
+        in = _mm_load_si128(static_cast<const __m128i*>(static_cast<const void*>(buf.data()))); // NOLINT(bugprone-casting-through-void)
     }
     const __m128i t1h = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(lookup::byte_1_high.data()))); // NOLINT(bugprone-casting-through-void)
     const __m128i t1l = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(lookup::byte_1_low.data()))); // NOLINT(bugprone-casting-through-void)
