@@ -1124,7 +1124,11 @@
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         typename Writer::cursor nlohmann_json_c(nlohmann_json_w); \
         const std::size_t nlohmann_json_o = nlohmann_json_c.object_begin(); \
-        ::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t); \
+        if (::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t)) \
+        { \
+            nlohmann_json_c.done(); \
+            return; \
+        } \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_WR, __VA_ARGS__)) \
         nlohmann_json_c.object_end(nlohmann_json_o); \
         nlohmann_json_c.done(); \
@@ -1152,7 +1156,11 @@
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         typename Writer::cursor nlohmann_json_c(nlohmann_json_w); \
         const std::size_t nlohmann_json_o = nlohmann_json_c.object_begin(); \
-        ::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t); \
+        if (::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t)) \
+        { \
+            nlohmann_json_c.done(); \
+            return; \
+        } \
         nlohmann_json_c.object_end(nlohmann_json_o); \
         nlohmann_json_c.done(); \
     }

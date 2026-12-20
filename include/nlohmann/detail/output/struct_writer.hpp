@@ -345,22 +345,29 @@ class basic_json_writer<BasicJsonType>::cursor
     The base is written as a value - "{...}", or "{}" - and its closing brace
     dropped, so the members that follow continue its object.
     */
-    template<typename Base>
-    JSON_INTERNAL_SERIALIZER_INLINE void base(const std::size_t o, const Base& b)
+    template<typename Base, typename Derived>
+    JSON_INTERNAL_SERIALIZER_INLINE bool base(const std::size_t o, const Base& b, const Derived& t)
     {
         value(b);
         char* const start = m_base + o;
-        if (m_pos - start == 4 && std::memcmp(start, "null", 4) == 0)
+        if (JSON_HEDLEY_UNLIKELY(*start != '{'))
         {
-            m_pos = start; // a null base becomes an object, as in to_json()
-            return;
+            // a base whose to_json() makes no object (null, a string, ...):
+            // the whole value as to_json() makes it, which also throws what
+            // to_json() throws; the caller writes no members then
+            m_pos = start;
+            done();
+            m_w.json_value(BasicJsonType(t));
+            reload();
+            return true;
         }
-        JSON_ASSERT(*start == '{' && m_pos[-1] == '}');
+        JSON_ASSERT(m_pos[-1] == '}');
         --m_pos; // its '}'
         if (m_pos == start + 1)
         {
             m_pos = start; // "{": no members yet
         }
+        return false;
     }
 
     // ---- values

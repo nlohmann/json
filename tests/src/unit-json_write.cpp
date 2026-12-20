@@ -90,6 +90,22 @@ struct OnNullBase : NullBase
 };
 NLOHMANN_JSON_TYPE(OnNullBase, options(base(NullBase)), z)
 
+// a base whose to_json() writes a string: to_json() of a derived type with members throws,
+// without members it keeps the string
+struct StringBase {};
+template<typename BasicJsonType>
+void to_json(BasicJsonType& j, const StringBase& /*unused*/)
+{
+    j = "base";
+}
+struct OnStringBase : StringBase
+{
+    int z = 4;
+};
+NLOHMANN_JSON_TYPE(OnStringBase, options(base(StringBase)), z)
+struct OnlyStringBase : StringBase {};
+NLOHMANN_JSON_TYPE(OnlyStringBase, options(base(StringBase)))
+
 // written through to_json() (the frozen macros generate no write_json())
 struct Legacy
 {
@@ -282,7 +298,13 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
         CHECK(written<Json>(OnlyEmptyBase{}) == Json(OnlyEmptyBase{}).dump());
         CHECK(written<Json>(TwoLevels{}) == Json(TwoLevels{}).dump());
         CHECK(written<Json>(OnNullBase{}) == Json(OnNullBase{}).dump());
-        CHECK(Json::write(EmptyBase{}) == "{}");
+        CHECK(Json::write(OnlyStringBase{}) == Json(OnlyStringBase{}).dump());
+        CHECK(Json::write(std::vector<OnlyStringBase>(2)) == R"(["base","base"])");
+#if !defined(JSON_NOEXCEPTION)
+        CHECK(write_or_exception<Json>(OnStringBase {}) == dump_or_exception<Json>(OnStringBase {}));
+        CHECK(write_or_exception<Json>(OnStringBase{}).compare(0, 4, "EXC ") == 0);
+#endif
+        CHECK(Json::write(EmptyBase {}) == "{}");
         CHECK(Json::write(OnlyEmptyBase{}) == "{}");
     }
 

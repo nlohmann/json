@@ -3497,7 +3497,11 @@ JSON_HEDLEY_DIAGNOSTIC_POP
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         typename Writer::cursor nlohmann_json_c(nlohmann_json_w); \
         const std::size_t nlohmann_json_o = nlohmann_json_c.object_begin(); \
-        ::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t); \
+        if (::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t)) \
+        { \
+            nlohmann_json_c.done(); \
+            return; \
+        } \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_WR, __VA_ARGS__)) \
         nlohmann_json_c.object_end(nlohmann_json_o); \
         nlohmann_json_c.done(); \
@@ -3525,7 +3529,11 @@ JSON_HEDLEY_DIAGNOSTIC_POP
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         typename Writer::cursor nlohmann_json_c(nlohmann_json_w); \
         const std::size_t nlohmann_json_o = nlohmann_json_c.object_begin(); \
-        ::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t); \
+        if (::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t)) \
+        { \
+            nlohmann_json_c.done(); \
+            return; \
+        } \
         nlohmann_json_c.object_end(nlohmann_json_o); \
         nlohmann_json_c.done(); \
     }
@@ -9329,14 +9337,18 @@ void define_type_from_base(std::true_type /*has base*/, const BasicJsonType& j, 
 template<typename Base, typename BasicJsonType, typename T>
 void define_type_from_base(std::false_type /*no base*/, const BasicJsonType& /*unused*/, T& /*unused*/) noexcept {}
 
-// struct writer: the base's members first, in the same object
+// struct writer: the base's members first, in the same object; true if the
+// whole value was written (a base that is not an object, see cursor::base())
 template<typename Base, typename Cursor, typename T>
-void define_type_write_base(std::true_type /*has base*/, Cursor& c, const std::size_t o, const T& t)
+JSON_INTERNAL_SERIALIZER_INLINE bool define_type_write_base(std::true_type /*has base*/, Cursor& c, const std::size_t o, const T& t)
 {
-    c.base(o, static_cast<const Base&>(t));
+    return c.base(o, static_cast<const Base&>(t), t);
 }
 template<typename Base, typename Cursor, typename T>
-void define_type_write_base(std::false_type /*no base*/, Cursor& /*unused*/, const std::size_t /*unused*/, const T& /*unused*/) noexcept {}
+JSON_INTERNAL_SERIALIZER_INLINE bool define_type_write_base(std::false_type /*no base*/, Cursor& /*unused*/, const std::size_t /*unused*/, const T& /*unused*/) noexcept
+{
+    return false;
+}
 
 template<typename Options>
 using define_type_has_base = std::integral_constant < bool, !std::is_void<typename Options::opt_base>::value >;
@@ -42348,22 +42360,29 @@ class basic_json_writer<BasicJsonType>::cursor
     The base is written as a value - "{...}", or "{}" - and its closing brace
     dropped, so the members that follow continue its object.
     */
-    template<typename Base>
-    JSON_INTERNAL_SERIALIZER_INLINE void base(const std::size_t o, const Base& b)
+    template<typename Base, typename Derived>
+    JSON_INTERNAL_SERIALIZER_INLINE bool base(const std::size_t o, const Base& b, const Derived& t)
     {
         value(b);
         char* const start = m_base + o;
-        if (m_pos - start == 4 && std::memcmp(start, "null", 4) == 0)
+        if (JSON_HEDLEY_UNLIKELY(*start != '{'))
         {
-            m_pos = start; // a null base becomes an object, as in to_json()
-            return;
+            // a base whose to_json() makes no object (null, a string, ...):
+            // the whole value as to_json() makes it, which also throws what
+            // to_json() throws; the caller writes no members then
+            m_pos = start;
+            done();
+            m_w.json_value(BasicJsonType(t));
+            reload();
+            return true;
         }
-        JSON_ASSERT(*start == '{' && m_pos[-1] == '}');
+        JSON_ASSERT(m_pos[-1] == '}');
         --m_pos; // its '}'
         if (m_pos == start + 1)
         {
             m_pos = start; // "{": no members yet
         }
+        return false;
     }
 
     // ---- values

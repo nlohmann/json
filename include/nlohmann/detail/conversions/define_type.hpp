@@ -115,14 +115,18 @@ void define_type_from_base(std::true_type /*has base*/, const BasicJsonType& j, 
 template<typename Base, typename BasicJsonType, typename T>
 void define_type_from_base(std::false_type /*no base*/, const BasicJsonType& /*unused*/, T& /*unused*/) noexcept {}
 
-// struct writer: the base's members first, in the same object
+// struct writer: the base's members first, in the same object; true if the
+// whole value was written (a base that is not an object, see cursor::base())
 template<typename Base, typename Cursor, typename T>
-void define_type_write_base(std::true_type /*has base*/, Cursor& c, const std::size_t o, const T& t)
+JSON_INTERNAL_SERIALIZER_INLINE bool define_type_write_base(std::true_type /*has base*/, Cursor& c, const std::size_t o, const T& t)
 {
-    c.base(o, static_cast<const Base&>(t));
+    return c.base(o, static_cast<const Base&>(t), t);
 }
 template<typename Base, typename Cursor, typename T>
-void define_type_write_base(std::false_type /*no base*/, Cursor& /*unused*/, const std::size_t /*unused*/, const T& /*unused*/) noexcept {}
+JSON_INTERNAL_SERIALIZER_INLINE bool define_type_write_base(std::false_type /*no base*/, Cursor& /*unused*/, const std::size_t /*unused*/, const T& /*unused*/) noexcept
+{
+    return false;
+}
 
 template<typename Options>
 using define_type_has_base = std::integral_constant < bool, !std::is_void<typename Options::opt_base>::value >;
