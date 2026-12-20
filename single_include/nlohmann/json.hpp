@@ -3396,6 +3396,14 @@ JSON_HEDLEY_DIAGNOSTIC_POP
 #define NLOHMANN_JSON_DT_TO_NAMED(m, key) nlohmann_json_j[key] = nlohmann_json_t.m;
 #define NLOHMANN_JSON_DT_TO(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_TO_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 
+// write_json, one member (struct writer, see detail/output/struct_writer.hpp): an identifier
+// key with its comma, quotes and colon as one literal; a (member, "key") key is escaped
+#define NLOHMANN_JSON_DT_WR_0(m) nlohmann_json_c.member(",\"" #m "\":", nlohmann_json_t.m);
+#define NLOHMANN_JSON_DT_WR_1(km) NLOHMANN_JSON_DT_WR_NAMED km
+#define NLOHMANN_JSON_DT_WR_NAMED(m, key) nlohmann_json_c.member_named(key, nlohmann_json_t.m);
+#define NLOHMANN_JSON_DT_WR(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_WR_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
+#define NLOHMANN_JSON_DT_WR_TEMPLATE template<typename Writer, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_json_writer<Writer>::value, int> = 0>
+
 // from_json, one member: today's NLOHMANN_JSON_FROM(_WITH_NAME), or with defaults
 // NLOHMANN_JSON_FROM_WITH_DEFAULT(_WITH_NAME), token for token. The member is assigned
 // or passed to get_to() directly, never bound to a helper's reference, so bit-fields
@@ -3483,6 +3491,16 @@ JSON_HEDLEY_DIAGNOSTIC_POP
         ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
         NLOHMANN_JSON_DT_DEFAULT_OBJ(Type, Options) \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_FROM_ALL(NLOHMANN_JSON_DT_FROM_SEL(Options), __VA_ARGS__)) \
+    } \
+    NLOHMANN_JSON_DT_WR_TEMPLATE Friend void write_json(Writer& nlohmann_json_w, const Type& nlohmann_json_t) \
+    { \
+        using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
+        typename Writer::cursor nlohmann_json_c(nlohmann_json_w); \
+        const std::size_t nlohmann_json_o = nlohmann_json_c.object_begin(); \
+        ::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t); \
+        NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_WR, __VA_ARGS__)) \
+        nlohmann_json_c.object_end(nlohmann_json_o); \
+        nlohmann_json_c.done(); \
     }
 
 // no members: today's *_EMPTY forms (an empty object, or the base alone; a no-op
@@ -3501,6 +3519,15 @@ JSON_HEDLEY_DIAGNOSTIC_POP
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
         ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
+    } \
+    NLOHMANN_JSON_DT_WR_TEMPLATE Friend void write_json(Writer& nlohmann_json_w, const Type& nlohmann_json_t) \
+    { \
+        using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
+        typename Writer::cursor nlohmann_json_c(nlohmann_json_w); \
+        const std::size_t nlohmann_json_o = nlohmann_json_c.object_begin(); \
+        ::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t); \
+        nlohmann_json_c.object_end(nlohmann_json_o); \
+        nlohmann_json_c.done(); \
     }
 
 // (Friend, Type, Options, members...) -> NLOHMANN_JSON_DT_MEMBERS or NLOHMANN_JSON_DT_EMPTY;
@@ -3574,6 +3601,13 @@ JSON_HEDLEY_DIAGNOSTIC_POP
         static const std::pair<ENUM_TYPE, nlohmann_json_value_t> m[] = NLOHMANN_JSON_EN_TABLE(__VA_ARGS__); \
         for (const auto& ej_pair : m) { if (ej_pair.second == j) { e = ej_pair.first; return; } } \
         { ::nlohmann::detail::define_enum_from_unknown(std::integral_constant<bool, nlohmann_json_options::opt_strict> {}, j, e, std::begin(m)->first, #ENUM_TYPE); } \
+    } \
+    NLOHMANN_JSON_DT_WR_TEMPLATE Friend void write_json(Writer& w, const ENUM_TYPE& e) \
+    { \
+        using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
+        /* NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays) we don't want to depend on <array> */ \
+        static const std::pair<ENUM_TYPE, typename Writer::basic_json_type> m[] = NLOHMANN_JSON_EN_TABLE(__VA_ARGS__); \
+        ::nlohmann::detail::define_enum_write(w, e, m, std::integral_constant<bool, nlohmann_json_options::opt_strict> {}, #ENUM_TYPE); \
     }
 
 #define NLOHMANN_JSON_EN_ENTRY_0(ENUM_TYPE, ...) NLOHMANN_JSON_EN_BODY(inline, ENUM_TYPE, (nlohmann_json_no_options), __VA_ARGS__)
@@ -8991,6 +9025,10 @@ NLOHMANN_JSON_NAMESPACE_BEGIN
 template<typename ValueType, typename>
 struct adl_serializer
 {
+    /// (internal) marks the primary template: basic_json::write() writes a type
+    /// whose adl_serializer is specialized through that specialization
+    using nlohmann_json_primary_adl_serializer = void;
+
     /// @brief convert a JSON value to any value type
     /// @sa https://json.nlohmann.me/api/adl_serializer/from_json/
     template<typename BasicJsonType, typename TargetType = ValueType>
@@ -9179,6 +9217,7 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 
+#include <cstddef> // size_t
 #include <type_traits> // false_type, integral_constant, is_void, true_type
 
 // #include <nlohmann/detail/conversions/from_json.hpp>
@@ -9290,6 +9329,15 @@ void define_type_from_base(std::true_type /*has base*/, const BasicJsonType& j, 
 template<typename Base, typename BasicJsonType, typename T>
 void define_type_from_base(std::false_type /*no base*/, const BasicJsonType& /*unused*/, T& /*unused*/) noexcept {}
 
+// struct writer: the base's members first, in the same object
+template<typename Base, typename Cursor, typename T>
+void define_type_write_base(std::true_type /*has base*/, Cursor& c, const std::size_t o, const T& t)
+{
+    c.base(o, static_cast<const Base&>(t));
+}
+template<typename Base, typename Cursor, typename T>
+void define_type_write_base(std::false_type /*no base*/, Cursor& /*unused*/, const std::size_t /*unused*/, const T& /*unused*/) noexcept {}
+
 template<typename Options>
 using define_type_has_base = std::integral_constant < bool, !std::is_void<typename Options::opt_base>::value >;
 
@@ -9316,6 +9364,23 @@ void define_enum_from_unknown(std::true_type /*strict*/, const BasicJsonType& j,
 {
     templated_json_throw<out_of_range>(out_of_range::create(exception_id::value_out_of_range, concat(exception_prefix(j), "enum value out of range for ", name, ": ", from_json_dump(j)), exception_context(j)));
 }
+// struct writer: the mapped value from the table of write_json(), or what to_json() does for a value without one
+template<typename Writer, typename Enum, typename Pair, std::size_t N, bool Strict>
+void define_enum_write(Writer& w, const Enum& e, const Pair (&m)[N], std::integral_constant<bool, Strict> strict, const char* name) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    for (const auto& ej_pair : m)
+    {
+        if (ej_pair.first == e)
+        {
+            w.value(ej_pair.second);
+            return;
+        }
+    }
+    typename Writer::basic_json_type j;
+    define_enum_to_unknown(strict, j, m[0].second, name);
+    w.value(j);
+}
+
 template<typename Options>
 struct define_enum_check_options
 {
@@ -39456,8 +39521,8 @@ NLOHMANN_JSON_NAMESPACE_END
 // #include <nlohmann/detail/macro_scope.hpp>
 
 
-// Writers of JSON text at a char pointer, shared by serializer (dump()) and
-// json_view's serializer. The caller checks the room: several of them store
+// Writers of JSON text at a char pointer, shared by serializer (dump()), the
+// struct writer (basic_json::write()) and json_view's serializer. The caller checks the room: several of them store
 // whole words or vectors and may write a few bytes past the end they return,
 // so each states the room it needs.
 
@@ -39914,6 +39979,70 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t copy_plain_prefix(char* d, const char* p, 
 }
 #endif
 #endif
+
+/*!
+@brief write @a s (@a n bytes) in quotes as dump() writes a string with its
+defaults (ensure_ascii false, error_handler_t::strict), at @a w
+
+Plain strings are copied in one pass (copy_plain_short(), copy_plain_prefix());
+from the first byte to escape or check on, runs come from the one-pass scan
+string_bulk_run() of dump() and json_view, and escapes from ascii_escapes().
+Needs room for 6 * @a n + 8 bytes (escapes are stored as whole table entries).
+
+@return the end of the text, or nullptr if @a s is not valid UTF-8; the caller
+then lets dump() throw, so that the exception and its message are the same
+*/
+JSON_HEDLEY_NEVER_INLINE inline char* write_escaped_at(char* w, const char* s, const std::size_t n) noexcept
+{
+    *w++ = '"';
+    std::size_t i = 0;
+#if JSON_LITTLE_ENDIAN_TARGET
+    if (n <= plain_short_max)
+    {
+        if (copy_plain_short(w, s, n))
+        {
+            w[n] = '"';
+            return w + n + 1;
+        }
+    }
+#if JSON_SCAN_VECTOR
+    else
+    {
+        i = copy_plain_prefix(w, s, n);
+        if (i == n)
+        {
+            w[n] = '"';
+            return w + n + 1;
+        }
+        w += i;
+    }
+#endif
+#endif
+    const auto* const u = reinterpret_cast<const unsigned char*>(s);
+    while (i < n)
+    {
+        const std::size_t run = string_bulk_run(u + i, n - i);
+        std::memcpy(w, s + i, run);
+        w += run;
+        i += run;
+        if (i == n)
+        {
+            break;
+        }
+        // the scan stops at a quote, a backslash, a control character, or
+        // the first byte of an ill-formed sequence
+        if (JSON_HEDLEY_UNLIKELY(u[i] >= 0x80))
+        {
+            return nullptr;
+        }
+        const auto& escape = ascii_escapes()[u[i]];
+        std::memcpy(w, escape.data(), escape.size());
+        w += static_cast<std::size_t>(escape[7]);
+        ++i;
+    }
+    *w = '"';
+    return w + 1;
+}
 
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END
@@ -41863,6 +41992,762 @@ class serializer
     /// number of valid bytes currently held in @ref write_buffer
     std::size_t write_buffer_pos = 0;
 };
+
+}  // namespace detail
+NLOHMANN_JSON_NAMESPACE_END
+
+// #include <nlohmann/detail/output/struct_writer.hpp>
+//     __ _____ _____ _____
+//  __|  |   __|     |   | |  JSON for Modern C++
+// |  |  |__   |  |  | | | |  version 3.12.0
+// |_____|_____|_____|_|___|  https://github.com/nlohmann/json
+//
+// SPDX-FileCopyrightText: 2013-2026 Niels Lohmann <https://nlohmann.me>
+// SPDX-License-Identifier: MIT
+
+
+
+#include <array> // array
+#include <cstddef> // size_t, nullptr_t
+#include <cstdint> // int64_t, uint64_t, uint8_t
+#include <cstring> // memcpy, memcmp
+#include <deque> // deque
+#include <functional> // less
+#include <list> // list
+#include <map> // map
+#include <string> // string, char_traits
+#include <type_traits> // integral_constant, is_*
+#include <utility> // declval
+#include <vector> // vector
+
+// #include <nlohmann/detail/macro_scope.hpp>
+
+// #include <nlohmann/detail/meta/type_traits.hpp>
+
+// #include <nlohmann/detail/output/text_at.hpp>
+
+// #include <nlohmann/detail/value_t.hpp>
+
+
+#ifdef JSON_HAS_CPP_17
+    #include <optional> // optional
+    #include <string_view> // string_view
+#endif
+
+// The struct writer behind basic_json::write(): it writes a value as JSON text
+// straight into a string, without building a basic_json first. Types get a
+// write_json() function from NLOHMANN_JSON_TYPE and NLOHMANN_JSON_ENUM; the
+// standard types below are written directly; everything else takes today's
+// path for that one value (build a BasicJsonType, write that). The output is
+// that of dump() with its defaults, with members in declaration order: it
+// equals ordered_json(v).dump() byte for byte, and json(v).dump() up to the
+// order of keys.
+//
+// Its speed comes from json_view's serializer: the write position lives in a
+// local cursor while one type's members are written, so the compiler keeps it
+// in a register (in the writer, every byte stored through a char* could alias
+// it), and a member of bounded length needs one room check for key and value.
+// The numbers and strings are written by the functions of text_at.hpp, which
+// dump() and json_view use as well.
+
+NLOHMANN_JSON_NAMESPACE_BEGIN
+namespace detail
+{
+
+template<typename BasicJsonType> class basic_json_writer;
+
+/// whether @a W is a struct writer (the generated write_json() functions take any)
+template<typename W> struct is_json_writer : std::false_type {};
+template<typename BasicJsonType> struct is_json_writer<basic_json_writer<BasicJsonType>> : std::true_type {};
+
+// ---- detection --------------------------------------------------------------------
+
+namespace write_json_adl
+{
+// so that the unqualified calls below are calls: ADL adds the user's functions
+void write_json();
+
+template<typename Writer, typename T, typename = void>
+struct has_write_json : std::false_type {};
+template<typename Writer, typename T>
+struct has_write_json<Writer, T, decltype(write_json(std::declval<Writer&>(), std::declval<const T&>()))> : std::true_type {};
+
+template<typename Writer, typename T>
+void call(Writer& w, const T& v)
+{
+    write_json(w, v);
+}
+}  // namespace write_json_adl
+
+/// whether the conversion of a type goes through the primary adl_serializer:
+/// false for a specialization of it or a custom JSONSerializer, which the
+/// writer must not bypass (it then takes today's path through them)
+template<typename Serializer, typename = void>
+struct is_primary_serializer : std::false_type {};
+template<typename Serializer>
+struct is_primary_serializer<Serializer, typename Serializer::nlohmann_json_primary_adl_serializer> : std::true_type {};
+
+template<typename T> struct is_writer_sequence : std::false_type {};
+template<typename T, typename A> struct is_writer_sequence<std::vector<T, A>> : std::true_type {};
+template<typename A> struct is_writer_sequence<std::vector<bool, A>> : std::false_type {}; // (to_json() has its own overload)
+template<typename T, std::size_t N> struct is_writer_sequence<std::array<T, N>> : std::true_type {};
+template<typename T, typename A> struct is_writer_sequence<std::deque<T, A>> : std::true_type {};
+template<typename T, typename A> struct is_writer_sequence<std::list<T, A>> : std::true_type {};
+
+/// std::map with string keys in their default order: an object in key order,
+/// which is also the order of json's std::map
+template<typename StringType, typename T> struct is_writer_string_map : std::false_type {};
+template<typename StringType, typename V, typename A>
+struct is_writer_string_map<StringType, std::map<StringType, V, std::less<StringType>, A>> : std::true_type {};
+#ifdef JSON_HAS_CPP_14
+template<typename StringType, typename V, typename A>
+struct is_writer_string_map<StringType, std::map<StringType, V, std::less<>, A>> : std::true_type {};
+#endif
+
+template<typename T> struct is_writer_optional : std::false_type {};
+#ifdef JSON_HAS_CPP_17
+template<typename T> struct is_writer_optional<std::optional<T>> : std::true_type {};
+#endif
+
+/// integer types the writer converts as to_json() does (the character types
+/// are left to to_json())
+template<typename T>
+using is_writer_integer = std::integral_constant < bool, std::is_integral<T>::value
+                          && !std::is_same<T, bool>::value
+                          && !std::is_same<T, char>::value
+                          && !std::is_same<T, wchar_t>::value
+                          && !std::is_same<T, char16_t>::value
+                          && !std::is_same<T, char32_t>::value
+#ifdef JSON_HAS_CPP_20
+    && !std::is_same<T, char8_t>::value
+#endif
+                          >;
+
+/// what the writer does with a value of some type
+enum class write_kind : std::uint8_t
+{
+    fallback,          ///< build a BasicJsonType, write that (today's path)
+    json_value,        ///< a basic_json value
+    write_json,        ///< a type with a write_json() function
+    null,              ///< std::nullptr_t
+    boolean,           ///< bool
+    signed_integer,    ///< as number_integer_t
+    unsigned_integer,  ///< as number_unsigned_t
+    floating,          ///< as number_float_t (a double)
+    string,            ///< string_t, std::string_view
+    optional,          ///< std::optional
+    sequence,          ///< std::vector, std::array, std::deque, std::list
+    string_map         ///< std::map with string keys
+};
+
+template<typename BasicJsonType, typename T>
+struct write_kind_compute
+{
+    using number_integer_t = typename BasicJsonType::number_integer_t;
+    using number_unsigned_t = typename BasicJsonType::number_unsigned_t;
+    using number_float_t = typename BasicJsonType::number_float_t;
+    using string_t = typename BasicJsonType::string_t;
+    using writer = basic_json_writer<BasicJsonType>;
+
+    static constexpr bool primary = is_primary_serializer<typename BasicJsonType::template json_serializer<T, void>>::value;
+    static constexpr bool integers_fit = std::is_integral<number_integer_t>::value && sizeof(number_integer_t) <= 8
+                                         && std::is_integral<number_unsigned_t>::value && sizeof(number_unsigned_t) <= 8;
+    static constexpr bool is_string = std::is_same<T, string_t>::value
+#ifdef JSON_HAS_CPP_17
+                                      || std::is_same<T, std::string_view>::value
+#endif
+                                      ;
+
+    static constexpr write_kind value =
+        is_basic_json<T>::value ? write_kind::json_value :
+        !primary ? write_kind::fallback :
+        write_json_adl::has_write_json<writer, T>::value ? write_kind::write_json :
+        std::is_same<T, std::nullptr_t>::value ? write_kind::null :
+        std::is_same<T, bool>::value ? write_kind::boolean :
+        (is_writer_integer<T>::value && integers_fit) ? (std::is_signed<T>::value ? write_kind::signed_integer : write_kind::unsigned_integer) :
+        (std::is_floating_point<T>::value && std::is_same<number_float_t, double>::value) ? write_kind::floating :
+        is_string ? write_kind::string :
+        is_writer_optional<T>::value ? write_kind::optional :
+        is_writer_sequence<T>::value ? write_kind::sequence :
+        is_writer_string_map<string_t, T>::value ? write_kind::string_map :
+        write_kind::fallback;
+};
+
+/// what the writer does with a value of type T (an integral_constant, so that
+/// value has a definition in C++11 as well)
+template<typename BasicJsonType, typename T>
+struct write_kind_of : std::integral_constant<write_kind, write_kind_compute<BasicJsonType, T>::value> {};
+
+template<write_kind K> using write_kind_tag = std::integral_constant<write_kind, K>;
+
+/// the most bytes a value of type T takes if its type bounds them, else 0
+/// (integers: a sign and three eight-byte stores; doubles: see write_double_at())
+template<typename BasicJsonType, typename T, write_kind K = write_kind_of<BasicJsonType, T>::value>
+struct write_bound : std::integral_constant<std::size_t, 0> {};
+template<typename BasicJsonType, typename T>
+struct write_bound<BasicJsonType, T, write_kind::null> : std::integral_constant<std::size_t, 4> {};
+template<typename BasicJsonType, typename T>
+struct write_bound<BasicJsonType, T, write_kind::boolean> : std::integral_constant<std::size_t, 5> {};
+template<typename BasicJsonType, typename T>
+struct write_bound<BasicJsonType, T, write_kind::signed_integer> : std::integral_constant<std::size_t, 25> {};
+template<typename BasicJsonType, typename T>
+struct write_bound<BasicJsonType, T, write_kind::unsigned_integer> : std::integral_constant<std::size_t, 25> {};
+template<typename BasicJsonType, typename T>
+struct write_bound<BasicJsonType, T, write_kind::floating> : std::integral_constant<std::size_t, 64> {};
+#ifdef JSON_HAS_CPP_17
+template<typename BasicJsonType, typename T>
+struct write_bound<BasicJsonType, std::optional<T>, write_kind::optional>
+    : std::integral_constant < std::size_t, write_bound<BasicJsonType, T>::value == 0 ? 0
+  : (write_bound<BasicJsonType, T>::value < 4 ? 4 : write_bound<BasicJsonType, T>::value) > {};
+#endif
+
+/*!
+@brief writes JSON text into a string_t, which it grows as needed
+
+Only the generated write_json() functions and basic_json::write() use it, through
+a cursor: every member and element is written with a leading comma, and
+object_end() / array_end() turn the first comma into the opening bracket (or
+write "{}" / "[]"), so no member asks whether it is the first.
+*/
+template<typename BasicJsonType>
+class basic_json_writer
+{
+    public:
+    using basic_json_type = BasicJsonType;
+    using string_t = typename BasicJsonType::string_t;
+
+    class cursor;
+
+    /// writes to @a out from @a start on (its size is used as room, grown as needed)
+    basic_json_writer(string_t& out, const std::size_t start)
+        : m_out(out)
+    {
+        if (m_out.size() < start + 256)
+        {
+            m_out.resize(start + 256);
+        }
+        m_pos = &m_out[0] + start;
+    }
+
+    basic_json_writer(const basic_json_writer&) = delete;
+    basic_json_writer(basic_json_writer&&) = delete;
+    basic_json_writer& operator=(const basic_json_writer&) = delete;
+    basic_json_writer& operator=(basic_json_writer&&) = delete;
+    ~basic_json_writer() = default;
+
+    /// cut the string at the end of what was written
+    void finish()
+    {
+        m_out.resize(static_cast<std::size_t>(m_pos - m_out.data()));
+    }
+
+    /// write @a v
+    template<typename T>
+    void value(const T& v)
+    {
+        cursor c(*this);
+        c.value(v);
+        c.done();
+    }
+
+private:
+    /// room for @a n bytes at @a p; returns the new position (out of line: only
+    /// growing stores and loads)
+    JSON_HEDLEY_NEVER_INLINE char* grow(char* p, const std::size_t n)
+    {
+        const auto used = static_cast<std::size_t>(p - m_out.data());
+        std::size_t size = m_out.size() * 2;
+        if (size < used + n + 256)
+        {
+            size = used + n + 256;
+        }
+        m_out.resize(size);
+        return &m_out[0] + used;
+    }
+
+    string_t& m_out;
+    char* m_pos = nullptr;
+};
+
+/// the write position while one type's members are written: a local object,
+/// so that the compiler keeps it in registers
+template<typename BasicJsonType>
+class basic_json_writer<BasicJsonType>::cursor
+{
+    using writer = basic_json_writer<BasicJsonType>;
+    using number_integer_t = typename BasicJsonType::number_integer_t;
+    using number_unsigned_t = typename BasicJsonType::number_unsigned_t;
+    using number_float_t = typename BasicJsonType::number_float_t;
+
+    template<typename T>
+    using kind = write_kind_tag<write_kind_of<BasicJsonType, T>::value>;
+    template<typename T>
+    using bound = write_bound<BasicJsonType, T>;
+    template<typename T>
+    using is_bounded = std::integral_constant < bool, bound<T>::value != 0 >;
+
+  public:
+    JSON_INTERNAL_SERIALIZER_INLINE explicit cursor(writer& w)
+        : m_w(w)
+    {
+        reload();
+    }
+
+    /// hand the position back to the writer (at the end of write_json())
+    JSON_INTERNAL_SERIALIZER_INLINE void done() noexcept
+    {
+        m_w.m_pos = m_pos;
+    }
+
+    // ---- containers
+    JSON_INTERNAL_SERIALIZER_INLINE std::size_t object_begin() const noexcept
+    {
+        return static_cast<std::size_t>(m_pos - m_base);
+    }
+    JSON_INTERNAL_SERIALIZER_INLINE void object_end(const std::size_t o)
+    {
+        close(o, '{', '}');
+    }
+    JSON_INTERNAL_SERIALIZER_INLINE std::size_t array_begin() const noexcept
+    {
+        return static_cast<std::size_t>(m_pos - m_base);
+    }
+    JSON_INTERNAL_SERIALIZER_INLINE void array_end(const std::size_t o)
+    {
+        close(o, '[', ']');
+    }
+
+    /// a member whose key is an identifier: @a key is ",\"name\":", one literal
+    /// that needs no escaping
+    template<std::size_t N, typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void member(const char (&key)[N], const T& v) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        member(key, v, is_bounded<T>(), kind<T>());
+    }
+
+    /// a member with a key given as (member, "key"): escaped like any string
+    template<typename Key, typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void member_named(const Key& key, const T& v)
+    {
+        write_key(key);
+        value(v);
+    }
+
+    /*!
+    @brief the members of the base class @a b, first, in the object begun at @a o
+
+    The base is written as a value - "{...}", or "{}" - and its closing brace
+    dropped, so the members that follow continue its object.
+    */
+    template<typename Base>
+    void base(const std::size_t o, const Base& b)
+    {
+        value(b);
+        char* const start = m_base + o;
+        if (m_pos - start == 4 && std::memcmp(start, "null", 4) == 0)
+        {
+            m_pos = start; // a null base becomes an object, as in to_json()
+            return;
+        }
+        JSON_ASSERT(*start == '{' && m_pos[-1] == '}');
+        --m_pos; // its '}'
+        if (m_pos == start + 1)
+        {
+            m_pos = start; // "{": no members yet
+        }
+    }
+
+    // ---- values
+    template<typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const T& v)
+    {
+        value(v, kind<T>(), is_bounded<T>());
+    }
+
+  private:
+    template<std::size_t N, typename T, write_kind K>
+    JSON_INTERNAL_SERIALIZER_INLINE void member(const char (&key)[N], const T& v, std::true_type /*bounded*/, write_kind_tag<K> k) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        // one room check for the key and the value
+        reserve(N - 1 + bound<T>::value);
+        std::memcpy(m_pos, key, N - 1);
+        m_pos += N - 1;
+        put(v, k);
+        JSON_ASSERT(m_pos <= m_end);
+    }
+
+    template<std::size_t N, typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void member(const char (&key)[N], const T& v, std::false_type /*bounded*/, write_kind_tag<write_kind::string> /*unused*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        // the key and at most six bytes per byte of the string
+        reserve(N - 1 + (6 * v.size()) + 8);
+        std::memcpy(m_pos, key, N - 1);
+        m_pos += N - 1;
+        put_string(v.data(), v.size());
+    }
+
+    template<std::size_t N, typename T, write_kind K>
+    JSON_INTERNAL_SERIALIZER_INLINE void member(const char (&key)[N], const T& v, std::false_type /*bounded*/, write_kind_tag<K> k) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        reserve(N - 1);
+        std::memcpy(m_pos, key, N - 1);
+        m_pos += N - 1;
+        value(v, k, std::false_type());
+    }
+
+    /// ,"key": for a key given by the user (any string)
+    template<std::size_t N>
+    void write_key(const char (&key)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        // (for a literal, the compiler computes the length)
+        write_key(static_cast<const char*>(key), std::char_traits<char>::length(key));
+    }
+    template<typename Key>
+    void write_key(const Key& key)
+    {
+        const typename BasicJsonType::string_t k(key);
+        write_key(k.data(), k.size());
+    }
+    void write_key(const char* s, const std::size_t n)
+    {
+        reserve(1 + (6 * n) + 8 + 1);
+        *m_pos++ = ',';
+        put_string(s, n);
+        *m_pos++ = ':';
+    }
+
+    // ---- values with the room checked by the caller
+
+    JSON_INTERNAL_SERIALIZER_INLINE void put(std::nullptr_t /*unused*/, write_kind_tag<write_kind::null> /*unused*/) noexcept
+    {
+        std::memcpy(m_pos, "null", 4);
+        m_pos += 4;
+    }
+    JSON_INTERNAL_SERIALIZER_INLINE void put(const bool b, write_kind_tag<write_kind::boolean> /*unused*/) noexcept
+    {
+        // one store of five bytes (the space after true is overwritten by what follows)
+        std::memcpy(m_pos, b ? "true " : "false", 5);
+        m_pos += b ? 4 : 5;
+    }
+    template<typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void put(const T x, write_kind_tag<write_kind::signed_integer> /*unused*/) noexcept
+    {
+        put_signed(static_cast<std::int64_t>(static_cast<number_integer_t>(x)));
+    }
+    template<typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void put(const T x, write_kind_tag<write_kind::unsigned_integer> /*unused*/) noexcept
+    {
+        put_unsigned(static_cast<std::uint64_t>(static_cast<number_unsigned_t>(x)));
+    }
+    template<typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void put(const T x, write_kind_tag<write_kind::floating> /*unused*/) noexcept
+    {
+        put_double(static_cast<double>(static_cast<number_float_t>(x)));
+    }
+#ifdef JSON_HAS_CPP_17
+    template<typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void put(const std::optional<T>& v, write_kind_tag<write_kind::optional> /*unused*/)
+    {
+        if (v)
+        {
+            put(*v, kind<T>());
+        }
+        else
+        {
+            put(nullptr, write_kind_tag<write_kind::null>());
+        }
+    }
+#endif
+
+    // The number writers are left to the compiler to inline: forcing them
+    // into every member made the writer take 1.8x (Clang) to 3.2x (GCC) the
+    // compile time of dump() for 2 to 8 % of speed (see the RFC).
+    void put_signed(const std::int64_t x) noexcept
+    {
+        if (x < 0)
+        {
+            *m_pos++ = '-';
+            put_unsigned(std::uint64_t{0} - static_cast<std::uint64_t>(x));
+            return;
+        }
+        put_unsigned(static_cast<std::uint64_t>(x));
+    }
+    void put_unsigned(const std::uint64_t x) noexcept
+    {
+        if (x == 0)
+        {
+            *m_pos++ = '0';
+            return;
+        }
+        m_pos += write_digits_at(m_pos, x);
+    }
+    void put_double(const double x) noexcept
+    {
+        m_pos = write_double_at(m_pos, x);
+    }
+
+    /// a string (write_escaped_at() is out of line: inlined at every member, the
+    /// string code filled the instruction cache)
+    void put_string(const char* s, const std::size_t n)
+    {
+        char* const end = write_escaped_at(m_pos, s, n);
+        if (JSON_HEDLEY_UNLIKELY(end == nullptr))
+        {
+            invalid_utf8(s, n);
+        }
+        m_pos = end;
+        JSON_ASSERT(m_pos <= m_end);
+    }
+
+    /// let dump() find the ill-formed byte and throw, so that the exception
+    /// (type_error.316) and its message are the same
+    JSON_HEDLEY_NEVER_INLINE static void invalid_utf8(const char* s, const std::size_t n)
+    {
+        const BasicJsonType j = typename BasicJsonType::string_t(s, n);
+        static_cast<void>(j.dump());
+        JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
+    }
+
+    // ---- values that check their room
+
+    template<typename T, write_kind K>
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const T& v, write_kind_tag<K> k, std::true_type /*bounded*/)
+    {
+        reserve(bound<T>::value);
+        put(v, k);
+        JSON_ASSERT(m_pos <= m_end);
+    }
+
+    template<typename T>
+    void value(const T& v, write_kind_tag<write_kind::string> /*unused*/, std::false_type /*bounded*/)
+    {
+        reserve((6 * v.size()) + 8);
+        put_string(v.data(), v.size());
+    }
+
+    template<typename T>
+    void value(const T& v, write_kind_tag<write_kind::write_json> /*unused*/, std::false_type /*bounded*/)
+    {
+        // another type's function: the position goes through the writer
+        done();
+        write_json_adl::call(m_w, v);
+        reload();
+    }
+
+#ifdef JSON_HAS_CPP_17
+    template<typename T>
+    void value(const std::optional<T>& v, write_kind_tag<write_kind::optional> /*unused*/, std::false_type /*bounded*/)
+    {
+        if (v)
+        {
+            value(*v);
+        }
+        else
+        {
+            reserve(4);
+            put(nullptr, write_kind_tag<write_kind::null>());
+        }
+    }
+#endif
+
+    template<typename T>
+    void value(const T& v, write_kind_tag<write_kind::sequence> /*unused*/, std::false_type /*bounded*/)
+    {
+        using element = typename T::value_type;
+        const auto o = array_begin();
+        for (const auto& e : v)
+        {
+            element_value(e, is_bounded<element>());
+        }
+        array_end(o);
+    }
+
+    template<typename T>
+    void value(const T& v, write_kind_tag<write_kind::string_map> /*unused*/, std::false_type /*bounded*/)
+    {
+        const auto o = object_begin();
+        for (const auto& kv : v)
+        {
+            write_key(kv.first.data(), kv.first.size());
+            value(kv.second);
+        }
+        object_end(o);
+    }
+
+    template<typename T>
+    void value(const T& v, write_kind_tag<write_kind::json_value> /*unused*/, std::false_type /*bounded*/)
+    {
+        json_value(v);
+    }
+
+    template<typename T>
+    void value(const T& v, write_kind_tag<write_kind::fallback> /*unused*/, std::false_type /*bounded*/)
+    {
+        // today's path for this one value
+        json_value(BasicJsonType(v));
+    }
+
+    template<typename E>
+    JSON_INTERNAL_SERIALIZER_INLINE void element_value(const E& e, std::true_type /*bounded*/)
+    {
+        reserve(1 + bound<E>::value);
+        *m_pos++ = ',';
+        put(e, kind<E>());
+        JSON_ASSERT(m_pos <= m_end);
+    }
+    template<typename E>
+    void element_value(const E& e, std::false_type /*bounded*/)
+    {
+        reserve(1);
+        *m_pos++ = ',';
+        value(e);
+    }
+
+    /// a basic_json value (of any specialization): null, booleans and strings
+    /// directly, everything else through its dump(), which is bounded by
+    /// recursion_depth_limit() like every walk
+    template<typename J>
+    void json_value(const J& j)
+    {
+        using jstring_t = typename J::string_t;
+        switch (j.type())
+        {
+            case value_t::null:
+                reserve(4);
+                put(nullptr, write_kind_tag<write_kind::null>());
+                return;
+            case value_t::boolean:
+                reserve(5);
+                put(j.template get<bool>(), write_kind_tag<write_kind::boolean>());
+                return;
+            case value_t::string:
+                json_string(*j.template get_ptr<const jstring_t*>(), std::is_same<jstring_t, std::string>());
+                return;
+            case value_t::number_integer:
+            case value_t::number_unsigned:
+            case value_t::number_float:
+            case value_t::object:
+            case value_t::array:
+            case value_t::binary:
+            case value_t::discarded:
+            default:
+                break;
+        }
+        const auto text = j.dump();
+        reserve(text.size());
+        std::memcpy(m_pos, text.data(), text.size());
+        m_pos += text.size();
+    }
+
+    template<typename S>
+    void json_string(const S& s, std::true_type /*std::string*/)
+    {
+        reserve((6 * s.size()) + 8);
+        put_string(s.data(), s.size());
+    }
+    template<typename S>
+    void json_string(const S& s, std::false_type /*std::string*/)
+    {
+        const auto text = BasicJsonType(s).dump(); // LCOV_EXCL_LINE
+        reserve(text.size()); // LCOV_EXCL_LINE
+        std::memcpy(m_pos, text.data(), text.size()); // LCOV_EXCL_LINE
+        m_pos += text.size(); // LCOV_EXCL_LINE
+    }
+
+    // ---- room
+
+    JSON_INTERNAL_SERIALIZER_INLINE void reserve(const std::size_t n)
+    {
+        if (JSON_HEDLEY_UNLIKELY(static_cast<std::size_t>(m_end - m_pos) < n))
+        {
+            m_pos = m_w.grow(m_pos, n);
+            m_base = &m_w.m_out[0];
+            m_end = m_base + m_w.m_out.size();
+        }
+    }
+
+    JSON_INTERNAL_SERIALIZER_INLINE void reload()
+    {
+        m_base = &m_w.m_out[0];
+        m_pos = m_w.m_pos;
+        m_end = m_base + m_w.m_out.size();
+    }
+
+    JSON_INTERNAL_SERIALIZER_INLINE void close(const std::size_t o, const char open, const char close_)
+    {
+        reserve(2);
+        char* const start = m_base + o;
+        if (m_pos == start)
+        {
+            *m_pos++ = open;
+        }
+        else
+        {
+            *start = open; // was the first element's comma
+        }
+        *m_pos++ = close_;
+    }
+
+    writer& m_w;
+    char* m_base = nullptr;
+    char* m_pos = nullptr;
+    char* m_end = nullptr;
+};
+
+/// what basic_json::write() writes itself: output into std::string; other
+/// string types take today's path
+template<typename BasicJsonType>
+using writer_supported = std::is_same<typename BasicJsonType::string_t, std::string>;
+
+/// cuts the output back to its length before the call unless the write completed
+template<typename StringType>
+class write_output_guard
+{
+  public:
+    explicit write_output_guard(StringType& out) noexcept
+        : m_out(out), m_size(out.size())
+    {}
+    write_output_guard(const write_output_guard&) = delete;
+    write_output_guard(write_output_guard&&) = delete;
+    write_output_guard& operator=(const write_output_guard&) = delete;
+    write_output_guard& operator=(write_output_guard&&) = delete;
+    ~write_output_guard()
+    {
+        if (!m_completed)
+        {
+            m_out.resize(m_size);
+        }
+    }
+    std::size_t size() const noexcept
+    {
+        return m_size;
+    }
+    void complete() noexcept
+    {
+        m_completed = true;
+    }
+
+  private:
+    StringType& m_out;
+    std::size_t m_size;
+    bool m_completed = false;
+};
+
+template<typename BasicJsonType, typename T>
+void write_value(const T& v, typename BasicJsonType::string_t& out, std::true_type /*supported*/)
+{
+    write_output_guard<typename BasicJsonType::string_t> guard(out);
+    basic_json_writer<BasicJsonType> w(out, guard.size());
+    w.value(v);
+    w.finish();
+    guard.complete();
+}
+
+template<typename BasicJsonType, typename T>
+void write_value(const T& v, typename BasicJsonType::string_t& out, std::false_type /*supported*/)
+{
+    out += BasicJsonType(v).dump();
+}
 
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END
@@ -45013,6 +45898,28 @@ public:
         }
 
         return result;
+    }
+
+    /// @brief write a value of any type as JSON text, without building a basic_json first
+    /// @note proposal (RFC "Write structs as JSON text without building a json value"):
+    ///       types from NLOHMANN_JSON_TYPE and NLOHMANN_JSON_ENUM and the standard
+    ///       types are written directly, everything else as basic_json(value).dump();
+    ///       members in declaration order, so for ordered_json the result equals
+    ///       ordered_json(value).dump()
+    template<typename T>
+    JSON_HEDLEY_WARN_UNUSED_RESULT
+    static string_t write(const T& value)
+    {
+        string_t result;
+        write(value, result);
+        return result;
+    }
+
+    /// @brief append @a value as JSON text to @a out (unchanged if writing throws)
+    template<typename T>
+    static void write(const T& value, string_t& out)
+    {
+        detail::write_value<basic_json>(value, out, detail::writer_supported<basic_json>());
     }
 
     /// @brief return the type of the JSON value (explicit)

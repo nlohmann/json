@@ -18,8 +18,8 @@
 #include <nlohmann/detail/input/string_scan.hpp>
 #include <nlohmann/detail/macro_scope.hpp>
 
-// Writers of JSON text at a char pointer, shared by serializer (dump()) and
-// json_view's serializer. The caller checks the room: several of them store
+// Writers of JSON text at a char pointer, shared by serializer (dump()), the
+// struct writer (basic_json::write()) and json_view's serializer. The caller checks the room: several of them store
 // whole words or vectors and may write a few bytes past the end they return,
 // so each states the room it needs.
 
@@ -476,6 +476,70 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t copy_plain_prefix(char* d, const char* p, 
 }
 #endif
 #endif
+
+/*!
+@brief write @a s (@a n bytes) in quotes as dump() writes a string with its
+defaults (ensure_ascii false, error_handler_t::strict), at @a w
+
+Plain strings are copied in one pass (copy_plain_short(), copy_plain_prefix());
+from the first byte to escape or check on, runs come from the one-pass scan
+string_bulk_run() of dump() and json_view, and escapes from ascii_escapes().
+Needs room for 6 * @a n + 8 bytes (escapes are stored as whole table entries).
+
+@return the end of the text, or nullptr if @a s is not valid UTF-8; the caller
+then lets dump() throw, so that the exception and its message are the same
+*/
+JSON_HEDLEY_NEVER_INLINE inline char* write_escaped_at(char* w, const char* s, const std::size_t n) noexcept
+{
+    *w++ = '"';
+    std::size_t i = 0;
+#if JSON_LITTLE_ENDIAN_TARGET
+    if (n <= plain_short_max)
+    {
+        if (copy_plain_short(w, s, n))
+        {
+            w[n] = '"';
+            return w + n + 1;
+        }
+    }
+#if JSON_SCAN_VECTOR
+    else
+    {
+        i = copy_plain_prefix(w, s, n);
+        if (i == n)
+        {
+            w[n] = '"';
+            return w + n + 1;
+        }
+        w += i;
+    }
+#endif
+#endif
+    const auto* const u = reinterpret_cast<const unsigned char*>(s);
+    while (i < n)
+    {
+        const std::size_t run = string_bulk_run(u + i, n - i);
+        std::memcpy(w, s + i, run);
+        w += run;
+        i += run;
+        if (i == n)
+        {
+            break;
+        }
+        // the scan stops at a quote, a backslash, a control character, or
+        // the first byte of an ill-formed sequence
+        if (JSON_HEDLEY_UNLIKELY(u[i] >= 0x80))
+        {
+            return nullptr;
+        }
+        const auto& escape = ascii_escapes()[u[i]];
+        std::memcpy(w, escape.data(), escape.size());
+        w += static_cast<std::size_t>(escape[7]);
+        ++i;
+    }
+    *w = '"';
+    return w + 1;
+}
 
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END

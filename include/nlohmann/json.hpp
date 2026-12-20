@@ -82,6 +82,7 @@
 #include <nlohmann/detail/output/binary_writer.hpp>
 #include <nlohmann/detail/output/output_adapters.hpp>
 #include <nlohmann/detail/output/serializer.hpp>
+#include <nlohmann/detail/output/struct_writer.hpp>
 #include <nlohmann/detail/recursion_depth_limit.hpp>
 #include <nlohmann/detail/value_t.hpp>
 #include <nlohmann/json_fwd.hpp> // IWYU pragma: export
@@ -2783,6 +2784,28 @@ public:
         }
 
         return result;
+    }
+
+    /// @brief write a value of any type as JSON text, without building a basic_json first
+    /// @note proposal (RFC "Write structs as JSON text without building a json value"):
+    ///       types from NLOHMANN_JSON_TYPE and NLOHMANN_JSON_ENUM and the standard
+    ///       types are written directly, everything else as basic_json(value).dump();
+    ///       members in declaration order, so for ordered_json the result equals
+    ///       ordered_json(value).dump()
+    template<typename T>
+    JSON_HEDLEY_WARN_UNUSED_RESULT
+    static string_t write(const T& value)
+    {
+        string_t result;
+        write(value, result);
+        return result;
+    }
+
+    /// @brief append @a value as JSON text to @a out (unchanged if writing throws)
+    template<typename T>
+    static void write(const T& value, string_t& out)
+    {
+        detail::write_value<basic_json>(value, out, detail::writer_supported<basic_json>());
     }
 
     /// @brief return the type of the JSON value (explicit)

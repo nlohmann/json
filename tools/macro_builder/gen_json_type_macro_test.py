@@ -33,7 +33,10 @@ HEADER = '''//     __ _____ _____ _____
 // produce the same to_json output (including the key order, checked on ordered_json), the
 // same from_json results and exception messages for each input, read from basic_json and
 // from json_view, and the same presence and noexcept-ness of from_json. Then the most
-// members each form takes (64) and enums with 64 pairs.
+// members each form takes (64) and enums with 64 pairs. The struct writer: Json::write()
+// equals Json(t).dump() (byte for byte with ordered_json, up to the key order with json),
+// for the new spellings through the generated write_json(), for the old ones through
+// to_json().
 
 #include "doctest_compatibility.h"
 
@@ -100,7 +103,11 @@ def main():
         c = ['    {',
              '        INFO("%s");' % label,
              '        CHECK(Json(Old%d{}).dump() == Json(New%d{}).dump());' % (n, n),
-             '        CHECK((has_from<Json, Old%d>::value == has_from<Json, New%d>::value));' % (n, n)]
+             '        CHECK((has_from<Json, Old%d>::value == has_from<Json, New%d>::value));' % (n, n),
+             '        CHECK(has_write<Json, New%d>::value);' % n,
+             '        CHECK(!has_write<Json, Old%d>::value);' % n,
+             '        CHECK(written<Json>(New%d{}) == Json(New%d{}).dump());' % (n, n),
+             '        CHECK(written<Json>(Old%d{}) == Json(Old%d{}).dump());' % (n, n)]
         if kind != 'only':
             if empty:
                 c.append('        CHECK(noexcept(from_json(std::declval<const Json&>(), std::declval<Old%d&>())) == '
@@ -153,7 +160,8 @@ def main():
             c = ['    {',
                  '        INFO("%d members, %s");' % (count, opts_s.rstrip(', ').replace('"', "'") or 'no options'),
                  '        CHECK(sorted(Json(%s{}).dump()) == %s);' % (t, lit(dflt)),
-                 '        CHECK((has_from<Json, %s>::value == %s));' % (t, 'false' if 'only_serialize' in opts and not has_base else 'true')]
+                 '        CHECK((has_from<Json, %s>::value == %s));' % (t, 'false' if 'only_serialize' in opts and not has_base else 'true'),
+                 '        CHECK(written<Json>(%s{}) == Json(%s{}).dump());' % (t, t)]
             if 'only_serialize' not in opts:
                 c.append('#if !defined(JSON_NOEXCEPTION)')
                 for view in ['false', 'true']:
@@ -179,6 +187,12 @@ def main():
                    '        INFO("%s");' % e,
                    '        CHECK(Json(%s::e63).dump() == R"("e63")");' % e,
                    '        CHECK((Json("e63").template get<%s>() == %s::e63));' % (e, e),
+                   '        CHECK(has_write<Json, %s>::value);' % e,
+                   '        CHECK(written<Json>(%s::e63) == R"("e63")");' % e,
+                   '        CHECK(written<Json>(std::vector<%s>{%s::e1, %s::e0}) == R"(["e1","e0"])");' % (e, e, e),
+                   '#if !defined(JSON_NOEXCEPTION)',
+                   '        CHECK(write_or_exception<Json>(static_cast<%s>(64)) == dump_or_exception<Json>(static_cast<%s>(64)));' % (e, e),
+                   '#endif',
                    '    }']
 
     out = [HEADER]
@@ -187,12 +201,51 @@ def main():
 template<typename Json, typename T>
 using has_from = nlohmann::detail::has_from_json<Json, T>;
 
+template<typename Json, typename T>
+using has_write = nlohmann::detail::write_json_adl::has_write_json<nlohmann::detail::basic_json_writer<Json>, T>;
+
 // a dump with sorted keys, for the comparisons with fixed strings
 std::string sorted(const std::string& s);
 std::string sorted(const std::string& s)
 {
     return s.compare(0, 4, "EXC ") == 0 ? s : nlohmann::json::parse(s).dump();
 }
+
+// Json::write(t), with sorted keys for json (whose dump() sorts them)
+template<typename Json, typename T>
+std::string written(const T& t)
+{
+    const std::string s = Json::write(t);
+    return std::is_same<Json, nlohmann::ordered_json>::value ? s : sorted(s);
+}
+
+#if !defined(JSON_NOEXCEPTION)
+// "EXC " and the message of the exception, or the text
+template<typename Json, typename T>
+std::string write_or_exception(const T& t)
+{
+    try
+    {
+        return Json::write(t);
+    }
+    catch (const std::exception& e)
+    {
+        return std::string("EXC ") + e.what();
+    }
+}
+template<typename Json, typename T>
+std::string dump_or_exception(const T& t)
+{
+    try
+    {
+        return Json(t).dump();
+    }
+    catch (const std::exception& e)
+    {
+        return std::string("EXC ") + e.what();
+    }
+}
+#endif
 
 #if !defined(JSON_NOEXCEPTION)
 // "EXC " and the message of the exception, or the dump of the decoded value

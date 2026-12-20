@@ -21,6 +21,10 @@ NLOHMANN_JSON_NAMESPACE_BEGIN
 template<typename ValueType, typename>
 struct adl_serializer
 {
+    /// (internal) marks the primary template: basic_json::write() writes a type
+    /// whose adl_serializer is specialized through that specialization
+    using nlohmann_json_primary_adl_serializer = void;
+
     /// @brief convert a JSON value to any value type
     /// @sa https://json.nlohmann.me/api/adl_serializer/from_json/
     template<typename BasicJsonType, typename TargetType = ValueType>

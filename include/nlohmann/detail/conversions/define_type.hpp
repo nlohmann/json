@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstddef> // size_t
 #include <type_traits> // false_type, integral_constant, is_void, true_type
 
 #include <nlohmann/detail/conversions/from_json.hpp> // from_json_base, from_json_dump
@@ -114,6 +115,15 @@ void define_type_from_base(std::true_type /*has base*/, const BasicJsonType& j, 
 template<typename Base, typename BasicJsonType, typename T>
 void define_type_from_base(std::false_type /*no base*/, const BasicJsonType& /*unused*/, T& /*unused*/) noexcept {}
 
+// struct writer: the base's members first, in the same object
+template<typename Base, typename Cursor, typename T>
+void define_type_write_base(std::true_type /*has base*/, Cursor& c, const std::size_t o, const T& t)
+{
+    c.base(o, static_cast<const Base&>(t));
+}
+template<typename Base, typename Cursor, typename T>
+void define_type_write_base(std::false_type /*no base*/, Cursor& /*unused*/, const std::size_t /*unused*/, const T& /*unused*/) noexcept {}
+
 template<typename Options>
 using define_type_has_base = std::integral_constant < bool, !std::is_void<typename Options::opt_base>::value >;
 
@@ -140,6 +150,23 @@ void define_enum_from_unknown(std::true_type /*strict*/, const BasicJsonType& j,
 {
     templated_json_throw<out_of_range>(out_of_range::create(exception_id::value_out_of_range, concat(exception_prefix(j), "enum value out of range for ", name, ": ", from_json_dump(j)), exception_context(j)));
 }
+// struct writer: the mapped value from the table of write_json(), or what to_json() does for a value without one
+template<typename Writer, typename Enum, typename Pair, std::size_t N, bool Strict>
+void define_enum_write(Writer& w, const Enum& e, const Pair (&m)[N], std::integral_constant<bool, Strict> strict, const char* name) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    for (const auto& ej_pair : m)
+    {
+        if (ej_pair.first == e)
+        {
+            w.value(ej_pair.second);
+            return;
+        }
+    }
+    typename Writer::basic_json_type j;
+    define_enum_to_unknown(strict, j, m[0].second, name);
+    w.value(j);
+}
+
 template<typename Options>
 struct define_enum_check_options
 {
