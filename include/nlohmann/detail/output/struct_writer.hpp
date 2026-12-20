@@ -254,6 +254,15 @@ class basic_json_writer
     }
 
 private:
+    /// a sequence of sequences, with a cursor of its own (see cursor::sequence())
+    template<typename T>
+    JSON_HEDLEY_NEVER_INLINE void nested_sequence(const T& v)
+    {
+        cursor c(*this);
+        c.sequence(v, std::false_type());
+        c.done();
+    }
+
     /// a basic_json value, with a cursor of its own (out of line, see put_signed_at())
     template<typename J>
     JSON_HEDLEY_NEVER_INLINE void json_value(const J& j)
@@ -591,6 +600,24 @@ class basic_json_writer<BasicJsonType>::cursor
 
     template<typename T>
     JSON_INTERNAL_SERIALIZER_INLINE void value(const T& v, write_kind_tag<write_kind::sequence> /*unused*/, std::false_type /*bounded*/)
+    {
+        using element = typename T::value_type;
+        sequence(v, std::integral_constant < bool, write_kind_of<BasicJsonType, element>::value == write_kind::sequence && !is_bounded<element>::value > ());
+    }
+
+    /// a sequence of sequences of unbounded length (a loop in a loop, such as
+    /// canada's coordinates): out of line, through the writer. Inlined into the
+    /// type that holds it, GCC made the code of that type 15 % slower.
+    template<typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void sequence(const T& v, std::true_type /*nested*/)
+    {
+        done();
+        m_w.nested_sequence(v);
+        reload();
+    }
+
+    template<typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void sequence(const T& v, std::false_type /*nested*/)
     {
         using element = typename T::value_type;
         const auto o = array_begin();

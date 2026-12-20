@@ -331,6 +331,21 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
         CHECK(nlohmann::detail::write_bound<Json, std::array<int, 33>>::value == 0);
     }
 
+    SECTION("sequences of sequences")
+    {
+        // (written by a function of their own, see cursor::sequence())
+        const std::vector<std::vector<std::array<double, 2>>> rings{{{{1.5, -2}}, {{0.1, 3e8}}}, {}, {{{-0.0, 1e-7}}}};
+        CHECK(Json::write(rings) == Json(rings).dump());
+        const std::vector<std::vector<std::vector<int>>> deep{{{1, 2}, {}}, {}, {{3}}};
+        CHECK(Json::write(deep) == Json(deep).dump());
+        const std::list<std::deque<std::string>> words{{"a", "b\"c"}, {}};
+        CHECK(Json::write(words) == Json(words).dump());
+        std::vector<std::vector<std::array<double, 2>>> big(50, std::vector<std::array<double, 2>>(200, std::array<double, 2> {{0.123456789, -987.654321}}));
+        std::string out = "x";
+        Json::write(big, out);
+        CHECK(out == "x" + Json(big).dump());
+    }
+
     SECTION("standard types at the top level")
     {
         CHECK(Json::write(nullptr) == "null");
