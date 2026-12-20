@@ -102,7 +102,17 @@ To write a sequence, write `'\x1e'`, then `j.dump()`, then `'\n'` for every valu
 | no noncharacters (such as U+FFFF) in strings                  | not enforced: they are accepted                                                                                                                                                                                                                                                                                                              |
 | no duplicate object keys                                      | not enforced: they are accepted; `parse` keeps the last value, while lookups in a [`json_view`](https://json.nlohmann.me/features/json_view/differences/#duplicate-keys) return the first; see the [recipe for rejecting duplicate keys](https://json.nlohmann.me/features/parsing/parser_callbacks/#recipe-rejecting-duplicate-object-keys) |
 | numbers should fit into an IEEE 754 double                    | numbers that overflow a double, such as `1E400`, throw [`out_of_range.406`](https://json.nlohmann.me/home/exceptions/#jsonexceptionout_of_range406); integers are kept exactly up to 64 bits, larger ones are stored as doubles, see [number handling](https://json.nlohmann.me/features/types/number_handling/index.md)                     |
+| integers should be in the range [-253+1, 253-1]               | not enforced: larger integers such as `9007199254740993` are accepted and kept exactly; see [number interoperability](https://json.nlohmann.me/features/types/number_handling/#number-interoperability)                                                                                                                                      |
 | top-level values should be objects or arrays                  | not enforced: any value is accepted at the top level                                                                                                                                                                                                                                                                                         |
+
+The same rules apply to the output of [`dump`](https://json.nlohmann.me/api/basic_json/dump/index.md), which checks only some of them:
+
+- Strings that are not valid UTF-8, including UTF-8-encoded surrogates, throw [`type_error.316`](https://json.nlohmann.me/home/exceptions/#jsonexceptiontype_error316) with the default `error_handler`.
+- Noncharacters are written as they are (or as `￿` and the like with `ensure_ascii`).
+- Integers are written exactly, also outside [-253+1, 253-1], for example `18446744073709551615`. To send such numbers in I-JSON, RFC 7493 recommends encoding them as strings, which you have to do yourself before calling `dump`.
+- Objects of the default `json` type cannot hold duplicate keys, so their output has none.
+
+RFC 7493 also gives advice for protocols that use I-JSON (section 4): receivers should ignore unknown members, the top-level value should be an object, times should be RFC 3339 strings such as `"2026-12-16T10:00:00Z"`, and binary data should be base64url-encoded strings. The library has no helpers for times or base64url; note that [binary values](https://json.nlohmann.me/features/binary_values/#json) are written as an object with a byte array, not as base64url.
 
 ### JSON Canonicalization Scheme (RFC 8785)
 

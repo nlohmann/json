@@ -13,7 +13,8 @@ Specialization to make JSON values formattable with [`std::format`](https://en.c
 A subset of the [standard format spec grammar](https://en.cppreference.com/w/cpp/utility/format/spec) is
 supported, repurposed for JSON pretty-printing; any other spec component (sign, the `0` flag, precision,
 `L`, a dynamic width such as `#!cpp "{:{}}"`, or a trailing type character) throws
-[`std::format_error`](https://en.cppreference.com/w/cpp/utility/format/format_error):
+[`std::format_error`](https://en.cppreference.com/w/cpp/utility/format/format_error), as does a width that does
+not fit in `#!cpp int`:
 
 - `#!cpp "{}"` serializes the value the same way as [`dump()`](dump.md) (compact, no whitespace).
 - `#!cpp "{:#}"` ("alternate form") serializes the value the same way as `#!cpp dump(4)` (pretty-printed
