@@ -248,6 +248,15 @@ class basic_json_writer
     }
 
 private:
+    /// a basic_json value, with a cursor of its own (out of line, see put_signed_at())
+    template<typename J>
+    JSON_HEDLEY_NEVER_INLINE void json_value(const J& j)
+    {
+        cursor c(*this);
+        c.json_value(j);
+        c.done();
+    }
+
     /// room for @a n bytes at @a p; returns the new position (out of line: only
     /// growing stores and loads)
     JSON_HEDLEY_NEVER_INLINE char* grow(char* p, const std::size_t n)
@@ -337,7 +346,7 @@ class basic_json_writer<BasicJsonType>::cursor
     dropped, so the members that follow continue its object.
     */
     template<typename Base>
-    void base(const std::size_t o, const Base& b)
+    JSON_INTERNAL_SERIALIZER_INLINE void base(const std::size_t o, const Base& b)
     {
         value(b);
         char* const start = m_base + o;
@@ -394,18 +403,18 @@ class basic_json_writer<BasicJsonType>::cursor
 
     /// ,"key": for a key given by the user (any string)
     template<std::size_t N>
-    void write_key(const char (&key)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    JSON_INTERNAL_SERIALIZER_INLINE void write_key(const char (&key)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     {
         // (for a literal, the compiler computes the length)
         write_key(static_cast<const char*>(key), std::char_traits<char>::length(key));
     }
     template<typename Key>
-    void write_key(const Key& key)
+    JSON_INTERNAL_SERIALIZER_INLINE void write_key(const Key& key)
     {
         const typename BasicJsonType::string_t k(key);
         write_key(k.data(), k.size());
     }
-    void write_key(const char* s, const std::size_t n)
+    JSON_INTERNAL_SERIALIZER_INLINE void write_key(const char* s, const std::size_t n)
     {
         reserve(1 + (6 * n) + 8 + 1);
         *m_pos++ = ',';
@@ -429,17 +438,17 @@ class basic_json_writer<BasicJsonType>::cursor
     template<typename T>
     JSON_INTERNAL_SERIALIZER_INLINE void put(const T x, write_kind_tag<write_kind::signed_integer> /*unused*/) noexcept
     {
-        put_signed(static_cast<std::int64_t>(static_cast<number_integer_t>(x)));
+        m_pos = put_signed_at(m_pos, static_cast<std::int64_t>(static_cast<number_integer_t>(x)));
     }
     template<typename T>
     JSON_INTERNAL_SERIALIZER_INLINE void put(const T x, write_kind_tag<write_kind::unsigned_integer> /*unused*/) noexcept
     {
-        put_unsigned(static_cast<std::uint64_t>(static_cast<number_unsigned_t>(x)));
+        m_pos = put_unsigned_at(m_pos, static_cast<std::uint64_t>(static_cast<number_unsigned_t>(x)));
     }
     template<typename T>
     JSON_INTERNAL_SERIALIZER_INLINE void put(const T x, write_kind_tag<write_kind::floating> /*unused*/) noexcept
     {
-        put_double(static_cast<double>(static_cast<number_float_t>(x)));
+        m_pos = write_double_at(m_pos, static_cast<double>(static_cast<number_float_t>(x)));
     }
 #ifdef JSON_HAS_CPP_17
     template<typename T>
@@ -458,34 +467,32 @@ class basic_json_writer<BasicJsonType>::cursor
 
     // The number writers are left to the compiler to inline: forcing them
     // into every member made the writer take 1.8x (Clang) to 3.2x (GCC) the
-    // compile time of dump() for 2 to 8 % of speed (see the RFC).
-    void put_signed(const std::int64_t x) noexcept
+    // compile time of dump() for 2 to 8 % of speed (see the RFC). They take
+    // and return the position, so that the cursor's address never leaves the
+    // generated function: once it does, every byte stored could change m_pos,
+    // which then lives in memory instead of a register.
+    static char* put_signed_at(char* p, const std::int64_t x) noexcept
     {
         if (x < 0)
         {
-            *m_pos++ = '-';
-            put_unsigned(std::uint64_t{0} - static_cast<std::uint64_t>(x));
-            return;
+            *p = '-';
+            return put_unsigned_at(p + 1, std::uint64_t{0} - static_cast<std::uint64_t>(x));
         }
-        put_unsigned(static_cast<std::uint64_t>(x));
+        return put_unsigned_at(p, static_cast<std::uint64_t>(x));
     }
-    void put_unsigned(const std::uint64_t x) noexcept
+    static char* put_unsigned_at(char* p, const std::uint64_t x) noexcept
     {
         if (x == 0)
         {
-            *m_pos++ = '0';
-            return;
+            *p = '0';
+            return p + 1;
         }
-        m_pos += write_digits_at(m_pos, x);
-    }
-    void put_double(const double x) noexcept
-    {
-        m_pos = write_double_at(m_pos, x);
+        return p + write_digits_at(p, x);
     }
 
     /// a string (write_escaped_at() is out of line: inlined at every member, the
     /// string code filled the instruction cache)
-    void put_string(const char* s, const std::size_t n)
+    JSON_INTERNAL_SERIALIZER_INLINE void put_string(const char* s, const std::size_t n)
     {
         char* const end = write_escaped_at(m_pos, s, n);
         if (JSON_HEDLEY_UNLIKELY(end == nullptr))
@@ -516,14 +523,14 @@ class basic_json_writer<BasicJsonType>::cursor
     }
 
     template<typename T>
-    void value(const T& v, write_kind_tag<write_kind::string> /*unused*/, std::false_type /*bounded*/)
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const T& v, write_kind_tag<write_kind::string> /*unused*/, std::false_type /*bounded*/)
     {
         reserve((6 * v.size()) + 8);
         put_string(v.data(), v.size());
     }
 
     template<typename T>
-    void value(const T& v, write_kind_tag<write_kind::write_json> /*unused*/, std::false_type /*bounded*/)
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const T& v, write_kind_tag<write_kind::write_json> /*unused*/, std::false_type /*bounded*/)
     {
         // another type's function: the position goes through the writer
         done();
@@ -533,7 +540,7 @@ class basic_json_writer<BasicJsonType>::cursor
 
 #ifdef JSON_HAS_CPP_17
     template<typename T>
-    void value(const std::optional<T>& v, write_kind_tag<write_kind::optional> /*unused*/, std::false_type /*bounded*/)
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const std::optional<T>& v, write_kind_tag<write_kind::optional> /*unused*/, std::false_type /*bounded*/)
     {
         if (v)
         {
@@ -548,7 +555,7 @@ class basic_json_writer<BasicJsonType>::cursor
 #endif
 
     template<typename T>
-    void value(const T& v, write_kind_tag<write_kind::sequence> /*unused*/, std::false_type /*bounded*/)
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const T& v, write_kind_tag<write_kind::sequence> /*unused*/, std::false_type /*bounded*/)
     {
         using element = typename T::value_type;
         const auto o = array_begin();
@@ -560,7 +567,7 @@ class basic_json_writer<BasicJsonType>::cursor
     }
 
     template<typename T>
-    void value(const T& v, write_kind_tag<write_kind::string_map> /*unused*/, std::false_type /*bounded*/)
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const T& v, write_kind_tag<write_kind::string_map> /*unused*/, std::false_type /*bounded*/)
     {
         const auto o = object_begin();
         for (const auto& kv : v)
@@ -572,16 +579,20 @@ class basic_json_writer<BasicJsonType>::cursor
     }
 
     template<typename T>
-    void value(const T& v, write_kind_tag<write_kind::json_value> /*unused*/, std::false_type /*bounded*/)
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const T& v, write_kind_tag<write_kind::json_value> /*unused*/, std::false_type /*bounded*/)
     {
-        json_value(v);
+        done();
+        m_w.json_value(v);
+        reload();
     }
 
     template<typename T>
-    void value(const T& v, write_kind_tag<write_kind::fallback> /*unused*/, std::false_type /*bounded*/)
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const T& v, write_kind_tag<write_kind::fallback> /*unused*/, std::false_type /*bounded*/)
     {
         // today's path for this one value
-        json_value(BasicJsonType(v));
+        done();
+        m_w.json_value(BasicJsonType(v));
+        reload();
     }
 
     template<typename E>
@@ -593,7 +604,7 @@ class basic_json_writer<BasicJsonType>::cursor
         JSON_ASSERT(m_pos <= m_end);
     }
     template<typename E>
-    void element_value(const E& e, std::false_type /*bounded*/)
+    JSON_INTERNAL_SERIALIZER_INLINE void element_value(const E& e, std::false_type /*bounded*/)
     {
         reserve(1);
         *m_pos++ = ',';
@@ -684,6 +695,8 @@ class basic_json_writer<BasicJsonType>::cursor
         }
         *m_pos++ = close_;
     }
+
+    friend class basic_json_writer<BasicJsonType>;
 
     writer& m_w;
     char* m_base = nullptr;
