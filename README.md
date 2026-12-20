@@ -871,17 +871,17 @@ Some important things:
 
 #### Simplify your life with macros
 
-If you just want to serialize/deserialize some structs, the `to_json`/`from_json` functions can be a lot of boilerplate. There are [**several macros**](https://json.nlohmann.me/api/macros/#serializationdeserialization-macros) to make your life easier as long as you want to use a JSON object as serialization.
+If you just want to serialize/deserialize some structs, the `to_json`/`from_json` functions can be a lot of boilerplate. The macro [`NLOHMANN_JSON_TYPE`](https://json.nlohmann.me/api/macros/nlohmann_json_type/) generates both functions as long as you want to use a JSON object as serialization.
 
-Which macro to choose depends on whether private member variables need to be accessed, a deserialization is needed, missing values should yield an error or should be replaced by default values, and if derived classes are used. See [this overview to choose the right one for your use case](https://json.nlohmann.me/features/arbitrary_types/#simplify-your-life-with-macros).
+The features you need are options of the macro: `intrusive` (use the macro inside the class to access private member variables), `defaults` (missing values are replaced by default values instead of yielding an error), `only_serialize` (generate only `to_json`), and `base(Base)` (the type is derived from `Base`). A member that should have another JSON key is written as `(member, "key")`. See [this overview to choose the right options for your use case](https://json.nlohmann.me/features/arbitrary_types/#simplify-your-life-with-macros).
 
 ##### Example usage of macros
 
-The `to_json`/`from_json` functions for the `person` struct above can be created with [`NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE`](https://json.nlohmann.me/api/macros/nlohmann_define_type_non_intrusive/). In all macros, the first parameter is the name of the class/struct, and all remaining parameters name the members.
+The `to_json`/`from_json` functions for the `person` struct above can be created with `NLOHMANN_JSON_TYPE`. The first parameter is the name of the class/struct, and all remaining parameters name the members.
 
 ```cpp
 namespace ns {
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(person, name, address, age)
+    NLOHMANN_JSON_TYPE(person, name, address, age)
 }
 ```
 
@@ -892,12 +892,12 @@ namespace ns {
     struct person_derived : person {
         std::string email;
     };
-    
-    NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE(person_derived, person, email)
+
+    NLOHMANN_JSON_TYPE(person_derived, options(base(person)), email)
 }
 ```
 
-Here is another example with private members, where [`NLOHMANN_DEFINE_TYPE_INTRUSIVE`](https://json.nlohmann.me/api/macros/nlohmann_define_type_intrusive/) is needed:
+Here is another example with private members, where `options(intrusive)` is needed:
 
 ```cpp
 namespace ns {
@@ -906,9 +906,9 @@ namespace ns {
         std::string street;
         int housenumber;
         int postcode;
-  
+
       public:
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(address, street, housenumber, postcode)
+        NLOHMANN_JSON_TYPE(address, options(intrusive), street, housenumber, postcode)
     };
 }
 ```
@@ -924,31 +924,15 @@ namespace ns {
         int m_postcode;
 
       public:
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_NAMES(address, "street", m_street,
-                                                           "housenumber", m_housenumber,
-                                                           "postcode", m_postcode)
+        NLOHMANN_JSON_TYPE(address, options(intrusive),
+                           (m_street, "street"),
+                           (m_housenumber, "housenumber"),
+                           (m_postcode, "postcode"))
     };
 }
 ```
 
-##### One macro with options
-
-Since version 3.13.0, [`NLOHMANN_JSON_TYPE`](https://json.nlohmann.me/api/macros/nlohmann_json_type/) replaces all of the macros above. What their names encode is an option instead: `intrusive` (use inside the class), `defaults`, `only_serialize` and `base(Base)`. A member that should have another JSON key is written as `(member, "key")`. The macros above remain available.
-
-```cpp
-namespace ns {
-    NLOHMANN_JSON_TYPE(person, name, (address, "Address"), age)
-
-    class address {
-      private:
-        std::string m_street;
-        int m_housenumber;
-
-      public:
-        NLOHMANN_JSON_TYPE(address, options(intrusive, defaults), m_street, m_housenumber)
-    };
-}
-```
+The older macros `NLOHMANN_DEFINE_TYPE_*` and `NLOHMANN_DEFINE_DERIVED_TYPE_*` remain supported; see the [mapping table](https://json.nlohmann.me/api/macros/nlohmann_json_type/#mapping-from-the-existing-macros) for how to translate them.
 
 #### How do I convert third-party types?
 
@@ -1107,15 +1091,14 @@ enum TaskState {
 };
 
 // map TaskState values to JSON as strings
-NLOHMANN_JSON_SERIALIZE_ENUM( TaskState, {
-    {TS_INVALID, nullptr},
-    {TS_STOPPED, "stopped"},
-    {TS_RUNNING, "running"},
-    {TS_COMPLETED, "completed"},
-})
+NLOHMANN_JSON_ENUM(TaskState,
+                   (TS_INVALID, nullptr),
+                   (TS_STOPPED, "stopped"),
+                   (TS_RUNNING, "running"),
+                   (TS_COMPLETED, "completed"))
 ```
 
-The `NLOHMANN_JSON_SERIALIZE_ENUM()` macro declares a set of `to_json()` / `from_json()` functions for type `TaskState` while avoiding repetition and boilerplate serialization code.
+The [`NLOHMANN_JSON_ENUM()`](https://json.nlohmann.me/api/macros/nlohmann_json_enum/) macro declares a set of `to_json()` / `from_json()` functions for type `TaskState` while avoiding repetition and boilerplate serialization code.
 
 **Usage:**
 
@@ -1128,29 +1111,30 @@ assert(j == "stopped");
 json j3 = "running";
 assert(j3.get<TaskState>() == TS_RUNNING);
 
-// undefined json value to enum (where the first map entry above is the default)
+// undefined json value to enum (where the first pair above is the default)
 json jPi = 3.14;
 assert(jPi.get<TaskState>() == TS_INVALID);
 ```
 
 Just as in [Arbitrary Type Conversions](#arbitrary-types-conversions) above,
 
-- `NLOHMANN_JSON_SERIALIZE_ENUM()` MUST be declared in your enum type's namespace (which can be the global namespace), or the library will not be able to locate it, and it will default to integer serialization.
+- `NLOHMANN_JSON_ENUM()` MUST be declared in your enum type's namespace (which can be the global namespace), or with `options(intrusive)` inside the class that declares the enum. Otherwise, the library will not be able to locate it, and it will default to integer serialization.
 - It MUST be available (e.g., proper headers must be included) everywhere you use the conversions.
 
 Other Important points:
 
-- When using `get<ENUM_TYPE>()`, undefined JSON values will default to the first pair specified in your map. Select this default pair carefully. If you desire an exception in this circumstance use `NLOHMANN_JSON_SERIALIZE_ENUM_STRICT()` which behaves identically except for throwing an exception on unrecognized values.
-- If an enum or JSON value is specified more than once in your map, the first matching occurrence from the top of the map will be returned when converting to or from JSON.
+- When using `get<ENUM_TYPE>()`, undefined JSON values will default to the first pair specified in your list. Select this default pair carefully. If you desire an exception in this circumstance, use `options(strict)`, which throws an exception on unrecognized values:
 
-Since version 3.13.0, [`NLOHMANN_JSON_ENUM`](https://json.nlohmann.me/api/macros/nlohmann_json_enum/) does the same with parenthesized pairs and options, and replaces `NLOHMANN_JSON_SERIALIZE_ENUM` and `NLOHMANN_JSON_SERIALIZE_ENUM_STRICT`. The option `strict` throws on unmapped values; `intrusive` allows the macro inside the class that declares the enum, which the old macro does not support. The old macros remain available.
+    ```cpp
+    NLOHMANN_JSON_ENUM(TaskState, options(strict),
+                       (TS_STOPPED, "stopped"),
+                       (TS_RUNNING, "running"),
+                       (TS_COMPLETED, "completed"))
+    ```
 
-```cpp
-NLOHMANN_JSON_ENUM(TaskState, options(strict),
-    (TS_STOPPED, "stopped"),
-    (TS_RUNNING, "running"),
-    (TS_COMPLETED, "completed"))
-```
+- If an enum or JSON value is specified more than once in your list, the first matching occurrence from the top of the list will be returned when converting to or from JSON.
+
+The older macros `NLOHMANN_JSON_SERIALIZE_ENUM` and `NLOHMANN_JSON_SERIALIZE_ENUM_STRICT` remain supported; see the [mapping table](https://json.nlohmann.me/api/macros/nlohmann_json_enum/#mapping-from-the-existing-macros) for how to translate them.
 
 ### Binary formats (BSON, CBOR, MessagePack, UBJSON, BJData, and BON8)
 

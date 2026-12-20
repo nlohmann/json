@@ -18,11 +18,11 @@
 #define NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(type, base_type, member...)
 ```
 
-!!! tip "New spelling"
+!!! note "Use the new macro for new code"
 
-    [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) does the same with the option `base(base_type)`, for example
-    `NLOHMANN_JSON_TYPE(type, options(intrusive, base(base_type)), member...)`. The base type may contain commas there.
-    These macros remain available.
+    These macros remain supported, and existing code keeps working. New code should use
+    [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) with the option `base(base_type)` instead, for example
+    `NLOHMANN_JSON_TYPE(type, options(intrusive, base(base_type)), member...)`.
 
 These macros can be used to simplify the serialization/deserialization of derived types if you want to use a JSON
 object as serialization and want to use the member variable names as object keys in that object.
@@ -187,6 +187,7 @@ void to_json(BasicJsonType& j, const B& b) {
 
 ## See also
 
+- [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) - the macro to use in new code
 - [`NLOHMANN_DEFINE_TYPE_INTRUSIVE` / `NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT` /
   `NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE`](nlohmann_define_type_intrusive.md) - similar macros that can be
   defined _inside_ a non-derived type

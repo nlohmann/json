@@ -6,11 +6,12 @@
 #define NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(type, member...) // (3)
 ```
 
-!!! tip "New spelling"
+!!! note "Use the new macro for new code"
 
-    [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) does the same with options:
+    These macros remain supported, and existing code keeps working. New code should use
+    [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) instead:
     `NLOHMANN_JSON_TYPE(type, member...)`, with `options(defaults)` for `_WITH_DEFAULT` and `options(only_serialize)`
-    for `_ONLY_SERIALIZE`. These macros remain available.
+    for `_ONLY_SERIALIZE`.
 
 These macros can be used to simplify the serialization/deserialization of types if you want to use a JSON object as
 serialization and want to use the member variable names as object keys in that object. The macro is to be defined
@@ -182,6 +183,7 @@ See the examples below for the concrete generated code.
 
 ## See also
 
+- [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) - the macro to use in new code
 - [`NLOHMANN_DEFINE_TYPE_INTRUSIVE` / `NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT` /
   `NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE`](nlohmann_define_type_intrusive.md) - a similar macro that can be
   defined _inside_ the type

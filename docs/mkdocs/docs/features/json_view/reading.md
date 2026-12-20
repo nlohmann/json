@@ -6,8 +6,8 @@
 `basic_json` value for the conversion: `#!cpp bool`, arithmetic types, `#!cpp std::nullptr_t`,
 `#!cpp std::string`/other `#!cpp std::basic_string`s (copied once), `basic_json_view` itself, the standard containers
 and other types the library converts (`#!cpp std::vector`, `#!cpp std::map`, `#!cpp std::list`, `#!cpp std::array`,
-`#!cpp std::pair`, `#!cpp std::tuple`, `#!cpp std::optional`, ...), and the types of the `NLOHMANN_DEFINE_TYPE_*` and
-`NLOHMANN_JSON_SERIALIZE_ENUM` macros. Types whose `from_json()` is written for `basic_json` only go through
+`#!cpp std::pair`, `#!cpp std::tuple`, `#!cpp std::optional`, ...), and the types of the `NLOHMANN_JSON_TYPE` and
+`NLOHMANN_JSON_ENUM` macros (and of the older macros they replace). Types whose `from_json()` is written for `basic_json` only go through
 [`materialize()`](../../api/basic_json_view/materialize.md)`.get<T>()` instead: the subtree is built into a real
 `basic_json` value first, exactly as [`parse()`](../../api/basic_json/parse.md) would, and converted from there. See
 [A `from_json()` that reads views](generic_code.md#a-from_json-that-reads-views) for how to write a `from_json()` that
@@ -30,7 +30,7 @@ Both results are only valid as long as the document and, if it [borrows its sour
 ### `string_view` members
 
 A struct whose member is a `#!cpp std::string_view` (C++17) can be decoded from a view with the
-`NLOHMANN_DEFINE_TYPE_*` macros, and the member is not copied either: for a string without escape sequences it points
+`NLOHMANN_JSON_TYPE` macro, and the member is not copied either: for a string without escape sequences it points
 into the document's source text, and for a string with escape sequences into the document's buffer of decoded
 strings. The member is valid as long as the document is alive and, for a document that
 [borrows its source text](lifetime.md) (as [`parse()`](../../api/basic_json_document/parse.md) does for an lvalue
@@ -41,7 +41,7 @@ struct record
 {
     std::string_view name;
     int count;
-    NLOHMANN_DEFINE_TYPE_INTRUSIVE(record, name, count)
+    NLOHMANN_JSON_TYPE(record, options(intrusive), name, count)
 };
 
 const std::string text = R"({"name": "widget", "count": 3})";

@@ -1,13 +1,15 @@
-/* figures: macro chooser for the NLOHMANN_DEFINE_TYPE_* / NLOHMANN_DEFINE_DERIVED_TYPE_* macros.
+/* figures: macro chooser for NLOHMANN_JSON_TYPE.
    Usage: <div class="nj-macro-chooser" data-variant="full|compact" data-preset="base=yes,keys=custom" markdown>
    with a static fallback list inside (shown without JavaScript). Links marked with { data-nj-mc="KEY" } in the
    fallback are reused for the reference links, so each embedding page resolves its own relative URLs. Keys:
-   intrusive, non_intrusive, derived, with_names, third_party, non_default.
-   The rules follow include/nlohmann/detail/macro_scope.hpp: WITH_NAMES takes "key", member pairs and no empty
-   member list; WITH_DEFAULT and the plain variants default-construct the type in from_json/get; ONLY_SERIALIZE
-   generates to_json only; a type that is not default constructible and converts both ways gets no macro but an
-   adl_serializer specialization whose from_json returns the value; DERIVED_TYPE calls the base type's to_json/from_json first; at most 63 members (31 with
-   WITH_NAMES). The generated programs were compiled and run with clang++ -std=c++11 against include/. */
+   type, third_party, non_default.
+   The answers map to options of NLOHMANN_JSON_TYPE: private members to intrusive, missing keys that keep their
+   defaults to defaults, only to JSON to only_serialize, a base class to base(Base); custom JSON keys are written as
+   (member, "key") pairs. The rules follow include/nlohmann/detail/macro_scope.hpp: the macro without only_serialize
+   default-constructs the type in from_json/get; only_serialize generates to_json only; a type that is not default
+   constructible and converts both ways gets no macro but an adl_serializer specialization whose from_json returns
+   the value; base(Base) calls the base type's to_json/from_json first; at most 64 members, with or without custom
+   names. The generated programs were compiled and run with clang++ -std=c++11 against include/. */
 (function () {
     "use strict";
 
@@ -93,12 +95,9 @@
             res.errors.push({ text: "No macro can reach private members from outside the class. Write to_json/from_json by hand using the public interface, for example in a specialization of adl_serializer.", link: "third_party", linkText: "How do I convert third-party types?" });
         }
         var adl = st.dir === "both" && st.ctor === "no";
-        if (!adl && names && n === 0) {
-            res.errors.push({ text: "The WITH_NAMES macros need at least one key and member pair. Without members there is nothing to rename: choose Member names." });
-        }
-        var limit = names ? 31 : 63;
+        var limit = 64;
         if (!adl && n > limit) {
-            res.errors.push({ text: "The macros support at most " + limit + " members" + (names ? " with custom names" : "") + ". Write to_json/from_json by hand for larger types." });
+            res.errors.push({ text: "The macro supports at most " + limit + " members. Write to_json/from_json by hand for larger types." });
         }
 
         /* identifier checks */
@@ -125,20 +124,23 @@
             res.adl = true;
             res.intrusive = st.access === "private";
             res.ref = "non_default";
-            res.reason = "Every macro that generates from_json default-constructs the type, so none fits. A specialization of adl_serializer returns the value from from_json instead" +
+            res.reason = "NLOHMANN_JSON_TYPE generates a from_json that default-constructs the type, so it does not fit. A specialization of adl_serializer returns the value from from_json instead" +
                 (st.access === "private" ? "; the class befriends it to reach the private members" : "") + ".";
             res.place = "Write the specialization in namespace nlohmann, after the class.";
             return res;
         }
 
         var intrusive = st.access === "private";
-        var parts = ["NLOHMANN_DEFINE", st.base === "yes" ? "DERIVED_TYPE" : "TYPE", intrusive ? "INTRUSIVE" : "NON_INTRUSIVE"];
-        if (st.dir === "to") parts.push("ONLY_SERIALIZE");
-        else if (st.missing === "default") parts.push("WITH_DEFAULT");
-        if (names) parts.push("WITH_NAMES");
-        res.macro = parts.join("_");
+        var opts = [];
+        if (intrusive) opts.push("intrusive");
+        if (st.dir === "to") opts.push("only_serialize");
+        else if (st.missing === "default") opts.push("defaults");
+        if (st.base === "yes") opts.push("base(" + st.baseName + ")");
+        res.macro = "NLOHMANN_JSON_TYPE";
+        res.options = opts;
+        res.display = opts.length ? "NLOHMANN_JSON_TYPE with options(" + opts.join(", ") + ")" : "NLOHMANN_JSON_TYPE";
         res.intrusive = intrusive;
-        res.ref = names ? "with_names" : (st.base === "yes" ? "derived" : (intrusive ? "intrusive" : "non_intrusive"));
+        res.ref = "type";
 
         var why = [];
         if (intrusive) why.push("Private members need the macro inside the class, where its friend functions can access them");
@@ -148,10 +150,10 @@
         if (st.dir === "to") why.push("only to_json is generated");
         else if (st.missing === "default") why.push("missing keys keep the value of a default-constructed " + st.type);
         else why.push("a missing key throws out_of_range.403");
-        if (names) why.push("each member is preceded by its JSON key");
+        if (names) why.push("each member is written as (member, \"key\") to set its JSON key");
         res.reason = why.join("; ") + ".";
         res.place = intrusive ? "Write the macro inside the class body." : "Write the macro after the class, in the same namespace.";
-        if (st.dir === "to" && st.ctor === "no") res.warnings.push("The type is not default constructible: fine for ONLY_SERIALIZE, but j.get<" + st.type + ">() will not compile.");
+        if (st.dir === "to" && st.ctor === "no") res.warnings.push("The type is not default constructible: fine with only_serialize, but j.get<" + st.type + ">() will not compile.");
         return res;
     }
 
@@ -179,7 +181,7 @@
         var T = st.type, B = st.baseName;
         var priv = res.intrusive;
         var names = st.keys === "custom";
-        var suffix = st.dir === "to" ? "_ONLY_SERIALIZE" : (st.missing === "default" ? "_WITH_DEFAULT" : "");
+        var baseOpt = st.dir === "to" ? ", only_serialize" : (st.missing === "default" ? ", defaults" : "");
         var adl = !!res.adl;
         var noCtor = st.ctor === "no" && (st.members.length > 0 || st.base === "yes");
         var L = [];
@@ -199,14 +201,14 @@
                 L.push("    int id{};");
                 L.push("");
                 L.push("  public:");
-                L.push("    NLOHMANN_DEFINE_TYPE_INTRUSIVE" + suffix + "(" + B + ", id)");
+                L.push("    NLOHMANN_JSON_TYPE(" + B + ", options(intrusive" + baseOpt + "), id)");
                 L.push("};");
             } else {
                 L.push("struct " + B);
                 L.push("{");
                 L.push("    int id{};");
                 L.push("};");
-                L.push("NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE" + suffix + "(" + B + ", id)");
+                L.push("NLOHMANN_JSON_TYPE(" + B + (baseOpt ? ", options(" + baseOpt.slice(2) + ")" : "") + ", id)");
             }
             L.push("");
         }
@@ -219,9 +221,9 @@
             L.push("    " + mb.mtype.trim() + " " + mb.name + (noCtor ? ";" : "{};"));
         });
         var head = [T];
-        if (st.base === "yes") head.push(B);
+        if (res.options && res.options.length) head.push("options(" + res.options.join(", ") + ")");
         var pairs = st.members.map(function (mb) {
-            return names ? cppString(mb.key) + ", " + mb.name : mb.name;
+            return names ? "(" + mb.name + ", " + cppString(mb.key) + ")" : mb.name;
         });
         if (noCtor || priv) {
             if (st.members.length) L.push("");
@@ -526,9 +528,9 @@
             var dirTo = st.dir === "to";
             groups.missing.disabled = dirTo;
             groups.missing.classList.toggle("nj-mc-off", dirTo);
-            setNote("missing", dirTo ? "Not applicable: ONLY_SERIALIZE generates no from_json." : "");
-            setNote("access", st.edit === "no" && st.access === "private" ? "Private members of a class you cannot edit are out of reach for every macro." : "");
-            setNote("ctor", st.ctor === "no" && !dirTo ? "The macros default-construct the type when parsing: this gives an adl_serializer specialization instead." : "");
+            setNote("missing", dirTo ? "Not applicable: only_serialize generates no from_json." : "");
+            setNote("access", st.edit === "no" && st.access === "private" ? "Private members of a class you cannot edit are out of reach for the macro." : "");
+            setNote("ctor", st.ctor === "no" && !dirTo ? "The macro default-constructs the type when parsing: this gives an adl_serializer specialization instead." : "");
             baseField.hidden = st.base !== "yes";
             mtable.classList.toggle("nj-mc-custom", st.keys === "custom");
             keyHead.hidden = st.keys !== "custom";
@@ -540,7 +542,7 @@
                 result.className = "nj-mc-result";
                 result.appendChild(el("p", { "class": "nj-mc-label" }, res.adl ? "No macro fits, write a serializer" : "Recommended macro"));
                 var name = el("p", { "class": "nj-mc-macro" });
-                name.appendChild(el("code", null, res.adl ? "adl_serializer<" + st.type + ">" : res.macro));
+                name.appendChild(el("code", null, res.adl ? "adl_serializer<" + st.type + ">" : res.display));
                 result.appendChild(name);
                 var why = el("p", { "class": "nj-mc-why" }, res.reason + " " + res.place);
                 addLink(why, res.ref, res.adl ? "Details" : "Reference");

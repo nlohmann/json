@@ -4,10 +4,10 @@
 #define NLOHMANN_JSON_SERIALIZE_ENUM(type, conversion...)
 ```
 
-!!! tip "New spelling"
+!!! note "Use the new macro for new code"
 
-    [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md) does the same: `NLOHMANN_JSON_ENUM(type, (e1, "a"), (e2, "b"))`. With
-    `options(intrusive)`, it also works inside a class. This macro remains available.
+    This macro remains supported, and existing code keeps working. New code should use
+    [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md) instead: `NLOHMANN_JSON_ENUM(type, (e1, "a"), (e2, "b"))`.
 
 By default, enum values are serialized to JSON as integers. In some cases, this could result in undesired behavior. If
 an enum is modified or re-ordered after data has been serialized to JSON, the later deserialized JSON data may be
@@ -91,6 +91,7 @@ inline void from_json(const BasicJsonType& j, type& e);
 
 ## See also
 
+- [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md) - the macro to use in new code
 - [Specializing enum conversion](../../features/enum_conversion.md) - serializing enums as JSON strings
 - [`NLOHMANN_JSON_SERIALIZE_ENUM_STRICT`](./nlohmann_json_serialize_enum_strict.md) - strict variant that throws on
   unmapped values

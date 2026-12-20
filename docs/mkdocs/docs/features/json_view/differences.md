@@ -114,7 +114,7 @@ the first member. RFC 8259 only says that names within an object SHOULD be uniqu
 that sees duplicates is unpredictable, so neither choice is wrong.
 
 The same holds for [`get<T>()`](../../api/basic_json_view/get.md) of a type whose `from_json()` reads the view, such
-as the types of the `NLOHMANN_DEFINE_TYPE_*` macros: their members are looked up, so `#!cpp get<point>()` of
+as the types of the `NLOHMANN_JSON_TYPE` macro: their members are looked up, so `#!cpp get<point>()` of
 `#!cpp {"x":1,"x":2}` reads `#!cpp x == 1`, while `#!cpp materialize().get<point>()` reads `#!cpp 2`.
 
 **What stays the same as `parse()`?** [`materialize()`](../../api/basic_json_view/materialize.md) and

@@ -20,10 +20,11 @@
 #define NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE_WITH_NAMES(type, base_type, "json_member_name", member...)
 ```
 
-!!! tip "New spelling"
+!!! note "Use the new macro for new code"
 
-    [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) names members as `(member, "key")` and allows to mix them with plain
-    members. It takes up to 64 members, also with names. These macros remain available.
+    These macros remain supported, and existing code keeps working. New code should use
+    [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) instead: it names a member as `(member, "key")` and allows to mix
+    named and unnamed members. Note that the C++ name comes first there, the JSON key second.
 
 These macros can be used in case you want to use the custom names for the member variables in the resulting JSON.
 They behave exactly as their non-`WITH_NAMES` counterparts, but require an additional parameter for each member variable
@@ -80,6 +81,7 @@ For further information please refer to the corresponding macros without `WITH_N
 
 ## See also
 
+- [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) - the macro to use in new code
 - [`NLOHMANN_DEFINE_TYPE_INTRUSIVE` / `NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT` /
   `NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE`](nlohmann_define_type_intrusive.md) - the macros these variants add
   custom JSON key names to

@@ -35,9 +35,8 @@ A default-constructible `T` whose `from_json()` accepts views reads the view dir
 which give the same values as `#!cpp materialize().get<T>()`, except for the map conversions described under
 **Duplicate keys** below (a repeated key otherwise keeps the *last* value, as
 [`BasicJsonType::parse()`](../basic_json/parse.md) does), as well as the types of the
-[`NLOHMANN_DEFINE_TYPE_*`](../macros/nlohmann_define_type_intrusive.md) and
-[`NLOHMANN_DEFINE_DERIVED_TYPE_*`](../macros/nlohmann_define_derived_type.md) macros and the enumerations of
-[`NLOHMANN_JSON_SERIALIZE_ENUM`](../macros/nlohmann_json_serialize_enum.md), and any `from_json()` constrained to
+[`NLOHMANN_JSON_TYPE`](../macros/nlohmann_json_type.md) macro and the enumerations of
+[`NLOHMANN_JSON_ENUM`](../macros/nlohmann_json_enum.md) (and of the older macros they replace), and any `from_json()` constrained to
 accept views, e.g. with [`is_json_view`](../is_json_view.md). A `from_json()` that also accepts types that are no JSON
 values at all, such as the unconstrained `#!cpp template<typename BasicJsonType> void from_json(const BasicJsonType&,
 T&)` of [arbitrary type conversions](../../features/arbitrary_types.md), is not called with a view: it may use

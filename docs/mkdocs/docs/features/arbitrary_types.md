@@ -109,116 +109,125 @@ Some important things:
 
 If you just want to serialize/deserialize some structs, the `to_json`/`from_json` functions can be a lot of boilerplate.
 
-There are several macros to make your life easier as long as you want to use a JSON object as serialization. The macros are following the naming pattern, and you can choose the macro based on the needed features:
+The macro [`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md) generates both functions for a type that is
+serialized as a JSON object with one key per member variable. The first parameter is the name of the class/struct, and
+all remaining parameters name the member variables. For the `person` struct above, the macro is used in the namespace
+of the type:
 
-- All the macros start with `NLOHMANN_DEFINE`.
-- If you want a macro for the derived object, use the [`DERIVED_TYPE`](../api/macros/nlohmann_define_derived_type.md) variant, otherwise use `TYPE`.
-    - The `DERIVED_TYPE` variant requires an additional parameter of a base type, which should have the `to_json`/`from_json` functions defined. For instance, with a macro of its own.
-- If you need access to the private fields use [`INTRUSIVE`](../api/macros/nlohmann_define_type_intrusive.md) variant, otherwise use [`NON_INTRUSIVE`](../api/macros/nlohmann_define_type_non_intrusive.md).
-    - The `INTRUSIVE` macro should be defined **inside** the target class/struct, `NON_INTRUSIVE` should be defined within the same namespace.
-- If you want to deserialize the incomplete JSONs, use the `WITH_DEFAULTS` variant, which will use the default values for the member variables absent in JSON, the variant without `WITH_DEFAULTS` will raise an exception.
-- If you do not need deserialization at all and only interested in `to_json` function, you can use the `ONLY_SERIALIZE` variant.
-- If you want to use the custom JSON names for member variables, use [`WITH_NAMES`](../api/macros/nlohmann_define_type_with_names.md) variant, otherwise the JSON name of the variable will be the same as its regular name. 
+```cpp
+namespace ns {
+    NLOHMANN_JSON_TYPE(person, name, address, age)
+}
+```
 
-For all the macros, the first parameter is the name of the class/struct. The `DERIVED_TYPE` macros require a second parameter of a base class. All the remaining parameters name the member variables. The `WITH_NAMES` macros require a JSON name before each of the variables.
+You choose the features you need with an optional `options(...)` argument directly after the type. The options can be
+given in any order:
+
+- `intrusive`: If you need access to private members, use the macro **inside** the class/struct. Without this option,
+  the macro goes **outside** the class/struct, but inside its namespace, and can only access public members.
+- `defaults`: If you want to deserialize incomplete JSON values, the member variables that are absent in the JSON value
+  keep the values they have in a default-constructed object. Without this option, a missing key raises an exception.
+- `only_serialize`: If you do not need deserialization at all and are only interested in the `to_json` function, this
+  option leaves out `from_json`. The type then need not be default constructible.
+- `base(Base)`: If the type is derived from a base class, the members of `Base` are serialized first, using its own
+  `to_json`/`from_json` functions. They must exist, for instance defined with a macro of their own.
+
+If the JSON key of a member variable should differ from its name, write the member as `(member, "key")`. You can mix
+such pairs with plain member names.
+
+```cpp
+NLOHMANN_JSON_TYPE(person, name, age)                                      // outside the class
+NLOHMANN_JSON_TYPE(person, options(defaults), name, (age, "Age"))          // missing keys keep defaults; renamed key
+NLOHMANN_JSON_TYPE(student, options(base(person), only_serialize), school) // derived type, only to_json
+class secret { int s; NLOHMANN_JSON_TYPE(secret, options(intrusive), s) }; // inside the class
+```
 
 ```mermaid
 flowchart TD
-    A["choosing a NLOHMANN_DEFINE_* macro"] --> B{{"adding fields to a base class?"}}
-    B -->|"yes"| C["...DERIVED_TYPE..."]
-    B -->|"no"| D["...TYPE..."]
+    A["choosing the options of NLOHMANN_JSON_TYPE"] --> B{{"adding fields to a base class?"}}
+    B -->|"yes"| C["options(base(Base))"]
+    B -->|"no"| D["no base option"]
     C --> E{{"need access to private members?"}}
     D --> E
-    E -->|"yes"| F["...INTRUSIVE... (used inside the class)"]
-    E -->|"no"| G["...NON_INTRUSIVE... (used in the namespace)"]
+    E -->|"yes"| F["options(intrusive), used inside the class"]
+    E -->|"no"| G["no intrusive option, used in the namespace"]
     F --> H{{"only serializing, never parsing back?"}}
     G --> H
-    H -->|"yes"| I["...ONLY_SERIALIZE"]
+    H -->|"yes"| I["options(only_serialize)"]
     H -->|"no"| J{{"allow missing keys when parsing?"}}
-    J -->|"yes"| K["...WITH_DEFAULT"]
-    J -->|"no"| L["plain (missing keys throw)"]
+    J -->|"yes"| K["options(defaults)"]
+    J -->|"no"| L["no defaults option (missing keys throw)"]
     I --> M{{"need custom JSON key names?"}}
     K --> M
     L --> M
-    M -->|"yes"| N["...WITH_NAMES"]
+    M -->|"yes"| N["write (member, #quot;key#quot;)"]
     M -->|"no"| O["done"]
 ```
 
-<p class="nj-caption" markdown>Decision tree for choosing a `NLOHMANN_DEFINE_*` macro: answer the questions from top to bottom; each answer picks one part of the macro name, and the parts are combined in this order. The table below lists the resulting macros.</p>
+<p class="nj-caption" markdown>Decision tree for choosing the options of `NLOHMANN_JSON_TYPE`: answer the questions from top to bottom; each answer adds one option or changes how a member is written. The options are combined in one `options(...)` argument.</p>
 
-| Need access to private members                                   | Need only serialization                                           | Allow missing values when de-serializing                         | macro                                                                                                        |
-|------------------------------------------------------------------|------------------------------------------------------------------|------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------|
-| <div style="color: green;">:octicons-check-circle-fill-24:</div> | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | [**NLOHMANN_DEFINE_TYPE_INTRUSIVE**](../api/macros/nlohmann_define_type_intrusive.md)                        |
-| <div style="color: green;">:octicons-check-circle-fill-24:</div> | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: green;">:octicons-check-circle-fill-24:</div> | [**NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT**](../api/macros/nlohmann_define_type_intrusive.md)           |
-| <div style="color: green;">:octicons-check-circle-fill-24:</div> | <div style="color: green;">:octicons-check-circle-fill-24:</div> | <div style="color: grey;">:octicons-skip-fill-24:</div>          | [**NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE**](../api/macros/nlohmann_define_type_intrusive.md)         |
-| <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | [**NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE**](../api/macros/nlohmann_define_type_non_intrusive.md)                |
-| <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: green;">:octicons-check-circle-fill-24:</div> | [**NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT**](../api/macros/nlohmann_define_type_non_intrusive.md)   |
-| <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: green;">:octicons-check-circle-fill-24:</div> | <div style="color: grey;">:octicons-skip-fill-24:</div>          | [**NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE**](../api/macros/nlohmann_define_type_non_intrusive.md) |
+| Option | Effect |
+|--------|--------|
+| `intrusive` | the macro is used inside the class and can access private members |
+| `defaults` | a missing key leaves the member at its default value instead of throwing |
+| `only_serialize` | only `to_json` is generated |
+| `base(Base)` | the members of the base class `Base` are serialized first; `Base` may contain commas |
 
-<p class="nj-table-caption" markdown>Macros for classes and structs without a base class. A green check means yes, a red cross means no, and a grey skip sign means the column does not apply, as a macro that only serializes never reads values.</p>
-
-For _derived_ classes and structs, use the following macros
-
-| Need access to private members                                   | Need only serialization                                           | Allow missing values when de-serializing                         | macro                                                                                                          |
-|------------------------------------------------------------------|------------------------------------------------------------------|------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------|
-| <div style="color: green;">:octicons-check-circle-fill-24:</div> | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | [**NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE**](../api/macros/nlohmann_define_derived_type.md)                    |
-| <div style="color: green;">:octicons-check-circle-fill-24:</div> | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: green;">:octicons-check-circle-fill-24:</div> | [**NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE_WITH_DEFAULT**](../api/macros/nlohmann_define_derived_type.md)       |
-| <div style="color: green;">:octicons-check-circle-fill-24:</div> | <div style="color: green;">:octicons-check-circle-fill-24:</div> | <div style="color: grey;">:octicons-skip-fill-24:</div>          | [**NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE_ONLY_SERIALIZE**](../api/macros/nlohmann_define_derived_type.md)     |
-| <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | [**NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE**](../api/macros/nlohmann_define_derived_type.md)                |
-| <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: green;">:octicons-check-circle-fill-24:</div> | [**NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_WITH_DEFAULT**](../api/macros/nlohmann_define_derived_type.md)   |
-| <div style="color: red;">:octicons-x-circle-fill-24:</div>       | <div style="color: green;">:octicons-check-circle-fill-24:</div> | <div style="color: grey;">:octicons-skip-fill-24:</div>          | [**NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE**](../api/macros/nlohmann_define_derived_type.md) |
-
-<p class="nj-table-caption" markdown>Macros for derived classes and structs, read as Table 1.</p>
+<p class="nj-table-caption" markdown>Options of `NLOHMANN_JSON_TYPE`. Options can be combined, and the order does not matter.</p>
 
 !!! info "Implementation limits"
 
-    - The current macro implementations are limited to at most 63 member variables. If you want to serialize/deserialize
-      types with more than 63 member variables, you need to define the `to_json`/`from_json` functions manually.
-    - For the `WITH_NAMES` variants the limit is halved to 31 member variables.
+    - The macro takes at most 64 member variables, with or without custom key names. If you want to
+      serialize/deserialize types with more member variables, you need to define the `to_json`/`from_json` functions
+      manually.
+    - The name of the type cannot contain a comma. Use an alias for such a type. The base type in `base(Base)` may
+      contain commas.
+    - Unless `only_serialize` is given, the type must be
+      [DefaultConstructible](https://en.cppreference.com/w/cpp/named_req/DefaultConstructible).
 
-To pick the macro for your own type and get code to start from, answer the questions below.
+To pick the options for your own type and get code to start from, answer the questions below.
 
 <div class="nj-macro-chooser" data-variant="full" markdown>
 <div class="nj-mc-fallback" markdown>
 
-- Members are private: use an `INTRUSIVE` macro inside the class ([reference](../api/macros/nlohmann_define_type_intrusive.md){ data-nj-mc="intrusive" }).
-- All members are public, or you cannot edit the class: use a `NON_INTRUSIVE` macro in the class's namespace ([reference](../api/macros/nlohmann_define_type_non_intrusive.md){ data-nj-mc="non_intrusive" }).
-- The class adds members to a serializable base class: use a `DERIVED_TYPE` macro with the base class as second argument ([reference](../api/macros/nlohmann_define_derived_type.md){ data-nj-mc="derived" }).
-- Missing keys should keep their default values: append `_WITH_DEFAULT`; otherwise a missing key throws.
-- You only convert to JSON: append `_ONLY_SERIALIZE` instead.
-- JSON keys differ from the member names: append `_WITH_NAMES` and write `"key", member` pairs ([reference](../api/macros/nlohmann_define_type_with_names.md){ data-nj-mc="with_names" }).
+- Use [`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md){ data-nj-mc="type" } for the conversion.
+- Members are private: add `options(intrusive)` and use the macro inside the class. If all members are public, or you cannot edit the class, use the macro in the class's namespace without this option.
+- The class adds members to a serializable base class: add `base(Base)` to the options.
+- Missing keys should keep their default values: add `defaults`; otherwise a missing key throws.
+- You only convert to JSON: add `only_serialize` instead.
+- JSON keys differ from the member names: write those members as `(member, "key")`.
 - Private members of a class you cannot edit: no macro works; write the conversion by hand ([third-party types](#how-do-i-convert-third-party-types){ data-nj-mc="third_party" }).
-- The type is not default constructible and is converted in both directions: no macro works; specialize `adl_serializer` with a `from_json` that returns the value, or append `_ONLY_SERIALIZE` if you only convert to JSON ([non-default-constructible types](#how-can-i-use-get-for-non-default-constructiblenon-copyable-types){ data-nj-mc="non_default" }).
+- The type is not default constructible and is converted in both directions: no macro works; specialize `adl_serializer` with a `from_json` that returns the value, or add `only_serialize` if you only convert to JSON ([non-default-constructible types](#how-can-i-use-get-for-non-default-constructiblenon-copyable-types){ data-nj-mc="non_default" }).
 
 </div>
 </div>
 
-<p class="nj-caption" markdown>Macro chooser: each answer selects one part of the macro name; the generated program defines the type, calls the macro and converts a value to JSON and back. Combinations that no macro supports show the alternative instead of code.</p>
+<p class="nj-caption" markdown>Macro chooser: each answer selects options of `NLOHMANN_JSON_TYPE`; the generated program defines the type, calls the macro and converts a value to JSON and back. Combinations that no macro supports show the alternative instead of code.</p>
 
-??? example "Example: using the `NLOHMANN_DEFINE_TYPE_*` macros"
+??? example "Example: using `NLOHMANN_JSON_TYPE`"
 
     The `to_json`/`from_json` functions for the `person` struct above can be created with:
 
     ```cpp
     namespace ns {
-        NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(person, name, address, age)
+        NLOHMANN_JSON_TYPE(person, name, address, age)
     }
     ```
 
     If you want to inherit the `person` struct and add a field to it, it can be done with:
-    
+
     ```cpp
     namespace ns {
         struct person_derived : person {
             std::string email;
         };
-        
-        NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE(person_derived, person, email)
+
+        NLOHMANN_JSON_TYPE(person_derived, options(base(person)), email)
     }
     ```
-    
-    Here is another example with private members, where `NLOHMANN_DEFINE_TYPE_INTRUSIVE` is needed:
-    
+
+    Here is another example with private members, where `options(intrusive)` is needed:
+
     ```cpp
     namespace ns {
         class address {
@@ -226,15 +235,15 @@ To pick the macro for your own type and get code to start from, answer the quest
             std::string street;
             int housenumber;
             int postcode;
-      
+
           public:
-            NLOHMANN_DEFINE_TYPE_INTRUSIVE(address, street, housenumber, postcode)
+            NLOHMANN_JSON_TYPE(address, options(intrusive), street, housenumber, postcode)
         };
     }
     ```
-    
+
     Or in case if you use some naming convention that you do not want to expose to JSON:
-    
+
     ```cpp
     namespace ns {
         class address {
@@ -242,13 +251,26 @@ To pick the macro for your own type and get code to start from, answer the quest
             std::string m_street;
             int m_housenumber;
             int m_postcode;
-    
+
           public:
-            NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_NAMES(address, "street", m_street,
-                                                               "housenumber", m_housenumber,
-                                                               "postcode", m_postcode)
+            NLOHMANN_JSON_TYPE(address, options(intrusive),
+                               (m_street, "street"),
+                               (m_housenumber, "housenumber"),
+                               (m_postcode, "postcode"))
         };
     }
+    ```
+
+??? example "Example: `NLOHMANN_JSON_TYPE` with renamed members"
+
+    ```cpp
+    --8<-- "examples/nlohmann_json_type.cpp"
+    ```
+
+    Output:
+
+    ```json
+    --8<-- "examples/nlohmann_json_type.output"
     ```
 
 !!! warning "Overriding conversions for natively-supported types"
@@ -265,7 +287,7 @@ To pick the macro for your own type and get code to start from, answer the quest
 !!! warning "Raw C-style arrays"
 
     Members declared as raw C-style arrays (e.g., `char buf[1024]`) do not round-trip safely through
-    `NLOHMANN_DEFINE_TYPE_*` macros or the default (de)serializers: `to_json` serializes any `char` array as a
+    `NLOHMANN_JSON_TYPE` or the default (de)serializers: `to_json` serializes any `char` array as a
     JSON *string* (matching the `std::string`-constructible overload), but the `from_json` overload for
     fixed-size arrays expects a JSON *array* and iterates it element-wise, which fails with a `type_error` when
     given a string. Use `std::string`, `std::array<char, N>`, or a manually written `to_json`/`from_json` pair
@@ -273,13 +295,13 @@ To pick the macro for your own type and get code to start from, answer the quest
 
 !!! note "Macros and `nlohmann::ordered_json`"
 
-    The `NLOHMANN_DEFINE_TYPE_*`/`NLOHMANN_DEFINE_DERIVED_TYPE_*` macros are generic over any `basic_json`
-    specialization, including `nlohmann::ordered_json`. Simply use `ordered_json` as the target type and members
-    are serialized in declaration order — no separate macro or extra code is needed.
+    `NLOHMANN_JSON_TYPE` is generic over any `basic_json` specialization, including `nlohmann::ordered_json`. Simply
+    use `ordered_json` as the target type and members are serialized in declaration order — no separate macro or extra
+    code is needed.
 
     ```cpp
     namespace ns {
-        NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(person, name, address, age)
+        NLOHMANN_JSON_TYPE(person, name, address, age)
     }
 
     ns::person p{"Ned Flanders", "744 Evergreen Terrace", 60};
@@ -288,15 +310,14 @@ To pick the macro for your own type and get code to start from, answer the quest
 
 !!! note "Zero-member types"
 
-    All 12 `NLOHMANN_DEFINE_TYPE_*`/`NLOHMANN_DEFINE_DERIVED_TYPE_*` macros (excluding the `WITH_NAMES` variants)
-    also accept types with no member variables to serialize, producing/accepting an empty JSON object `{}`
-    (or, for the derived-type macros, just the base class's own JSON representation):
+    `NLOHMANN_JSON_TYPE` also accepts types with no member variables to serialize, producing/accepting an empty JSON
+    object `{}` (or, with `base(Base)`, just the base class's own JSON representation):
 
     ```cpp
     namespace ns {
         struct marker {
             bool operator==(const marker&) const { return true; }
-            NLOHMANN_DEFINE_TYPE_INTRUSIVE(marker)
+            NLOHMANN_JSON_TYPE(marker, options(intrusive))
         };
     }
 
@@ -306,49 +327,18 @@ To pick the macro for your own type and get code to start from, answer the quest
 
 !!! note "No macro for non-default-constructible types"
 
-    There is currently no `NLOHMANN_DEFINE_TYPE_*`-style macro for types that are not
-    [DefaultConstructible](https://en.cppreference.com/w/cpp/named_req/DefaultConstructible). This is not an
-    intentional omission of documentation — no such macro exists yet; see
+    There is no macro that generates `from_json` for types that are not
+    [DefaultConstructible](https://en.cppreference.com/w/cpp/named_req/DefaultConstructible). Use `only_serialize` if
+    you only need `to_json`; see
     [How can I use `get()` for non-default constructible/non-copyable types?](#how-can-i-use-get-for-non-default-constructiblenon-copyable-types)
-    for the manual pattern to use instead.
+    for the manual pattern to use otherwise.
 
-### One macro with options
+### Older macros
 
-!!! tip "New in version 3.13.0"
-
-    [`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md) replaces the 24 macros above. Instead of choosing a
-    macro name from the decision tree, you write one macro and name the features you need as options.
-
-```cpp
-NLOHMANN_JSON_TYPE(person, name, age)                                      // outside the class
-NLOHMANN_JSON_TYPE(person, options(defaults), name, (age, "Age"))          // missing keys keep defaults; renamed key
-NLOHMANN_JSON_TYPE(student, options(base(person), only_serialize), school) // derived type, only to_json
-class secret { int s; NLOHMANN_JSON_TYPE(secret, options(intrusive), s) }; // inside the class
-```
-
-| Question in the decision tree | `NLOHMANN_JSON_TYPE` |
-|-------------------------------|----------------------|
-| adding fields to a base class? | `options(base(Base))` |
-| need access to private members? | `options(intrusive)`, used inside the class |
-| only serializing? | `options(only_serialize)` |
-| allow missing keys? | `options(defaults)` |
-| need custom JSON key names? | `(member, "key")`, which can be mixed with plain members |
-
-Options can be given in any order. The generated functions behave like those of the macros above, up to 64 members are
-supported, and the old macros remain available. A base type with commas, such as `base(Pair<int, int>)`, is possible
-here. Enums have a corresponding macro, see [Specializing enum conversion](enum_conversion.md#one-macro-with-options).
-
-??? example "Example"
-
-    ```cpp
-    --8<-- "examples/nlohmann_json_type.cpp"
-    ```
-
-    Output:
-
-    ```json
-    --8<-- "examples/nlohmann_json_type.output"
-    ```
+The 24 macros `NLOHMANN_DEFINE_TYPE_*` and `NLOHMANN_DEFINE_DERIVED_TYPE_*` remain supported. They do the same as
+`NLOHMANN_JSON_TYPE` and are not deprecated. The
+[mapping table](../api/macros/nlohmann_json_type.md#mapping-from-the-existing-macros) shows how to write each of them
+as a `NLOHMANN_JSON_TYPE` call.
 
 ## How do I convert third-party types?
 
@@ -599,13 +589,10 @@ struct bad_serializer
 - [Recipes for common types](type_recipes.md) - smart pointers, class hierarchies, `std::variant`, and `std::chrono`
 - [Converting values](conversions.md) - the general overview of `get`/`get_to` and implicit conversions
 - [Specializing enum conversion](enum_conversion.md) - map enums to JSON strings instead of integers
-- [Supported macros](macros.md) - reference for `NLOHMANN_DEFINE_TYPE_*` and related macros
+- [Supported macros](macros.md) - reference for `NLOHMANN_JSON_TYPE` and related macros
 - [`adl_serializer`](../api/adl_serializer/index.md) - the default `JSONSerializer` used in the conversion dispatch
-- [`NLOHMANN_DEFINE_TYPE_INTRUSIVE`](../api/macros/nlohmann_define_type_intrusive.md) - generate the conversion functions inside the type
-- [`NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE`](../api/macros/nlohmann_define_type_non_intrusive.md) - generate the conversion functions outside the type
-- [`NLOHMANN_DEFINE_TYPE_WITH_NAMES`](../api/macros/nlohmann_define_type_with_names.md) - use JSON keys that differ from the member names
-- [`NLOHMANN_DEFINE_DERIVED_TYPE`](../api/macros/nlohmann_define_derived_type.md) - generate the conversion functions for derived classes
-- [`NLOHMANN_JSON_SERIALIZE_ENUM`](../api/macros/nlohmann_json_serialize_enum.md) - map enum values to JSON values
+- [`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md) - generate the conversion functions of a class or struct
+- [`NLOHMANN_JSON_ENUM`](../api/macros/nlohmann_json_enum.md) - map enum values to JSON values
 - [`get`](../api/basic_json/get.md) - convert a JSON value to a C++ type
 - [`get_to`](../api/basic_json/get_to.md) - convert a JSON value into an existing variable
 - [`json_serializer`](../api/basic_json/json_serializer.md) - the `JSONSerializer` template parameter
