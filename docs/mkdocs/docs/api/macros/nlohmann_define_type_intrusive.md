@@ -6,6 +6,12 @@
 #define NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(type, member...) // (3)
 ```
 
+!!! tip "New spelling"
+
+    [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) does the same with options:
+    `NLOHMANN_JSON_TYPE(type, options(intrusive), member...)`, with `defaults` for `_WITH_DEFAULT` and `only_serialize`
+    for `_ONLY_SERIALIZE`. These macros remain available.
+
 These macros can be used to simplify the serialization/deserialization of types if you want to use a JSON object as
 serialization and want to use the member variable names as object keys in that object. The macro is to be defined
 **inside** the class/struct to create code for. Unlike

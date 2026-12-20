@@ -931,6 +931,25 @@ namespace ns {
 }
 ```
 
+##### One macro with options
+
+Since version 3.13.0, [`NLOHMANN_JSON_TYPE`](https://json.nlohmann.me/api/macros/nlohmann_json_type/) replaces all of the macros above. What their names encode is an option instead: `intrusive` (use inside the class), `defaults`, `only_serialize` and `base(Base)`. A member that should have another JSON key is written as `(member, "key")`. The macros above remain available.
+
+```cpp
+namespace ns {
+    NLOHMANN_JSON_TYPE(person, name, (address, "Address"), age)
+
+    class address {
+      private:
+        std::string m_street;
+        int m_housenumber;
+
+      public:
+        NLOHMANN_JSON_TYPE(address, options(intrusive, defaults), m_street, m_housenumber)
+    };
+}
+```
+
 #### How do I convert third-party types?
 
 This requires a bit more advanced technique. But first, let's see how this conversion mechanism works:
@@ -1123,6 +1142,15 @@ Other Important points:
 
 - When using `get<ENUM_TYPE>()`, undefined JSON values will default to the first pair specified in your map. Select this default pair carefully. If you desire an exception in this circumstance use `NLOHMANN_JSON_SERIALIZE_ENUM_STRICT()` which behaves identically except for throwing an exception on unrecognized values.
 - If an enum or JSON value is specified more than once in your map, the first matching occurrence from the top of the map will be returned when converting to or from JSON.
+
+Since version 3.13.0, [`NLOHMANN_JSON_ENUM`](https://json.nlohmann.me/api/macros/nlohmann_json_enum/) does the same with parenthesized pairs and options, and replaces `NLOHMANN_JSON_SERIALIZE_ENUM` and `NLOHMANN_JSON_SERIALIZE_ENUM_STRICT`. The option `strict` throws on unmapped values; `intrusive` allows the macro inside the class that declares the enum, which the old macro does not support. The old macros remain available.
+
+```cpp
+NLOHMANN_JSON_ENUM(TaskState, options(strict),
+    (TS_STOPPED, "stopped"),
+    (TS_RUNNING, "running"),
+    (TS_COMPLETED, "completed"))
+```
 
 ### Binary formats (BSON, CBOR, MessagePack, UBJSON, BJData, and BON8)
 

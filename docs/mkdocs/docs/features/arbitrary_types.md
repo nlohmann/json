@@ -312,6 +312,44 @@ To pick the macro for your own type and get code to start from, answer the quest
     [How can I use `get()` for non-default constructible/non-copyable types?](#how-can-i-use-get-for-non-default-constructiblenon-copyable-types)
     for the manual pattern to use instead.
 
+### One macro with options
+
+!!! tip "New in version 3.13.0"
+
+    [`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md) replaces the 24 macros above. Instead of choosing a
+    macro name from the decision tree, you write one macro and name the features you need as options.
+
+```cpp
+NLOHMANN_JSON_TYPE(person, name, age)                                      // outside the class
+NLOHMANN_JSON_TYPE(person, options(defaults), name, (age, "Age"))          // missing keys keep defaults; renamed key
+NLOHMANN_JSON_TYPE(student, options(base(person), only_serialize), school) // derived type, only to_json
+class secret { int s; NLOHMANN_JSON_TYPE(secret, options(intrusive), s) }; // inside the class
+```
+
+| Question in the decision tree | `NLOHMANN_JSON_TYPE` |
+|-------------------------------|----------------------|
+| adding fields to a base class? | `options(base(Base))` |
+| need access to private members? | `options(intrusive)`, used inside the class |
+| only serializing? | `options(only_serialize)` |
+| allow missing keys? | `options(defaults)` |
+| need custom JSON key names? | `(member, "key")`, which can be mixed with plain members |
+
+Options can be given in any order. The generated functions behave like those of the macros above, up to 64 members are
+supported, and the old macros remain available. A base type with commas, such as `base(Pair<int, int>)`, is possible
+here. Enums have a corresponding macro, see [Specializing enum conversion](enum_conversion.md#one-macro-with-options).
+
+??? example "Example"
+
+    ```cpp
+    --8<-- "examples/nlohmann_json_type.cpp"
+    ```
+
+    Output:
+
+    ```json
+    --8<-- "examples/nlohmann_json_type.output"
+    ```
+
 ## How do I convert third-party types?
 
 This requires a bit more advanced technique. But first, let us see how this conversion mechanism works:

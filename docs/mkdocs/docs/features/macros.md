@@ -309,8 +309,22 @@ See [full documentation of `JSON_USE_SIMDUTF`](../api/macros/json_use_simdutf.md
 
 ## `NLOHMANN_DEFINE_TYPE_*(...)`, `NLOHMANN_DEFINE_DERIVED_TYPE_*(...)`
 
-The library defines 12 macros to simplify the serialization/deserialization of types. See the page on
-[arbitrary type conversion](arbitrary_types.md#simplify-your-life-with-macros) for a detailed discussion.
+The library defines 24 macros to simplify the serialization/deserialization of types. See the page on
+[arbitrary type conversion](arbitrary_types.md#simplify-your-life-with-macros) for a detailed discussion. The macro
+[`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md) replaces all of them.
+
+## `NLOHMANN_JSON_ENUM(type, ...)`, `NLOHMANN_JSON_TYPE(type, ...)`
+
+`NLOHMANN_JSON_TYPE` simplifies the serialization/deserialization of classes and structs. It replaces the
+`NLOHMANN_DEFINE_TYPE_*` and `NLOHMANN_DEFINE_DERIVED_TYPE_*` macros: what their names encode is an option of the new
+macro, for example `NLOHMANN_JSON_TYPE(type, options(intrusive, defaults), member...)`. `NLOHMANN_JSON_ENUM` does the
+same for enums, replacing `NLOHMANN_JSON_SERIALIZE_ENUM` and `NLOHMANN_JSON_SERIALIZE_ENUM_STRICT`, and also works
+inside a class. The old macros remain available. See
+[arbitrary type conversion](arbitrary_types.md#one-macro-with-options) and
+[Specializing enum conversion](enum_conversion.md#one-macro-with-options) for a discussion.
+
+See the full documentation of [`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md) and
+[`NLOHMANN_JSON_ENUM`](../api/macros/nlohmann_json_enum.md).
 
 ## `NLOHMANN_JSON_NAMESPACE`, `NLOHMANN_JSON_NAMESPACE_BEGIN`, `NLOHMANN_JSON_NAMESPACE_END`, `NLOHMANN_JSON_NAMESPACE_NO_VERSION`
 

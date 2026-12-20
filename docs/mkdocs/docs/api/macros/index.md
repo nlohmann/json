@@ -85,11 +85,15 @@ header. See also the [macro overview page](../../features/macros.md).
 
 ### Enums
 
+- [**NLOHMANN_JSON_ENUM**](nlohmann_json_enum.md) - serialize/deserialize an enum; options for strict mode and for use
+  inside a class
 - [**NLOHMANN_JSON_SERIALIZE_ENUM**](nlohmann_json_serialize_enum.md) - serialize/deserialize an enum
 - [**NLOHMANN_JSON_SERIALIZE_ENUM_STRICT**](nlohmann_json_serialize_enum_strict.md) - serialize/deserialize an enum with exceptions
 
 ### Classes and structs
 
+- [**NLOHMANN_JSON_TYPE**](nlohmann_json_type.md) - serialize/deserialize a class or struct; options replace the
+  suffixes of the macros below
 - [**NLOHMANN_DEFINE_TYPE_INTRUSIVE**](nlohmann_define_type_intrusive.md) - serialize/deserialize a non-derived class
   with private members
 - [**NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT**](nlohmann_define_type_intrusive.md) - serialize/deserialize a

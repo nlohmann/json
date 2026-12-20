@@ -20,6 +20,11 @@
 #define NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE_WITH_NAMES(type, base_type, "json_member_name", member...)
 ```
 
+!!! tip "New spelling"
+
+    [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) names members as `(member, "key")` and allows to mix them with plain
+    members. It takes up to 64 members, also with names. These macros remain available.
+
 These macros can be used in case you want to use the custom names for the member variables in the resulting JSON.
 They behave exactly as their non-`WITH_NAMES` counterparts, but require an additional parameter for each member variable
 which will be used in JSON. Both serialization and deserialization will only use the custom names for JSON, the names of

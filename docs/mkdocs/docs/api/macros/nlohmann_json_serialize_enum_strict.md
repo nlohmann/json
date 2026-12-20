@@ -4,6 +4,11 @@
 #define NLOHMANN_JSON_SERIALIZE_ENUM_STRICT(type, conversion...)
 ```
 
+!!! tip "New spelling"
+
+    [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md) with `options(strict)` does the same:
+    `NLOHMANN_JSON_ENUM(type, options(strict), (e1, "a"), (e2, "b"))`. This macro remains available.
+
 By default, enum values are serialized to JSON as integers. In some cases, this could result in undesired behavior. If
 an enum is modified or re-ordered after data has been serialized to JSON, the later deserialized JSON data may be
 undefined or a different enum value than was originally intended.

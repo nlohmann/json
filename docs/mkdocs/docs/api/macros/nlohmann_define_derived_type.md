@@ -18,6 +18,12 @@
 #define NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(type, base_type, member...)
 ```
 
+!!! tip "New spelling"
+
+    [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md) does the same with the option `base(base_type)`, for example
+    `NLOHMANN_JSON_TYPE(type, options(intrusive, base(base_type)), member...)`. The base type may contain commas there.
+    These macros remain available.
+
 These macros can be used to simplify the serialization/deserialization of derived types if you want to use a JSON
 object as serialization and want to use the member variable names as object keys in that object.
 
