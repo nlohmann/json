@@ -6,6 +6,21 @@
 #include "define_type.hpp"
 #include <string>
 
+// user macros with common names must not break the forms without options: the
+// macros' own internal tokens carry the library prefix
+#define none 0
+#define base 0
+#define defaults 0
+struct NoOpts { int a = 1; };
+NLOHMANN_JSON_TYPE(NoOpts, a)
+struct NoMembers {};
+NLOHMANN_JSON_TYPE(NoMembers)
+enum class Plain { x, y };
+NLOHMANN_JSON_ENUM(Plain, (Plain::x, "x"), (Plain::y, "y"))
+#undef none
+#undef base
+#undef defaults
+
 struct Base { int base_val = 5; };
 NLOHMANN_JSON_TYPE(Base, base_val)
 
@@ -56,6 +71,9 @@ int main()
         threw = true;
     }
     assert(threw);
+    assert(json(NoOpts{}).dump() == R"({"a":1})" && json::parse(R"({"a":3})").get<NoOpts>().a == 3);
+    assert(json(NoMembers{}).dump() == "{}");
+    assert(json(Plain::y).dump() == R"("y")" && json::parse(R"("y")").get<Plain>() == Plain::y);
     assert(options(1) == 2);  // the user's macro still works
     return 0;
 }

@@ -9,8 +9,16 @@ out = ['''#include <nlohmann/json_view.hpp>
 #include "define_type.hpp"
 #include <cstdio>
 #include <string>
+#include <type_traits>
 #include <vector>
-using nlohmann::json;
+// -DEQUIV_ORDERED runs every check on ordered_json; old and new spellings must then also
+// agree on the key order. norm() sorts the keys for the comparisons with fixed strings.
+#ifdef EQUIV_ORDERED
+using json = nlohmann::ordered_json;
+#else
+using json = nlohmann::json;
+#endif
+static std::string norm(const std::string& s) { return s.compare(0, 4, "EXC ") == 0 ? s : nlohmann::json::parse(s).dump(); }
 static int g_failures = 0, g_checks = 0;
 #define CHECK_EQ(a, b, what) do { ++g_checks; if (!((a) == (b))) { ++g_failures; std::printf("FAIL %s: %s\\n  old: %s\\n  new: %s\\n", name, what, std::string(a).c_str(), std::string(b).c_str()); } } while (0)
 struct Base { int base_val = 5; };
@@ -122,13 +130,13 @@ for count in [63, 64]:
         # only_serialize with a base: Base's from_json still accepts the derived type, as with
         # NLOHMANN_DEFINE_DERIVED_TYPE_*_ONLY_SERIALIZE
         c = ['    { const char* name = "%s";' % macro[:60].replace('"', "'"),
-             '      CHECK_EQ(json(%s{}).dump(), std::string(%s), "to_json, %d members");' % (t, lit(dflt), count),
+             '      CHECK_EQ(norm(json(%s{}).dump()), std::string(%s), "to_json, %d members");' % (t, lit(dflt), count),
              '      CHECK_EQ(std::to_string(has_from<%s>::value), std::string("%d"), "has from_json");' % (t, 0 if 'only_serialize' in opts and not base else 1)]
         if 'only_serialize' not in opts:
             for view in (['false'] if SMALL else ['false', 'true']):
-                c.append('      CHECK_EQ(decode<%s>(%s, %s), std::string(%s), "from_json, %d members");' % (t, lit(changed), view, lit(changed), count))
+                c.append('      CHECK_EQ(norm(decode<%s>(%s, %s)), std::string(%s), "from_json, %d members");' % (t, lit(changed), view, lit(changed), count))
             if 'defaults' in opts:
-                c.append('      CHECK_EQ(decode<%s>("{}", false), std::string(%s), "defaults");' % (t, lit(dflt)))
+                c.append('      CHECK_EQ(norm(decode<%s>("{}", false)), std::string(%s), "defaults");' % (t, lit(dflt)))
             else:
                 c.append('      CHECK_EQ(decode<%s>("{}", false).substr(0, 4), std::string("EXC "), "missing key");' % t)
         c.append('    }')
@@ -145,17 +153,17 @@ for strict in [0, 1]:
 out.append('int main()\n{')
 out += checks
 out.append('''    { const char* name = "extras";
-      CHECK_EQ(json(Mixed{}).dump(), std::string(R"({"Bee":"x","a":1})"), "mixed plain and named");
+      CHECK_EQ(norm(json(Mixed{}).dump()), std::string(R"({"Bee":"x","a":1})"), "mixed plain and named");
       CHECK_EQ(std::to_string(json::parse(R"({"a":7})").get<Mixed>().a), std::string("7"), "mixed with defaults");
-      CHECK_EQ(json(FromTemplateBase{}).dump(), std::string(R"({"extra":0,"first":0,"second":0})"), "base with a comma");
+      CHECK_EQ(norm(json(FromTemplateBase{}).dump()), std::string(R"({"extra":0,"first":0,"second":0})"), "base with a comma");
       CHECK_EQ(std::to_string(json::parse(R"({"secret":9})").get<Private>().get()), std::string("9"), "private member");
-      CHECK_EQ(json(OptionsNamed{}).dump(), std::string(R"({"m_options":3,"options":1,"options_count":2})"), "members called options*");
-      CHECK_EQ(json(OptionsNamedFirst{}).dump(), std::string(R"({"options":1,"options_count":2})"), "options_count first");
-      CHECK_EQ(json(NamedFirst{}).dump(), std::string(R"({"A":1,"b":2})"), "a named member first");
-      CHECK_EQ(json(OptsOnly{}).dump(), std::string(R"({"base_val":5})"), "options without members");
+      CHECK_EQ(norm(json(OptionsNamed{}).dump()), std::string(R"({"m_options":3,"options":1,"options_count":2})"), "members called options*");
+      CHECK_EQ(norm(json(OptionsNamedFirst{}).dump()), std::string(R"({"options":1,"options_count":2})"), "options_count first");
+      CHECK_EQ(norm(json(NamedFirst{}).dump()), std::string(R"({"A":1,"b":2})"), "a named member first");
+      CHECK_EQ(norm(json(OptsOnly{}).dump()), std::string(R"({"base_val":5})"), "options without members");
       CHECK_EQ(std::to_string(json::parse(R"({"base_val":8})").get<OptsOnly>().base_val), std::string("8"), "options without members, from_json");
     }''')
 out += wide_checks
-out.append('    std::printf("%d variant pairs, %d checks, %d failures\\n", ' + str(n) + ', g_checks, g_failures);\n    return g_failures != 0;\n}')
+out.append('    std::printf("%s: ", std::is_same<json, nlohmann::ordered_json>::value ? "ordered_json" : "json");\n    std::printf("%d variant pairs, %d checks, %d failures\\n", ' + str(n) + ', g_checks, g_failures);\n    return g_failures != 0;\n}')
 open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'equiv_small.cpp' if SMALL else 'equiv.cpp'), 'w').write('\n'.join(out) + '\n')
 print(n, 'variant pairs')

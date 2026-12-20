@@ -60,31 +60,34 @@ template<typename Base> struct define_type_opt_base
     using type = Base;
 };
 
+// the flags are named opt_*, not after the option words: the generated code names them in
+// the user's translation unit, where a user macro named defaults, strict or base would
+// otherwise break every use of the macros, with or without options
 template<typename... Opts> struct define_type_options;
 template<> struct define_type_options<>
 {
-    static constexpr bool defaults = false;
-    static constexpr bool only_serialize = false;
-    static constexpr bool strict = false;
-    using base = void;
+    static constexpr bool opt_defaults = false;
+    static constexpr bool opt_only_serialize = false;
+    static constexpr bool opt_strict = false;
+    using opt_base = void;
 };
 template<typename Opt, typename... Rest> struct define_type_options<Opt, Rest...> : define_type_options<Rest...> {};
 template<typename... Rest> struct define_type_options<define_type_opt_defaults, Rest...> : define_type_options<Rest...>
 {
-    static constexpr bool defaults = true;
+    static constexpr bool opt_defaults = true;
 };
 template<typename... Rest> struct define_type_options<define_type_opt_only_serialize, Rest...> : define_type_options<Rest...>
 {
-    static constexpr bool only_serialize = true;
+    static constexpr bool opt_only_serialize = true;
 };
 template<typename... Rest> struct define_type_options<define_type_opt_strict, Rest...> : define_type_options<Rest...>
 {
-    static constexpr bool strict = true;
+    static constexpr bool opt_strict = true;
 };
 template<typename Base, typename... Rest> struct define_type_options<define_type_opt_base<Base>, Rest...> : define_type_options<Rest...>
 {
-    static_assert(std::is_void<typename define_type_options<Rest...>::base>::value, "base() given twice");
-    using base = Base;
+    static_assert(std::is_void<typename define_type_options<Rest...>::opt_base>::value, "base() given twice");
+    using opt_base = Base;
 };
 // the first parameter absorbs the leading comma of the expanded option list
 template<typename Ignored, typename... Opts> struct define_type_options_of
@@ -123,7 +126,7 @@ template<typename Base, typename BasicJsonType, typename T>
 void define_type_from_base(std::false_type /*no base*/, const BasicJsonType& /*unused*/, T& /*unused*/) noexcept {}
 
 template<typename Options>
-using define_type_has_base = std::integral_constant < bool, !std::is_void<typename Options::base>::value >;
+using define_type_has_base = std::integral_constant < bool, !std::is_void<typename Options::opt_base>::value >;
 
 // ---- defaults ------------------------------------------------------------------
 // with defaults: today's "const Type nlohmann_json_default_obj{};"; without, an alias
@@ -165,13 +168,13 @@ void define_enum_from_unknown(std::true_type /*strict*/, const BasicJsonType& j,
 template<typename Options>
 struct define_enum_check_options
 {
-    static_assert(!Options::defaults && !Options::only_serialize && std::is_void<typename Options::base>::value,
+    static_assert(!Options::opt_defaults && !Options::opt_only_serialize && std::is_void<typename Options::opt_base>::value,
                   "NLOHMANN_JSON_ENUM takes only the options strict and intrusive");
 };
 template<typename Options>
 struct define_type_check_options
 {
-    static_assert(!Options::strict, "strict is reserved for types (rejecting unknown keys) and not implemented yet; for now it is an option of NLOHMANN_JSON_ENUM only");
+    static_assert(!Options::opt_strict, "strict is reserved for types (rejecting unknown keys) and not implemented yet; for now it is an option of NLOHMANN_JSON_ENUM only");
 };
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END
@@ -179,10 +182,11 @@ NLOHMANN_JSON_NAMESPACE_END
 // ---- preprocessor ------------------------------------------------------------
 // options: each token is pasted onto NLOHMANN_JSON_OPT_, which names a type. A misspelled
 // option stays an undeclared identifier (NLOHMANN_JSON_OPT_defalts) in the error message,
-// and "options()" yields one that says what to do instead. "none" is internal: it is
-// what the entry dispatch below passes when there is no options(...).
+// and "options()" yields one that says what to do instead. "nlohmann_json_no_options" is
+// internal: it is what the entry dispatch below passes when there is no options(...); it
+// carries the library prefix so that no user macro can expand it.
 #define NLOHMANN_JSON_OPT_ NLOHMANN_JSON_options_with_empty_parens_is_an_error_just_leave_it_out
-#define NLOHMANN_JSON_OPT_none ::nlohmann::detail::define_type_opt_none
+#define NLOHMANN_JSON_OPT_nlohmann_json_no_options ::nlohmann::detail::define_type_opt_none
 #define NLOHMANN_JSON_OPT_defaults ::nlohmann::detail::define_type_opt_defaults
 #define NLOHMANN_JSON_OPT_only_serialize ::nlohmann::detail::define_type_opt_only_serialize
 #define NLOHMANN_JSON_OPT_strict ::nlohmann::detail::define_type_opt_strict
@@ -276,7 +280,7 @@ NLOHMANN_JSON_NAMESPACE_END
 // only defaults yields "~, 1,", everything else (incl. a misspelled option, which fails
 // later in NLOHMANN_JSON_DT_OPTIONS) yields nothing or an identifier, so CHECK sees 0.
 #define NLOHMANN_JSON_DT_DEF_defaults ~, 1,
-#define NLOHMANN_JSON_DT_DEF_none
+#define NLOHMANN_JSON_DT_DEF_nlohmann_json_no_options
 #define NLOHMANN_JSON_DT_DEF_only_serialize
 #define NLOHMANN_JSON_DT_DEF_strict
 #define NLOHMANN_JSON_DT_DEF_intrusive
@@ -293,7 +297,7 @@ NLOHMANN_JSON_NAMESPACE_END
 // is "intrusive" among the options? The same detection as for defaults. It must be the
 // preprocessor: inside the class the functions are friends, at namespace scope inline.
 #define NLOHMANN_JSON_DT_INTR_intrusive ~, 1,
-#define NLOHMANN_JSON_DT_INTR_none
+#define NLOHMANN_JSON_DT_INTR_nlohmann_json_no_options
 #define NLOHMANN_JSON_DT_INTR_defaults
 #define NLOHMANN_JSON_DT_INTR_only_serialize
 #define NLOHMANN_JSON_DT_INTR_strict
@@ -312,7 +316,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #define NLOHMANN_JSON_DT_SCOPE(Check, Name, Options) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_SCOPE_, NLOHMANN_JSON_DT_HAS_INTRUSIVE(Options))(Check, Name)
 
 #define NLOHMANN_JSON_DT_TO_TEMPLATE template<typename BasicJsonType, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_basic_json<BasicJsonType>::value, int> = 0>
-#define NLOHMANN_JSON_DT_FROM_TEMPLATE(Options) template<typename BasicJsonType, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_basic_json_or_view<BasicJsonType>::value && !NLOHMANN_JSON_DT_OPTS(Options)::only_serialize, int> = 0>
+#define NLOHMANN_JSON_DT_FROM_TEMPLATE(Options) template<typename BasicJsonType, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_basic_json_or_view<BasicJsonType>::value && !NLOHMANN_JSON_DT_OPTS(Options)::opt_only_serialize, int> = 0>
 
 #define NLOHMANN_JSON_DT_MEMBERS(Friend, Type, Options, ...) \
     NLOHMANN_JSON_DT_SCOPE(NLOHMANN_JSON_TYPE_inside_a_class_needs_options_intrusive, nlohmann_json_type_scope_check, Options) \
@@ -320,14 +324,15 @@ NLOHMANN_JSON_NAMESPACE_END
     { \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
-        ::nlohmann::detail::define_type_to_base<typename nlohmann_json_options::base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
+        ::nlohmann::detail::define_type_to_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_TO, __VA_ARGS__)) \
     } \
     NLOHMANN_JSON_DT_FROM_TEMPLATE(Options) Friend void from_json(const BasicJsonType& nlohmann_json_j, Type& nlohmann_json_t) \
     { \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
-        ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
-        const ::nlohmann::detail::define_type_default_object<nlohmann_json_options::defaults, Type> nlohmann_json_default_obj(nlohmann_json_t); \
+        static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
+        ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
+        const ::nlohmann::detail::define_type_default_object<nlohmann_json_options::opt_defaults, Type> nlohmann_json_default_obj(nlohmann_json_t); \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_FROM_ALL(NLOHMANN_JSON_DT_FROM_SEL(Options), __VA_ARGS__)) \
     }
 
@@ -339,12 +344,13 @@ NLOHMANN_JSON_NAMESPACE_END
     { \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
-        ::nlohmann::detail::define_type_to_base_empty<typename nlohmann_json_options::base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
+        ::nlohmann::detail::define_type_to_base_empty<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
     } \
-    NLOHMANN_JSON_DT_FROM_TEMPLATE(Options) Friend void from_json(const BasicJsonType& nlohmann_json_j, Type& nlohmann_json_t) noexcept(std::is_void<typename NLOHMANN_JSON_DT_OPTS(Options)::base>::value) \
+    NLOHMANN_JSON_DT_FROM_TEMPLATE(Options) Friend void from_json(const BasicJsonType& nlohmann_json_j, Type& nlohmann_json_t) noexcept(std::is_void<typename NLOHMANN_JSON_DT_OPTS(Options)::opt_base>::value) \
     { \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
-        ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
+        static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
+        ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
     }
 
 // (Friend, Type, Options, members...) -> NLOHMANN_JSON_DT_MEMBERS or NLOHMANN_JSON_DT_EMPTY;
@@ -372,10 +378,10 @@ NLOHMANN_JSON_NAMESPACE_END
 #define NLOHMANN_JSON_DT_SECOND_ARG(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_SECOND(__VA_ARGS__, ~))
 
 // Type alone: no members, no options, so not intrusive
-#define NLOHMANN_JSON_DT_ENTRY_EMPTY(Type) NLOHMANN_JSON_DT_EMPTY(inline, Type, (none))
+#define NLOHMANN_JSON_DT_ENTRY_EMPTY(Type) NLOHMANN_JSON_DT_EMPTY(inline, Type, (nlohmann_json_no_options))
 // Type and more: options(...) first, or members only
 #define NLOHMANN_JSON_DT_ENTRY_MEMBERS(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_ENTRY_OPTS_, NLOHMANN_JSON_DT_IS_OPTS(NLOHMANN_JSON_DT_SECOND_ARG(__VA_ARGS__)))(__VA_ARGS__))
-#define NLOHMANN_JSON_DT_ENTRY_OPTS_0(Type, ...) NLOHMANN_JSON_DT_DISPATCH(inline, Type, (none), __VA_ARGS__)
+#define NLOHMANN_JSON_DT_ENTRY_OPTS_0(Type, ...) NLOHMANN_JSON_DT_DISPATCH(inline, Type, (nlohmann_json_no_options), __VA_ARGS__)
 #define NLOHMANN_JSON_DT_ENTRY_OPTS_1(Type, ...) NLOHMANN_JSON_DT_ENTRY_STRIPPED(Type, NLOHMANN_JSON_DT_STRIP_ ## __VA_ARGS__)
 // (Type, (opts...), members...): friend or inline from the options
 #define NLOHMANN_JSON_DT_ENTRY_STRIPPED(...) NLOHMANN_JSON_DT_DISPATCH(NLOHMANN_JSON_DT_FRIEND(NLOHMANN_JSON_DT_SECOND_ARG(__VA_ARGS__)), __VA_ARGS__)
@@ -396,26 +402,31 @@ NLOHMANN_JSON_NAMESPACE_END
     template<typename BasicJsonType> \
     Friend void to_json(BasicJsonType& j, const ENUM_TYPE& e) \
     { \
+        /* NOLINTNEXTLINE(modernize-type-traits) we use C++11 */ \
         static_assert(std::is_enum<ENUM_TYPE>::value, #ENUM_TYPE " must be an enum!"); \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         static_cast<void>(sizeof(::nlohmann::detail::define_enum_check_options<nlohmann_json_options>)); \
+        /* NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays) we don't want to depend on <array> */ \
         static const std::pair<ENUM_TYPE, BasicJsonType> m[] = NLOHMANN_JSON_EN_TABLE(__VA_ARGS__); \
         /* a loop, not find_if with a lambda: GCC 4.8 rejects a lambda in a friend of a class template */ \
         for (const auto& ej_pair : m) { if (ej_pair.first == e) { j = ej_pair.second; return; } } \
-        { ::nlohmann::detail::define_enum_to_unknown(std::integral_constant<bool, nlohmann_json_options::strict> {}, j, std::begin(m)->second, #ENUM_TYPE); } \
+        { ::nlohmann::detail::define_enum_to_unknown(std::integral_constant<bool, nlohmann_json_options::opt_strict> {}, j, std::begin(m)->second, #ENUM_TYPE); } \
     } \
     template<typename BasicJsonType, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_basic_json_or_view<BasicJsonType>::value, int> = 0> \
     Friend void from_json(const BasicJsonType& j, ENUM_TYPE& e) \
     { \
+        /* NOLINTNEXTLINE(modernize-type-traits) we use C++11 */ \
         static_assert(std::is_enum<ENUM_TYPE>::value, #ENUM_TYPE " must be an enum!"); \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
+        static_cast<void>(sizeof(::nlohmann::detail::define_enum_check_options<nlohmann_json_options>)); \
         using nlohmann_json_value_t = ::nlohmann::detail::json_type_of_t<BasicJsonType>; \
+        /* NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays) we don't want to depend on <array> */ \
         static const std::pair<ENUM_TYPE, nlohmann_json_value_t> m[] = NLOHMANN_JSON_EN_TABLE(__VA_ARGS__); \
         for (const auto& ej_pair : m) { if (ej_pair.second == j) { e = ej_pair.first; return; } } \
-        { ::nlohmann::detail::define_enum_from_unknown(std::integral_constant<bool, nlohmann_json_options::strict> {}, j, e, std::begin(m)->first, #ENUM_TYPE); } \
+        { ::nlohmann::detail::define_enum_from_unknown(std::integral_constant<bool, nlohmann_json_options::opt_strict> {}, j, e, std::begin(m)->first, #ENUM_TYPE); } \
     }
 
-#define NLOHMANN_JSON_EN_ENTRY_0(ENUM_TYPE, ...) NLOHMANN_JSON_EN_BODY(inline, ENUM_TYPE, (none), __VA_ARGS__)
+#define NLOHMANN_JSON_EN_ENTRY_0(ENUM_TYPE, ...) NLOHMANN_JSON_EN_BODY(inline, ENUM_TYPE, (nlohmann_json_no_options), __VA_ARGS__)
 #define NLOHMANN_JSON_EN_ENTRY_1(ENUM_TYPE, ...) NLOHMANN_JSON_EN_STRIPPED(ENUM_TYPE, NLOHMANN_JSON_DT_STRIP_ ## __VA_ARGS__)
 // (Enum, (opts...), pairs...): friend or inline from the options, as for types
 #define NLOHMANN_JSON_EN_STRIPPED(...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_EN_BODY(NLOHMANN_JSON_DT_FRIEND(NLOHMANN_JSON_DT_SECOND_ARG(__VA_ARGS__)), __VA_ARGS__))
