@@ -12775,6 +12775,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <atomic> // atomic
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint64_t
+#include <cstring> // memcpy
 
 // #include <nlohmann/detail/bit_ops.hpp>
 
@@ -13078,6 +13079,101 @@ const std::array<std::uint8_t, 16> utf8_lookup4<Dummy>::byte_2_high =
     }
 };
 
+/// indexes that move the last n of 16 bytes to the front and clear the rest
+/// (0x80: zero with pshufb, out of range with tbl), from index 16 - n
+template<typename Dummy = void>
+struct utf8_tail_shuffle
+{
+    static const std::array<unsigned char, 32> index;
+};
+template<typename Dummy>
+const std::array<unsigned char, 32> utf8_tail_shuffle<Dummy>::index = {{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80}};
+
+#if JSON_SCAN_NEON
+/// the last 1 to 15 bytes of a run, [block, e), checked as one zero-padded
+/// block after @a prev: the zero after the run is a control character, so the
+/// check stops there, and an incomplete sequence at the end shows as an error
+/// at it (see vector_utf8_run())
+inline bool vector_utf8_tail(const unsigned char* start, const unsigned char* block, const unsigned char* e, const uint8x16_t prev, const unsigned char*& block_out) noexcept
+{
+    using lookup = utf8_lookup4<>;
+    uint8x16_t in;
+    if (block - start >= 16)
+    {
+        // the 16 bytes that end at e lie in the run
+        in = vqtbl1q_u8(vld1q_u8(e - 16), vld1q_u8(utf8_tail_shuffle<>::index.data() + (16 - (e - block))));
+    }
+    else
+    {
+        alignas(16) unsigned char buf[16] = {};
+        std::memcpy(buf, block, static_cast<std::size_t>(e - block));
+        in = vld1q_u8(buf);
+    }
+    const uint8x16_t t1h = vld1q_u8(lookup::byte_1_high.data());
+    const uint8x16_t t1l = vld1q_u8(lookup::byte_1_low.data());
+    const uint8x16_t t2h = vld1q_u8(lookup::byte_2_high.data());
+    const uint8x16_t special = vorrq_u8(vceqq_u8(in, vdupq_n_u8('\\')), vcltq_u8(veorq_u8(in, vdupq_n_u8(2)), vdupq_n_u8(33)));
+    const uint8x16_t prev1 = vextq_u8(prev, in, 15);
+    const uint8x16_t sc = vandq_u8(vandq_u8(vqtbl1q_u8(t1h, vshrq_n_u8(prev1, 4)), vqtbl1q_u8(t1l, vandq_u8(prev1, vdupq_n_u8(0x0F)))), vqtbl1q_u8(t2h, vshrq_n_u8(in, 4)));
+    const uint8x16_t must23 = vorrq_u8(vqsubq_u8(vextq_u8(prev, in, 14), vdupq_n_u8(0xE0 - 0x80)), vqsubq_u8(vextq_u8(prev, in, 13), vdupq_n_u8(0xF0 - 0x80)));
+    const uint8x16_t err = veorq_u8(vandq_u8(must23, vdupq_n_u8(0x80)), sc);
+    const std::uint64_t special_bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(special), 4)), 0);
+    const std::uint64_t err_bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(vtstq_u8(err, err)), 4)), 0);
+    const unsigned k = static_cast<unsigned>(count_trailing_zeros(special_bits)) >> 2u;
+    const std::uint64_t upto = k == 15 ? ~std::uint64_t{0} :
+                               (std::uint64_t{1} << (4u * (k + 1u))) - 1u;
+    if ((err_bits & upto) == 0)
+    {
+        block_out = block + k;
+        return true;
+    }
+    block_out = block;
+    return false;
+}
+#else
+/// (as with NEON)
+JSON_SCAN_SSSE3_TARGET JSON_HEDLEY_ALWAYS_INLINE bool vector_utf8_tail(const unsigned char* start, const unsigned char* block, const unsigned char* e, const __m128i prev, const unsigned char*& block_out) noexcept
+{
+    using lookup = utf8_lookup4<>;
+    __m128i in;
+    if (block - start >= 16)
+    {
+        // the 16 bytes that end at e lie in the run
+        in = _mm_shuffle_epi8(_mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(e - 16))), // NOLINT(bugprone-casting-through-void)
+                              _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(utf8_tail_shuffle<>::index.data() + (16 - (e - block)))))); // NOLINT(bugprone-casting-through-void)
+    }
+    else
+    {
+        alignas(16) unsigned char buf[16] = {};
+        std::memcpy(buf, block, static_cast<std::size_t>(e - block));
+        in = _mm_load_si128(static_cast<const __m128i*>(static_cast<const void*>(buf))); // NOLINT(bugprone-casting-through-void)
+    }
+    const __m128i t1h = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(lookup::byte_1_high.data()))); // NOLINT(bugprone-casting-through-void)
+    const __m128i t1l = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(lookup::byte_1_low.data()))); // NOLINT(bugprone-casting-through-void)
+    const __m128i t2h = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(lookup::byte_2_high.data()))); // NOLINT(bugprone-casting-through-void)
+    const __m128i nibble = _mm_set1_epi8(0x0F);
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i special = _mm_or_si128(_mm_cmpeq_epi8(in, _mm_set1_epi8('\\')),
+                                         _mm_cmpeq_epi8(_mm_subs_epu8(_mm_xor_si128(in, _mm_set1_epi8(2)), _mm_set1_epi8(32)), zero));
+    const __m128i prev1 = _mm_alignr_epi8(in, prev, 15);
+    const __m128i sc = _mm_and_si128(_mm_and_si128(_mm_shuffle_epi8(t1h, _mm_and_si128(_mm_srli_epi16(prev1, 4), nibble)),
+                                     _mm_shuffle_epi8(t1l, _mm_and_si128(prev1, nibble))),
+                                     _mm_shuffle_epi8(t2h, _mm_and_si128(_mm_srli_epi16(in, 4), nibble)));
+    const __m128i must23 = _mm_or_si128(_mm_subs_epu8(_mm_alignr_epi8(in, prev, 14), _mm_set1_epi8(0xE0 - 0x80)),
+                                        _mm_subs_epu8(_mm_alignr_epi8(in, prev, 13), _mm_set1_epi8(0xF0 - 0x80)));
+    const __m128i err = _mm_xor_si128(_mm_and_si128(must23, _mm_set1_epi8(static_cast<char>(-128))), sc);
+    const auto special_bits = static_cast<unsigned>(_mm_movemask_epi8(special));
+    const auto err_bits = ~static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(err, zero))) & 0xFFFFu;
+    const auto k = static_cast<unsigned>(count_trailing_zeros(static_cast<std::uint64_t>(special_bits)));
+    if ((err_bits & ((2u << k) - 1u)) == 0)
+    {
+        block_out = block + k;
+        return true;
+    }
+    block_out = block;
+    return false;
+}
+#endif
 #if JSON_SCAN_AVX2_DISPATCH
 /// the errors of the UTF-8 check in 16 bytes @a in after @a prev (see
 /// vector_utf8_run()), for the 32-byte functions
@@ -13176,7 +13272,17 @@ JSON_SCAN_AVX2_TARGET JSON_HEDLEY_NEVER_INLINE inline bool vector_utf8_run_avx2(
         else if (err_bits == 0)
         {
             block += 16;
+            if (block != e)
+            {
+                return vector_utf8_tail(p, block, e, in, block_out);
+            }
         }
+        block_out = block;
+        return false;
+    }
+    if (block != e)
+    {
+        return vector_utf8_tail(p, block, e, _mm256_extracti128_si256(prev, 1), block_out);
     }
     block_out = block;
     return false;
@@ -13244,6 +13350,10 @@ JSON_SCAN_SSSE3_TARGET JSON_HEDLEY_NEVER_INLINE inline bool vector_utf8_run(cons
         prev = in;
         block += 16;
     }
+    if (e - block < 16 && block != e)
+    {
+        return vector_utf8_tail(p, block, e, prev, block_out);
+    }
 #else
     // the same with SSSE3 (pshufb for the table lookups; nibbles from 16-bit
     // shifts, as there are no byte shifts)
@@ -13286,6 +13396,10 @@ JSON_SCAN_SSSE3_TARGET JSON_HEDLEY_NEVER_INLINE inline bool vector_utf8_run(cons
         prev = in;
         block += 16;
     }
+    if (e - block < 16 && block != e)
+    {
+        return vector_utf8_tail(p, block, e, prev, block_out);
+    }
 #endif
     block_out = block;
     return false;
@@ -13303,6 +13417,7 @@ caller resumes at its start, one sequence at a time.
 JSON_SCAN_SSSE3_TARGET JSON_HEDLEY_NEVER_INLINE inline const unsigned char* vector_utf8_valid_blocks(const unsigned char* block, const unsigned char* e) noexcept
 {
     using lookup = utf8_lookup4<>;
+    const unsigned char* const start = block;
 #if JSON_SCAN_NEON
     const uint8x16_t t1h = vld1q_u8(lookup::byte_1_high.data());
     const uint8x16_t t1l = vld1q_u8(lookup::byte_1_low.data());
@@ -13324,10 +13439,21 @@ JSON_SCAN_SSSE3_TARGET JSON_HEDLEY_NEVER_INLINE inline const unsigned char* vect
         const uint8x16_t err = veorq_u8(vandq_u8(must23, vdupq_n_u8(0x80)), sc);
         if (vmaxvq_u8(err) != 0)
         {
-            break;
+            return block;
         }
         prev = in;
         block += 16;
+    }
+    if (block != e && block - start >= 16)
+    {
+        // the last 1 to 15 bytes, as the last 16 bytes moved to the front and
+        // zeros after them (an incomplete sequence at the end is an error)
+        const uint8x16_t in = vqtbl1q_u8(vld1q_u8(e - 16), vld1q_u8(utf8_tail_shuffle<>::index.data() + (16 - (e - block))));
+        const uint8x16_t prev1 = vextq_u8(prev, in, 15);
+        const uint8x16_t sc = vandq_u8(vandq_u8(vqtbl1q_u8(t1h, vshrq_n_u8(prev1, 4)), vqtbl1q_u8(t1l, vandq_u8(prev1, vdupq_n_u8(0x0F)))), vqtbl1q_u8(t2h, vshrq_n_u8(in, 4)));
+        const uint8x16_t must23 = vorrq_u8(vqsubq_u8(vextq_u8(prev, in, 14), vdupq_n_u8(0xE0 - 0x80)), vqsubq_u8(vextq_u8(prev, in, 13), vdupq_n_u8(0xF0 - 0x80)));
+        const uint8x16_t err = veorq_u8(vandq_u8(must23, vdupq_n_u8(0x80)), sc);
+        return vmaxvq_u8(err) == 0 ? e : block;
     }
 #else
     const __m128i t1h = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(lookup::byte_1_high.data()))); // NOLINT(bugprone-casting-through-void)
@@ -13354,10 +13480,24 @@ JSON_SCAN_SSSE3_TARGET JSON_HEDLEY_NEVER_INLINE inline const unsigned char* vect
         const __m128i err = _mm_xor_si128(_mm_and_si128(must23, _mm_set1_epi8(static_cast<char>(-128))), sc);
         if (_mm_movemask_epi8(_mm_cmpeq_epi8(err, zero)) != 0xFFFF)
         {
-            break;
+            return block;
         }
         prev = in;
         block += 16;
+    }
+    if (block != e && block - start >= 16)
+    {
+        // (as with NEON)
+        const __m128i in = _mm_shuffle_epi8(_mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(e - 16))), // NOLINT(bugprone-casting-through-void)
+                                            _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(utf8_tail_shuffle<>::index.data() + (16 - (e - block)))))); // NOLINT(bugprone-casting-through-void)
+        const __m128i prev1 = _mm_alignr_epi8(in, prev, 15);
+        const __m128i sc = _mm_and_si128(_mm_and_si128(_mm_shuffle_epi8(t1h, _mm_and_si128(_mm_srli_epi16(prev1, 4), nibble)),
+                                         _mm_shuffle_epi8(t1l, _mm_and_si128(prev1, nibble))),
+                                         _mm_shuffle_epi8(t2h, _mm_and_si128(_mm_srli_epi16(in, 4), nibble)));
+        const __m128i must23 = _mm_or_si128(_mm_subs_epu8(_mm_alignr_epi8(in, prev, 14), _mm_set1_epi8(0xE0 - 0x80)),
+                                            _mm_subs_epu8(_mm_alignr_epi8(in, prev, 13), _mm_set1_epi8(0xF0 - 0x80)));
+        const __m128i err = _mm_xor_si128(_mm_and_si128(must23, _mm_set1_epi8(static_cast<char>(-128))), sc);
+        return _mm_movemask_epi8(_mm_cmpeq_epi8(err, zero)) == 0xFFFF ? e : block;
     }
 #endif
     return block;
