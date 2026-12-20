@@ -13108,6 +13108,7 @@ inline bool vector_utf8_tail(const unsigned char* start, const unsigned char* bl
         // (the rest of the 16 bytes is zero: a control character, so the
         // check stops at the end, and a cut-off sequence there is an error)
         alignas(16) std::array<unsigned char, 16> buf{};
+        // flawfinder: ignore (e - block < 16 bytes into the 16-byte buffer)
         std::memcpy(buf.data(), block, static_cast<std::size_t>(e - block)); // e - block < 16
         in = vld1q_u8(buf.data());
     }
@@ -13147,6 +13148,7 @@ JSON_SCAN_SSSE3_TARGET JSON_HEDLEY_ALWAYS_INLINE bool vector_utf8_tail(const uns
     else
     {
         alignas(16) std::array<unsigned char, 16> buf{}; // (zero-filled as with NEON)
+        // flawfinder: ignore (e - block < 16 bytes into the 16-byte buffer)
         std::memcpy(buf.data(), block, static_cast<std::size_t>(e - block)); // e - block < 16
         in = _mm_load_si128(static_cast<const __m128i*>(static_cast<const void*>(buf.data()))); // NOLINT(bugprone-casting-through-void)
     }
