@@ -20,7 +20,9 @@
 //                         enum may be private or a member of a class template (new)
 //
 // nlohmann_json_options(...) is the same as options(...) and works even where a user macro
-// named options exists (that macro would be expanded before the detection sees it).
+// named options exists (that macro would be expanded before the detection sees it). Likewise,
+// every option has a spelling with the nlohmann_json_ prefix (nlohmann_json_defaults,
+// nlohmann_json_base(B), ...) for code that has a macro named like the short one.
 //
 // The generated code is the code of the macros it replaces, statement by statement:
 // defaults is detected by the preprocessor and emits today's assignment (so bit-fields
@@ -192,6 +194,12 @@ NLOHMANN_JSON_NAMESPACE_END
 #define NLOHMANN_JSON_OPT_strict ::nlohmann::detail::define_type_opt_strict
 #define NLOHMANN_JSON_OPT_intrusive ::nlohmann::detail::define_type_opt_intrusive
 #define NLOHMANN_JSON_OPT_base(...) ::nlohmann::detail::define_type_opt_base<__VA_ARGS__>
+// the same options with the nlohmann_json_ prefix, which no user macro can take
+#define NLOHMANN_JSON_OPT_nlohmann_json_defaults ::nlohmann::detail::define_type_opt_defaults
+#define NLOHMANN_JSON_OPT_nlohmann_json_only_serialize ::nlohmann::detail::define_type_opt_only_serialize
+#define NLOHMANN_JSON_OPT_nlohmann_json_strict ::nlohmann::detail::define_type_opt_strict
+#define NLOHMANN_JSON_OPT_nlohmann_json_intrusive ::nlohmann::detail::define_type_opt_intrusive
+#define NLOHMANN_JSON_OPT_nlohmann_json_base(...) ::nlohmann::detail::define_type_opt_base<__VA_ARGS__>
 #define NLOHMANN_JSON_DT_OPTION(o) , NLOHMANN_JSON_OPT_ ## o
 #define NLOHMANN_JSON_DT_OPTIONS(...) ::nlohmann::detail::define_type_options_of<void NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_OPTION, __VA_ARGS__))>::type
 
@@ -280,6 +288,11 @@ NLOHMANN_JSON_NAMESPACE_END
 // only defaults yields "~, 1,", everything else (incl. a misspelled option, which fails
 // later in NLOHMANN_JSON_DT_OPTIONS) yields nothing or an identifier, so CHECK sees 0.
 #define NLOHMANN_JSON_DT_DEF_defaults ~, 1,
+#define NLOHMANN_JSON_DT_DEF_nlohmann_json_defaults ~, 1,
+#define NLOHMANN_JSON_DT_DEF_nlohmann_json_only_serialize
+#define NLOHMANN_JSON_DT_DEF_nlohmann_json_strict
+#define NLOHMANN_JSON_DT_DEF_nlohmann_json_intrusive
+#define NLOHMANN_JSON_DT_DEF_nlohmann_json_base(...)
 #define NLOHMANN_JSON_DT_DEF_nlohmann_json_no_options
 #define NLOHMANN_JSON_DT_DEF_only_serialize
 #define NLOHMANN_JSON_DT_DEF_strict
@@ -297,6 +310,11 @@ NLOHMANN_JSON_NAMESPACE_END
 // is "intrusive" among the options? The same detection as for defaults. It must be the
 // preprocessor: inside the class the functions are friends, at namespace scope inline.
 #define NLOHMANN_JSON_DT_INTR_intrusive ~, 1,
+#define NLOHMANN_JSON_DT_INTR_nlohmann_json_intrusive ~, 1,
+#define NLOHMANN_JSON_DT_INTR_nlohmann_json_defaults
+#define NLOHMANN_JSON_DT_INTR_nlohmann_json_only_serialize
+#define NLOHMANN_JSON_DT_INTR_nlohmann_json_strict
+#define NLOHMANN_JSON_DT_INTR_nlohmann_json_base(...)
 #define NLOHMANN_JSON_DT_INTR_nlohmann_json_no_options
 #define NLOHMANN_JSON_DT_INTR_defaults
 #define NLOHMANN_JSON_DT_INTR_only_serialize

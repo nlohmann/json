@@ -33,10 +33,11 @@ macros fail at compile time with an error that names `..._inside_a_class_needs_o
 `NLOHMANN_JSON_SERIALIZE_ENUM` inside a class compiles and silently writes integers, see #3715.)
 
 `nlohmann_json_options(...)` is the same as `options(...)`. Use it where a macro named `options` exists, which
-would be expanded before the type macros can recognize the short spelling. The option words themselves
-(`defaults`, `base`, `strict`, ...) have no such long form yet: a user macro with one of these names breaks that
-option, but not the uses that don't name it. The macros' own internal tokens carry the library prefix, so a user
-macro named `none`, `base` or `defaults` doesn't affect a type or enum without options.
+would be expanded before the type macros can recognize the short spelling. Every option has such a
+spelling, too: `nlohmann_json_defaults`, `nlohmann_json_only_serialize`, `nlohmann_json_base(B)`,
+`nlohmann_json_intrusive` and `nlohmann_json_strict`, for code that has a macro named like the short one. Short and
+long spellings may be mixed. The macros' own internal tokens carry the library prefix, so a user macro named `none`,
+`base` or `defaults` doesn't affect a type or enum without options.
 
 This is a prototype for discussion, not a supported API: names, options and spelling may change.
 
@@ -48,7 +49,7 @@ This is a prototype for discussion, not a supported API: names, options and spel
 | `gen_equiv.py` | writes `equiv.cpp`: every old type macro next to its new spelling, decoded from `json` and `json_view` (569 checks), plus types with 63 and 64 members and enums with 64 pairs (62 checks) |
 | `enum_equiv.cpp` | `NLOHMANN_JSON_ENUM` against both enum macros (192 checks) |
 | `bitfield.cpp` | bit-field members with `options(defaults)` |
-| `options_macro.cpp` | `nlohmann_json_options(...)` next to a user macro named `options`, and types and enums without options next to user macros named `none`, `base` and `defaults` |
+| `options_macro.cpp` | `nlohmann_json_options(...)` next to a user macro named `options`, types and enums without options next to user macros named `none`, `base` and `defaults`, and every `nlohmann_json_` option spelling next to user macros named like the short ones |
 | `options_misuse.cpp` | must not compile, once per `-DCASE=1..4`: `strict` on a type and `defaults` on an enum, each used only for writing and only for reading |
 | `enum_intrusive.cpp` | `NLOHMANN_JSON_ENUM(E, options(intrusive), ...)` inside a class: against the old macro at namespace scope, and private and class-template member enums (115 checks) |
 

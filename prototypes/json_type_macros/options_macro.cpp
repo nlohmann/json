@@ -21,6 +21,35 @@ NLOHMANN_JSON_ENUM(Plain, (Plain::x, "x"), (Plain::y, "y"))
 #undef base
 #undef defaults
 
+// user macros named like every option word, object-like and function-like: the
+// nlohmann_json_ spellings of the options still work
+#define defaults 0
+#define only_serialize 0
+#define strict 0
+#define intrusive 0
+#define base(...) 0
+struct PBase { int pb = 1; };
+NLOHMANN_JSON_TYPE(PBase, nlohmann_json_options(nlohmann_json_defaults), pb)
+struct PDerived : PBase { int pd = 2; };
+NLOHMANN_JSON_TYPE(PDerived, nlohmann_json_options(nlohmann_json_base(PBase), nlohmann_json_defaults), pd)
+struct POnly { int po = 3; };
+NLOHMANN_JSON_TYPE(POnly, options(nlohmann_json_only_serialize), po)
+struct PIntr { int pi = 4; NLOHMANN_JSON_TYPE(PIntr, nlohmann_json_options(nlohmann_json_intrusive, nlohmann_json_defaults), pi) };
+enum class PColor { red, green };
+NLOHMANN_JSON_ENUM(PColor, nlohmann_json_options(nlohmann_json_strict), (PColor::red, "red"), (PColor::green, "green"))
+struct PLamp
+{
+    enum class Mode { off, on };
+    NLOHMANN_JSON_ENUM(Mode, nlohmann_json_options(nlohmann_json_intrusive), (Mode::off, "off"), (Mode::on, "on"))
+};
+// short and long spellings mixed, here without the user macros
+#undef defaults
+#undef only_serialize
+#undef strict
+#undef intrusive
+#undef base
+struct PMixed : PBase { int pm = 5; NLOHMANN_JSON_TYPE(PMixed, options(nlohmann_json_base(PBase), defaults, nlohmann_json_intrusive), pm) };
+
 struct Base { int base_val = 5; };
 NLOHMANN_JSON_TYPE(Base, base_val)
 
@@ -74,6 +103,22 @@ int main()
     assert(json(NoOpts{}).dump() == R"({"a":1})" && json::parse(R"({"a":3})").get<NoOpts>().a == 3);
     assert(json(NoMembers{}).dump() == "{}");
     assert(json(Plain::y).dump() == R"("y")" && json::parse(R"("y")").get<Plain>() == Plain::y);
+    assert(json(PDerived{}).dump() == R"({"pb":1,"pd":2})");
+    assert(json::parse(R"({"pd":7})").get<PDerived>().pd == 7 && json::parse("{}").get<PBase>().pb == 1);
+    assert(json(POnly{}).dump() == R"({"po":3})" && (!nlohmann::detail::has_from_json<json, POnly>::value));
+    assert(json::parse("{}").get<PIntr>().pi == 4);
+    assert(json(PLamp::Mode::on).dump() == R"("on")" && json::parse(R"("off")").get<PLamp::Mode>() == PLamp::Mode::off);
+    assert(json::parse(R"({"pb":9})").get<PMixed>().pb == 9 && json::parse("{}").get<PMixed>().pm == 5);
+    bool pthrew = false;
+    try
+    {
+        static_cast<void>(json::parse(R"("blue")").get<PColor>());
+    }
+    catch (const json::exception&)
+    {
+        pthrew = true;
+    }
+    assert(pthrew);
     assert(options(1) == 2);  // the user's macro still works
     return 0;
 }
