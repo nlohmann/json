@@ -191,6 +191,12 @@ template<typename BasicJsonType, typename T>
 struct write_bound<BasicJsonType, T, write_kind::unsigned_integer> : std::integral_constant<std::size_t, 25> {};
 template<typename BasicJsonType, typename T>
 struct write_bound<BasicJsonType, T, write_kind::floating> : std::integral_constant<std::size_t, 64> {};
+/// a short std::array of bounded elements: "[", each element with its comma, "]"
+/// (canada's points: one room check per point instead of one per number)
+template<typename BasicJsonType, typename T, std::size_t N>
+struct write_bound<BasicJsonType, std::array<T, N>, write_kind::sequence>
+: std::integral_constant < std::size_t, (write_bound<BasicJsonType, T>::value == 0 || N > 32) ? 0
+  : (N * (write_bound<BasicJsonType, T>::value + 1)) + 2 > {};
 #ifdef JSON_HAS_CPP_17
 template<typename BasicJsonType, typename T>
 struct write_bound<BasicJsonType, std::optional<T>, write_kind::optional>
@@ -456,6 +462,26 @@ class basic_json_writer<BasicJsonType>::cursor
     JSON_INTERNAL_SERIALIZER_INLINE void put(const T x, write_kind_tag<write_kind::floating> /*unused*/) noexcept
     {
         m_pos = write_double_at(m_pos, static_cast<double>(static_cast<number_float_t>(x)));
+    }
+    /// a std::array with a bound (see write_bound)
+    template<typename T, std::size_t N>
+    JSON_INTERNAL_SERIALIZER_INLINE void put(const std::array<T, N>& a, write_kind_tag<write_kind::sequence> /*unused*/)
+    {
+        char* const open = m_pos;
+        for (const auto& e : a)
+        {
+            *m_pos++ = ',';
+            put(e, kind<T>());
+        }
+        if (m_pos == open)
+        {
+            *m_pos++ = '[';
+        }
+        else
+        {
+            *open = '['; // was the first element's comma
+        }
+        *m_pos++ = ']';
     }
 #ifdef JSON_HAS_CPP_17
     template<typename T>

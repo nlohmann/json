@@ -308,6 +308,29 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
         CHECK(Json::write(OnlyEmptyBase{}) == "{}");
     }
 
+    SECTION("arrays of bounded elements")
+    {
+        using points = std::vector<std::array<double, 2>>;
+        const points ps{{{0.5, -1.25}}, {{1e21, 5e-324}}, {{-0.0, 0.0}}};
+        CHECK(Json::write(ps) == Json(ps).dump());
+        const std::array<std::array<int, 3>, 2> nested{{{{1, -2, 3}}, {{std::numeric_limits<int>::min(), 0, 7}}}};
+        CHECK(Json::write(nested) == Json(nested).dump());
+        const std::array<int, 0> none{};
+        CHECK(Json::write(none) == "[]");
+        CHECK(Json::write(std::vector<std::array<bool, 0>>(2)) == "[[],[]]");
+        const std::array<std::string, 2> strings{{"a", "b\n"}};
+        CHECK(Json::write(strings) == Json(strings).dump());
+        std::vector<std::array<std::uint64_t, 4>> many(3000);
+        for (std::size_t i = 0; i < many.size(); ++i)
+        {
+            many[i] = {{i, std::numeric_limits<std::uint64_t>::max() - i, i * i, 0}};
+        }
+        CHECK(Json::write(many) == Json(many).dump());
+        CHECK(nlohmann::detail::write_bound<Json, std::array<double, 2>>::value == 2 * 65 + 2);
+        CHECK(nlohmann::detail::write_bound<Json, std::array<std::string, 2>>::value == 0);
+        CHECK(nlohmann::detail::write_bound<Json, std::array<int, 33>>::value == 0);
+    }
+
     SECTION("standard types at the top level")
     {
         CHECK(Json::write(nullptr) == "null");
