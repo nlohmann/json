@@ -3321,8 +3321,12 @@ JSON_HEDLEY_DIAGNOSTIC_POP
 #define NLOHMANN_JSON_OPT_nlohmann_json_strict ::nlohmann::detail::define_type_opt_strict
 #define NLOHMANN_JSON_OPT_nlohmann_json_intrusive ::nlohmann::detail::define_type_opt_intrusive
 #define NLOHMANN_JSON_OPT_nlohmann_json_base(...) ::nlohmann::detail::define_type_opt_base<__VA_ARGS__>
+// MSVC's traditional preprocessor drops the comma before an empty __VA_ARGS__, so an
+// empty options() would reach NLOHMANN_JSON_PASTE as one argument; the empty macro in
+// front of __VA_ARGS__ keeps the argument (expanding to nothing) on every preprocessor
+#define NLOHMANN_JSON_DT_NOTHING()
 #define NLOHMANN_JSON_DT_OPTION(o) , NLOHMANN_JSON_OPT_ ## o
-#define NLOHMANN_JSON_DT_OPTIONS(...) ::nlohmann::detail::define_type_options_of<void NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_OPTION, __VA_ARGS__))>::type
+#define NLOHMANN_JSON_DT_OPTIONS(...) ::nlohmann::detail::define_type_options_of<void NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_OPTION, NLOHMANN_JSON_DT_NOTHING() __VA_ARGS__))>::type
 
 // ---- counting: up to 64 members, with or without options ---------------------------
 // NLOHMANN_JSON_PASTE of macro_scope.hpp takes 63 arguments and NLOHMANN_JSON_TYPE_BODY
@@ -3421,7 +3425,7 @@ JSON_HEDLEY_DIAGNOSTIC_POP
 #define NLOHMANN_JSON_DT_DEF_base(...)
 #define NLOHMANN_JSON_DT_DEF_
 #define NLOHMANN_JSON_DT_DEF(o) NLOHMANN_JSON_DT_DEF_ ## o
-#define NLOHMANN_JSON_DT_HAS_DEFAULTS_(...) NLOHMANN_JSON_DT_CHECK(NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_DEF, __VA_ARGS__)))
+#define NLOHMANN_JSON_DT_HAS_DEFAULTS_(...) NLOHMANN_JSON_DT_CHECK(NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_DEF, NLOHMANN_JSON_DT_NOTHING() __VA_ARGS__)))
 #define NLOHMANN_JSON_DT_HAS_DEFAULTS(Options) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_HAS_DEFAULTS_ Options)
 // the selected per-member macro is computed before NLOHMANN_JSON_DT_PASTE runs: MSVC's
 // traditional preprocessor miscounts a PASTE nested in PASTE's arguments
@@ -3443,7 +3447,7 @@ JSON_HEDLEY_DIAGNOSTIC_POP
 #define NLOHMANN_JSON_DT_INTR_base(...)
 #define NLOHMANN_JSON_DT_INTR_
 #define NLOHMANN_JSON_DT_INTR(o) NLOHMANN_JSON_DT_INTR_ ## o
-#define NLOHMANN_JSON_DT_HAS_INTRUSIVE_(...) NLOHMANN_JSON_DT_CHECK(NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_INTR, __VA_ARGS__)))
+#define NLOHMANN_JSON_DT_HAS_INTRUSIVE_(...) NLOHMANN_JSON_DT_CHECK(NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_DT_INTR, NLOHMANN_JSON_DT_NOTHING() __VA_ARGS__)))
 #define NLOHMANN_JSON_DT_HAS_INTRUSIVE(Options) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_HAS_INTRUSIVE_ Options)
 #define NLOHMANN_JSON_DT_FRIEND_0 inline
 #define NLOHMANN_JSON_DT_FRIEND_1 friend

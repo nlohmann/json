@@ -70,12 +70,12 @@ struct T
 int main()
 {
 #if JSON_MISUSE_CASE == 0
-    static_cast<void>(nlohmann::json(json_misuse::T{}));
+    static_cast<void>(nlohmann::json(json_misuse::T {}));
     static_cast<void>(nlohmann::json::parse("{}").get<json_misuse::T>());
     static_cast<void>(nlohmann::json(json_misuse::U{}));
     static_cast<void>(nlohmann::json(json_misuse::U::E::x));
 #elif JSON_MISUSE_CASE == 1 || JSON_MISUSE_CASE == 5 || JSON_MISUSE_CASE == 6
-    static_cast<void>(nlohmann::json(json_misuse::T{}));                     // writes only
+    static_cast<void>(nlohmann::json(json_misuse::T {}));                    // writes only
 #elif JSON_MISUSE_CASE == 2
     static_cast<void>(nlohmann::json::parse("{}").get<json_misuse::T>());    // reads only
 #elif JSON_MISUSE_CASE == 3

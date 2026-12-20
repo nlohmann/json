@@ -267,7 +267,9 @@ template<typename E> std::string from(const std::string& in, int mode)
 std::string strip_outer(std::string s);
 std::string strip_outer(std::string s)
 {
-    for (const std::string t : {"NewOuter::", "OldOuter::"})
+    for (const std::string t :
+            {"NewOuter::", "OldOuter::"
+            })
     {
         for (auto p = s.find(t); p != std::string::npos; p = s.find(t))
         {
@@ -286,7 +288,10 @@ template<typename Old, typename New> void compare_enums(int values, const std::v
     }
     for (const auto& in : inputs)
     {
-        for (int mode : {0, 1, 2})
+        for (int mode :
+                {
+                    0, 1, 2
+                })
         {
             CAPTURE(in)
             CAPTURE(mode)

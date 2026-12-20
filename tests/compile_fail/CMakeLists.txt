@@ -15,6 +15,7 @@ set(json_misuse_cases
 add_executable(test-compile_fail_json_type_macro_0 json_type_macro_misuse.cpp)
 target_compile_definitions(test-compile_fail_json_type_macro_0 PRIVATE JSON_MISUSE_CASE=0)
 target_compile_features(test-compile_fail_json_type_macro_0 PRIVATE cxx_std_11)
+target_compile_options(test-compile_fail_json_type_macro_0 PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
 target_link_libraries(test-compile_fail_json_type_macro_0 PRIVATE ${NLOHMANN_JSON_TARGET_NAME})
 add_test(NAME test-compile_fail_json_type_macro_0 COMMAND test-compile_fail_json_type_macro_0)
 
@@ -25,6 +26,7 @@ foreach(entry ${json_misuse_cases})
     add_executable(${target} EXCLUDE_FROM_ALL json_type_macro_misuse.cpp)
     target_compile_definitions(${target} PRIVATE JSON_MISUSE_CASE=${misuse_case})
     target_compile_features(${target} PRIVATE cxx_std_11)
+    target_compile_options(${target} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
     target_link_libraries(${target} PRIVATE ${NLOHMANN_JSON_TARGET_NAME})
     add_test(NAME ${target}
         COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${target} --config $<CONFIG>
