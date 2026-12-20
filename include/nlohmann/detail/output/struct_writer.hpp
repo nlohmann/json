@@ -467,21 +467,22 @@ class basic_json_writer<BasicJsonType>::cursor
     template<typename T, std::size_t N>
     JSON_INTERNAL_SERIALIZER_INLINE void put(const std::array<T, N>& a, write_kind_tag<write_kind::sequence> /*unused*/)
     {
-        char* const open = m_pos;
-        for (const auto& e : a)
+        *m_pos++ = '[';
+        put_elements(a, std::integral_constant < bool, N == 0 > ());
+        *m_pos++ = ']';
+    }
+    template<typename T, std::size_t N>
+    JSON_INTERNAL_SERIALIZER_INLINE void put_elements(const std::array<T, N>& /*unused*/, std::true_type /*empty*/) noexcept {}
+    template<typename T, std::size_t N>
+    JSON_INTERNAL_SERIALIZER_INLINE void put_elements(const std::array<T, N>& a, std::false_type /*empty*/)
+    {
+        auto it = a.begin();
+        put(*it, kind<T>());
+        for (++it; it != a.end(); ++it)
         {
             *m_pos++ = ',';
-            put(e, kind<T>());
+            put(*it, kind<T>());
         }
-        if (m_pos == open)
-        {
-            *m_pos++ = '[';
-        }
-        else
-        {
-            *open = '['; // was the first element's comma
-        }
-        *m_pos++ = ']';
     }
 #ifdef JSON_HAS_CPP_17
     template<typename T>
