@@ -5194,10 +5194,32 @@ using detect_capacity = decltype(std::declval<const T&>().capacity());
 template<typename T>
 struct has_capacity : std::integral_constant<bool, is_detected<detect_capacity, T>::value> {};
 
-// a naive helper to check if a type is an ordered_map (exploits the fact that
-// ordered_map inherits capacity() from std::vector)
+template<typename T>
+using detect_at_key = decltype(std::declval<const T&>().at(std::declval<const typename T::key_type&>()));
+
+// whether the object type T enumerates its members sorted by key, so that the
+// order of two objects with the same keys follows from the keys alone. That
+// takes a comparator (key_comp(): std::map, boost::container::flat_map,
+// absl::btree_map) that is the same in every instance (an empty key_compare;
+// a stateful one may order two objects differently) and unique keys (at();
+// a std::multimap keeps equivalent keys in insertion order).
+// nlohmann::ordered_map has a key_compare, but no key_comp(). The traits only
+// look at declarations, as they are used while basic_json is incomplete.
+template<typename T>
+struct is_key_sorted_map : std::integral_constant < bool,
+    is_detected<detect_key_comp, T>::value&&
+    std::is_empty<detected_t<detect_key_compare, T>>::value&&
+    is_detected<detect_at_key, T>::value > {};
+
+// whether the object type T keeps its members in insertion order; a naive
+// helper that exploits the fact that ordered_map inherits capacity() from
+// std::vector. A vector-backed map sorted by key (boost::container::flat_map)
+// has capacity() as well, so the sorted ones are excluded first. An object
+// type that is neither (a hash map, say) enumerates its members in an
+// unspecified order, and its members are found by key with find().
 template <typename T>
-struct is_ordered_map : has_capacity<T> {};
+struct is_ordered_map : std::integral_constant < bool,
+    has_capacity<T>::value && !is_key_sorted_map<T>::value > {};
 
 template<typename T>
 using detect_less = decltype(std::declval<const T&>() < std::declval<const T&>());
@@ -43667,9 +43689,12 @@ public:
         // Equality then finds the entry by its key; an ordering,
         // or an object type that compares its entries in
         // sequence (ordered_map), is decided by the key itself.
+        // So is equality of an object type sorted by key: two
+        // such objects with the same keys enumerate them in the
+        // same order, so differing keys mean differing objects.
         // A ternary keeps this a compile-time constant without
         // triggering MSVC C4127 as an if would.
-        const auto found = (!Ordered && !detail::is_ordered_map<object_t>::value)
+        const auto found = (!Ordered && !detail::is_ordered_map<object_t>::value && !detail::is_key_sorted_map<object_t>::value)
         ? rhs_object.find(key) : rhs_object.cend();
         // the object's comparator may find an entry whose
         // key is only equivalent, not equal, to this one
@@ -48729,19 +48754,18 @@ public:
     /// @note object equality ignores member order (RFC 6902, Section 4.6)
     static bool patch_test_equal(const_reference lhs, const_reference rhs)
     {
-        return patch_test_equal_dispatch<equal_bounded_containers::value>(lhs, rhs, equal_bounded_containers {});
+        return patch_test_equal_dispatch(lhs, rhs, detail::is_key_sorted_map<object_t> {});
     }
 
-    template<bool StandardContainers>
-    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*standard containers*/)
+    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*sorted by key*/)
     {
-        // std::map orders its members by key, so operator== already ignores
+        // an object type sorted by key (std::map, say) enumerates two objects
+        // with the same keys in the same order, so operator== already ignores
         // insertion order; it also bounds its own recursion depth
         return lhs == rhs;
     }
 
-    template<bool StandardContainers>
-    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other containers*/)
+    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other object types*/)
     {
         return equal_dispatch<true>(lhs, rhs, std::false_type {});
     }

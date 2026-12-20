@@ -2186,9 +2186,12 @@ public:
         // Equality then finds the entry by its key; an ordering,
         // or an object type that compares its entries in
         // sequence (ordered_map), is decided by the key itself.
+        // So is equality of an object type sorted by key: two
+        // such objects with the same keys enumerate them in the
+        // same order, so differing keys mean differing objects.
         // A ternary keeps this a compile-time constant without
         // triggering MSVC C4127 as an if would.
-        const auto found = (!Ordered && !detail::is_ordered_map<object_t>::value)
+        const auto found = (!Ordered && !detail::is_ordered_map<object_t>::value && !detail::is_key_sorted_map<object_t>::value)
                            ? rhs_object.find(key) : rhs_object.cend();
         // the object's comparator may find an entry whose
         // key is only equivalent, not equal, to this one
@@ -7248,19 +7251,18 @@ public:
     /// @note object equality ignores member order (RFC 6902, Section 4.6)
     static bool patch_test_equal(const_reference lhs, const_reference rhs)
     {
-        return patch_test_equal_dispatch<equal_bounded_containers::value>(lhs, rhs, equal_bounded_containers {});
+        return patch_test_equal_dispatch(lhs, rhs, detail::is_key_sorted_map<object_t> {});
     }
 
-    template<bool StandardContainers>
-    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*standard containers*/)
+    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*sorted by key*/)
     {
-        // std::map orders its members by key, so operator== already ignores
+        // an object type sorted by key (std::map, say) enumerates two objects
+        // with the same keys in the same order, so operator== already ignores
         // insertion order; it also bounds its own recursion depth
         return lhs == rhs;
     }
 
-    template<bool StandardContainers>
-    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other containers*/)
+    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other object types*/)
     {
         return equal_dispatch<true>(lhs, rhs, std::false_type {});
     }
