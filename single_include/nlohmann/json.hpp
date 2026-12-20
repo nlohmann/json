@@ -49957,13 +49957,20 @@ struct formatter<nlohmann::NLOHMANN_BASIC_JSON_TPL, char> // NOLINT(cert-dcl58-c
 
         // [width] - repurposed here to pick the indent size for pretty-printing,
         // e.g. "{:2}" or "{:#2}" pretty-print with an indent of 2; a width without
-        // '#' implies pretty-printing since an indent otherwise has no meaning
+        // '#' implies pretty-printing since an indent otherwise has no meaning;
+        // a width that does not fit in int is rejected like other invalid specs
         if (it != end && *it >= '1' && *it <= '9')
         {
             indent = 0;
             while (it != end && *it >= '0' && *it <= '9')
             {
-                indent = (indent * 10) + (*it - '0');
+                const int digit = *it - '0';
+                // check before multiplying, so the check itself cannot overflow
+                if (indent > ((std::numeric_limits<int>::max)() - digit) / 10)
+                {
+                    JSON_THROW(format_error("invalid format args for nlohmann::json"));
+                }
+                indent = (indent * 10) + digit;
                 ++it;
             }
         }

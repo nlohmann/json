@@ -1,5 +1,6 @@
 #include <cassert>
 #include <fmt/format.h>
+#include <limits>
 #include <nlohmann/json.hpp>
 
 // A fmt::formatter<nlohmann::json> specialization mirroring std::formatter<basic_json>
@@ -44,13 +45,20 @@ struct fmt::formatter<nlohmann::json>
         }
 
         // [width] - repurposed here to pick the indent size; a width without '#'
-        // implies pretty-printing since an indent otherwise has no meaning
+        // implies pretty-printing since an indent otherwise has no meaning;
+        // a width that does not fit in int is rejected like other invalid specs (needs <limits>)
         if (it != end && *it >= '1' && *it <= '9')
         {
             indent = 0;
             while (it != end && *it >= '0' && *it <= '9')
             {
-                indent = (indent * 10) + (*it - '0');
+                const int digit = *it - '0';
+                // check before multiplying, so the check itself cannot overflow
+                if (indent > ((std::numeric_limits<int>::max)() - digit) / 10)
+                {
+                    throw fmt::format_error("invalid format args for nlohmann::json");
+                }
+                indent = (indent * 10) + digit;
                 ++it;
             }
         }
@@ -85,6 +93,19 @@ int main()
     try
     {
         (void)fmt::vformat("{:x}", fmt::make_format_args(j));
+    }
+    catch (const fmt::format_error&)
+    {
+        threw = true;
+    }
+    assert(threw);
+
+    // a width that does not fit in int is rejected, too (#6265); INT_MAX itself is accepted
+    assert(fmt::format("{:2147483647}", nlohmann::json(1)) == "1");
+    threw = false;
+    try
+    {
+        (void)fmt::vformat("{:2147483648}", fmt::make_format_args(j));
     }
     catch (const fmt::format_error&)
     {
