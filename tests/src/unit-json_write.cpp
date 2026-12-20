@@ -106,6 +106,63 @@ NLOHMANN_JSON_TYPE(OnStringBase, options(base(StringBase)), z)
 struct OnlyStringBase : StringBase {};
 NLOHMANN_JSON_TYPE(OnlyStringBase, options(base(StringBase)))
 
+// repeated names: json keeps the last value of a key, so these types are written as
+// to_json() builds them; the others in declaration order (the order shows the path)
+struct Shadows : NewBase
+{
+    int a = 7;
+    int base_val = 8;
+};
+NLOHMANN_JSON_TYPE(Shadows, options(base(NewBase)), a, base_val)
+
+struct ShadowsTwoLevels : OnBase
+{
+    int b = 9;
+    int x = 10;
+};
+NLOHMANN_JSON_TYPE(ShadowsTwoLevels, options(base(OnBase)), b, x)
+
+struct ListedTwice
+{
+    int b = 1;
+    int a = 2;
+};
+NLOHMANN_JSON_TYPE(ListedTwice, b, a, (b, "b"))
+
+struct NamedLikeAnother
+{
+    int b = 1;
+    int a = 2;
+};
+NLOHMANN_JSON_TYPE(NamedLikeAnother, b, (a, "b"))
+
+struct IntrusiveShadows : NewBase
+{
+    NLOHMANN_JSON_TYPE(IntrusiveShadows, options(intrusive, base(NewBase)), base_val)
+  private:
+    int base_val = 11;
+};
+
+struct DeclarationOrder
+{
+    int b = 1;
+    int a = 2;
+};
+NLOHMANN_JSON_TYPE(DeclarationOrder, b, (a, "c"))
+
+struct DeclarationOrderOnBase : DeclarationOrder
+{
+    int z = 3;
+};
+NLOHMANN_JSON_TYPE(DeclarationOrderOnBase, options(base(DeclarationOrder)), z)
+
+struct DeclarationOrderOnEmptyBase : OnlyEmptyBase
+{
+    int b = 1;
+    int a = 2;
+};
+NLOHMANN_JSON_TYPE(DeclarationOrderOnEmptyBase, options(base(OnlyEmptyBase)), b, a)
+
 // written through to_json() (the frozen macros generate no write_json())
 struct Legacy
 {
@@ -282,6 +339,25 @@ using kind_of = nlohmann::detail::write_kind_of<nlohmann::json, T>;
 using nlohmann::detail::write_kind;
 }  // namespace
 
+TEST_CASE("the check of repeated names")
+{
+    using nlohmann::detail::define_type_names_repeat;
+    using nlohmann::detail::define_type_name;
+    static_assert(!define_type_names_repeat<void, void>(0), "");
+    static_assert(!define_type_names_repeat<void, void>(0, "a", "b", "ab", ""), "");
+    static_assert(define_type_names_repeat<void, void>(0, "a", "b", "a"), "");
+    static_assert(define_type_names_repeat<void, void>(0, "", "x", ""), "");
+    static_assert(!define_type_names_repeat<json_write_test::NewBase, void>(0, "y"), "");
+    static_assert(define_type_names_repeat<json_write_test::NewBase, void>(0, "y", "base_val"), "");
+    static_assert(!define_type_names_repeat<json_write_test::OnlyEmptyBase, void>(0, "x"), "");
+    // a base without generated names may have any key
+    static_assert(define_type_names_repeat<json_write_test::NullBase, void>(0, "y"), "");
+    // a key that is not a string literal may be any name
+    static_assert(!define_type_names_repeat<void, void>(0, define_type_name(0)), "");
+    static_assert(define_type_names_repeat<void, void>(0, define_type_name(0), "a"), "");
+    CHECK(true);
+}
+
 TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nlohmann::ordered_json)
 {
     using namespace json_write_test; // NOLINT(google-build-using-namespace)
@@ -306,6 +382,23 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
 #endif
         CHECK(Json::write(EmptyBase {}) == "{}");
         CHECK(Json::write(OnlyEmptyBase{}) == "{}");
+    }
+
+    SECTION("repeated names")
+    {
+        CHECK(written<Json>(Shadows{}) == Json(Shadows{}).dump());
+        CHECK(written<Json>(ShadowsTwoLevels{}) == Json(ShadowsTwoLevels{}).dump());
+        CHECK(written<Json>(ListedTwice{}) == Json(ListedTwice{}).dump());
+        CHECK(written<Json>(NamedLikeAnother{}) == Json(NamedLikeAnother{}).dump());
+        CHECK(written<Json>(IntrusiveShadows{}) == Json(IntrusiveShadows{}).dump());
+        CHECK(Json::write(Shadows{}).find("\"base_val\":8") != std::string::npos);
+        CHECK(Json::write(NamedLikeAnother{}) == R"({"b":2})");
+        CHECK(Json::write(std::vector<Shadows>(2)) == Json(std::vector<Shadows>(2)).dump());
+
+        // distinct names take the direct path, in declaration order also with json
+        CHECK(Json::write(DeclarationOrder{}) == R"({"b":1,"c":2})");
+        CHECK(Json::write(DeclarationOrderOnBase{}) == R"({"b":1,"c":2,"z":3})");
+        CHECK(Json::write(DeclarationOrderOnEmptyBase{}) == R"({"b":1,"a":2})");
     }
 
     SECTION("arrays of bounded elements")

@@ -3402,6 +3402,11 @@ JSON_HEDLEY_DIAGNOSTIC_POP
 #define NLOHMANN_JSON_DT_WR_1(km) NLOHMANN_JSON_DT_WR_NAMED km
 #define NLOHMANN_JSON_DT_WR_NAMED(m, key) nlohmann_json_c.member_named(key, nlohmann_json_t.m);
 #define NLOHMANN_JSON_DT_WR(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_WR_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
+// write_json, the names for the check of repeated names: ", name" per member
+#define NLOHMANN_JSON_DT_NAME_0(m) , ::nlohmann::detail::define_type_name(#m)
+#define NLOHMANN_JSON_DT_NAME_1(km) NLOHMANN_JSON_DT_NAME_NAMED km
+#define NLOHMANN_JSON_DT_NAME_NAMED(m, key) , ::nlohmann::detail::define_type_name(key)
+#define NLOHMANN_JSON_DT_NAME(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_NAME_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 #define NLOHMANN_JSON_DT_WR_TEMPLATE template<typename Writer, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_json_writer<Writer>::value, int> = 0>
 
 // from_json, one member: today's NLOHMANN_JSON_FROM(_WITH_NAME), or with defaults
@@ -3492,9 +3497,19 @@ JSON_HEDLEY_DIAGNOSTIC_POP
         NLOHMANN_JSON_DT_DEFAULT_OBJ(Type, Options) \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_FROM_ALL(NLOHMANN_JSON_DT_FROM_SEL(Options), __VA_ARGS__)) \
     } \
+    template<typename nlohmann_json_tag, ::nlohmann::detail::enable_if_t<std::is_same<nlohmann_json_tag, ::nlohmann::detail::define_type_tag<Type> >::value, int> = 0> \
+    Friend constexpr bool nlohmann_json_has_name(nlohmann_json_tag /*unused*/, const char* nlohmann_json_s) noexcept \
+    { \
+        return ::nlohmann::detail::define_type_has_name<typename NLOHMANN_JSON_DT_OPTS(Options)::opt_base, nlohmann_json_tag>(nlohmann_json_s, 0 NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_NAME, __VA_ARGS__))); \
+    } \
     NLOHMANN_JSON_DT_WR_TEMPLATE Friend void write_json(Writer& nlohmann_json_w, const Type& nlohmann_json_t) \
     { \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
+        constexpr bool nlohmann_json_repeats = ::nlohmann::detail::define_type_names_repeat<typename nlohmann_json_options::opt_base, Writer>(0 NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_NAME, __VA_ARGS__))); \
+        if (::nlohmann::detail::define_type_write_whole(std::integral_constant<bool, nlohmann_json_repeats> {}, nlohmann_json_w, nlohmann_json_t)) \
+        { \
+            return; \
+        } \
         typename Writer::cursor nlohmann_json_c(nlohmann_json_w); \
         const std::size_t nlohmann_json_o = nlohmann_json_c.object_begin(); \
         if (::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t)) \
@@ -3523,6 +3538,11 @@ JSON_HEDLEY_DIAGNOSTIC_POP
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
         ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
+    } \
+    template<typename nlohmann_json_tag, ::nlohmann::detail::enable_if_t<std::is_same<nlohmann_json_tag, ::nlohmann::detail::define_type_tag<Type> >::value, int> = 0> \
+    Friend constexpr bool nlohmann_json_has_name(nlohmann_json_tag /*unused*/, const char* nlohmann_json_s) noexcept \
+    { \
+        return ::nlohmann::detail::define_type_has_name<typename NLOHMANN_JSON_DT_OPTS(Options)::opt_base, nlohmann_json_tag>(nlohmann_json_s, 0); \
     } \
     NLOHMANN_JSON_DT_WR_TEMPLATE Friend void write_json(Writer& nlohmann_json_w, const Type& nlohmann_json_t) \
     { \
@@ -9352,6 +9372,110 @@ JSON_INTERNAL_SERIALIZER_INLINE bool define_type_write_base(std::false_type /*no
 
 template<typename Options>
 using define_type_has_base = std::integral_constant < bool, !std::is_void<typename Options::opt_base>::value >;
+
+// ---- member names (struct writer) ----------------------------------------------
+// json keeps a key once: a member that shadows a base member, or a member listed twice,
+// gives one key. The struct writer would write it twice, so write_json() checks at compile
+// time that the names of a type and its bases are distinct, and otherwise writes the value
+// that to_json() builds. A name the check can't read (a key that is not a string literal)
+// and a base without generated names count as matching every name.
+template<typename T> struct define_type_tag {};
+
+template<std::size_t N>
+constexpr const char* define_type_name(const char (&s)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    return s;
+}
+template<typename Key>
+constexpr const char* define_type_name(const Key& /*unused*/) noexcept
+{
+    return nullptr;
+}
+
+constexpr bool define_type_same_name(const char* a, const char* b) noexcept
+{
+    return a == nullptr || b == nullptr || (*a == *b && (*a == '\0' || define_type_same_name(a + 1, b + 1)));
+}
+
+constexpr bool define_type_name_in(const char* /*unused*/) noexcept
+{
+    return false;
+}
+template<typename... Names>
+constexpr bool define_type_name_in(const char* s, const char* n, Names... names) noexcept
+{
+    return define_type_same_name(s, n) || define_type_name_in(s, names...);
+}
+
+// is s one of the names of T or its bases (ADL finds the function the macros generate)
+template<typename T, typename = void>
+struct define_type_has_names : std::false_type {};
+template<typename T>
+struct define_type_has_names < T, decltype(static_cast<void>(nlohmann_json_has_name(define_type_tag<T> {}, nullptr))) > :
+std::true_type {};
+
+template<typename Base, typename = void>
+struct define_type_base_names // a base without generated names: any name may be one of its keys
+{
+    static constexpr bool has(const char* /*unused*/) noexcept
+    {
+        return true;
+    }
+};
+template<>
+struct define_type_base_names<void, void> // no base
+{
+    static constexpr bool has(const char* /*unused*/) noexcept
+    {
+        return false;
+    }
+};
+template<typename Base>
+struct define_type_base_names<Base, typename std::enable_if<define_type_has_names<Base>::value>::type>
+{
+    static constexpr bool has(const char* s) noexcept
+    {
+        return nlohmann_json_has_name(define_type_tag<Base> {}, s);
+    }
+};
+
+// (s, 0, names...): is s a name of the type or of its bases (Context only makes the call
+// dependent, so that nothing is evaluated for a type whose write_json() is never used)
+template<typename Base, typename Context, typename... Names>
+constexpr bool define_type_has_name(const char* s, int /*unused*/, Names... names) noexcept
+{
+    return define_type_name_in(s, names...) || define_type_base_names<Base>::has(s);
+}
+
+// do the names repeat, or repeat a name of the bases
+template<typename Base>
+constexpr bool define_type_repeats() noexcept
+{
+    return false;
+}
+template<typename Base, typename... Names>
+constexpr bool define_type_repeats(const char* n, Names... names) noexcept
+{
+    return define_type_name_in(n, names...) || define_type_base_names<Base>::has(n) || define_type_repeats<Base>(names...);
+}
+template<typename Base, typename Context, typename... Names>
+constexpr bool define_type_names_repeat(int /*unused*/, Names... names) noexcept
+{
+    return define_type_repeats<Base>(names...);
+}
+
+// write_json() of a type whose names repeat: the value to_json() builds
+template<typename Writer, typename T>
+bool define_type_write_whole(std::true_type /*names repeat*/, Writer& w, const T& t)
+{
+    w.value(typename Writer::basic_json_type(t));
+    return true;
+}
+template<typename Writer, typename T>
+JSON_INTERNAL_SERIALIZER_INLINE bool define_type_write_whole(std::false_type /*names repeat*/, Writer& /*unused*/, const T& /*unused*/) noexcept
+{
+    return false;
+}
 
 // ---- enums ----------------------------------------------------------------------
 // a value without a mapping: today's NLOHMANN_JSON_SERIALIZE_ENUM takes the first pair,

@@ -131,6 +131,110 @@ JSON_INTERNAL_SERIALIZER_INLINE bool define_type_write_base(std::false_type /*no
 template<typename Options>
 using define_type_has_base = std::integral_constant < bool, !std::is_void<typename Options::opt_base>::value >;
 
+// ---- member names (struct writer) ----------------------------------------------
+// json keeps a key once: a member that shadows a base member, or a member listed twice,
+// gives one key. The struct writer would write it twice, so write_json() checks at compile
+// time that the names of a type and its bases are distinct, and otherwise writes the value
+// that to_json() builds. A name the check can't read (a key that is not a string literal)
+// and a base without generated names count as matching every name.
+template<typename T> struct define_type_tag {};
+
+template<std::size_t N>
+constexpr const char* define_type_name(const char (&s)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    return s;
+}
+template<typename Key>
+constexpr const char* define_type_name(const Key& /*unused*/) noexcept
+{
+    return nullptr;
+}
+
+constexpr bool define_type_same_name(const char* a, const char* b) noexcept
+{
+    return a == nullptr || b == nullptr || (*a == *b && (*a == '\0' || define_type_same_name(a + 1, b + 1)));
+}
+
+constexpr bool define_type_name_in(const char* /*unused*/) noexcept
+{
+    return false;
+}
+template<typename... Names>
+constexpr bool define_type_name_in(const char* s, const char* n, Names... names) noexcept
+{
+    return define_type_same_name(s, n) || define_type_name_in(s, names...);
+}
+
+// is s one of the names of T or its bases (ADL finds the function the macros generate)
+template<typename T, typename = void>
+struct define_type_has_names : std::false_type {};
+template<typename T>
+struct define_type_has_names < T, decltype(static_cast<void>(nlohmann_json_has_name(define_type_tag<T> {}, nullptr))) > :
+std::true_type {};
+
+template<typename Base, typename = void>
+struct define_type_base_names // a base without generated names: any name may be one of its keys
+{
+    static constexpr bool has(const char* /*unused*/) noexcept
+    {
+        return true;
+    }
+};
+template<>
+struct define_type_base_names<void, void> // no base
+{
+    static constexpr bool has(const char* /*unused*/) noexcept
+    {
+        return false;
+    }
+};
+template<typename Base>
+struct define_type_base_names<Base, typename std::enable_if<define_type_has_names<Base>::value>::type>
+{
+    static constexpr bool has(const char* s) noexcept
+    {
+        return nlohmann_json_has_name(define_type_tag<Base> {}, s);
+    }
+};
+
+// (s, 0, names...): is s a name of the type or of its bases (Context only makes the call
+// dependent, so that nothing is evaluated for a type whose write_json() is never used)
+template<typename Base, typename Context, typename... Names>
+constexpr bool define_type_has_name(const char* s, int /*unused*/, Names... names) noexcept
+{
+    return define_type_name_in(s, names...) || define_type_base_names<Base>::has(s);
+}
+
+// do the names repeat, or repeat a name of the bases
+template<typename Base>
+constexpr bool define_type_repeats() noexcept
+{
+    return false;
+}
+template<typename Base, typename... Names>
+constexpr bool define_type_repeats(const char* n, Names... names) noexcept
+{
+    return define_type_name_in(n, names...) || define_type_base_names<Base>::has(n) || define_type_repeats<Base>(names...);
+}
+template<typename Base, typename Context, typename... Names>
+constexpr bool define_type_names_repeat(int /*unused*/, Names... names) noexcept
+{
+    return define_type_repeats<Base>(names...);
+}
+
+// write_json() of a type whose names repeat: the value to_json() builds
+template<typename Writer, typename T>
+bool define_type_write_whole(std::true_type /*names repeat*/, Writer& w, const T& t)
+{
+    w.value(typename Writer::basic_json_type(t));
+    return true;
+}
+template<typename Writer, typename T>
+JSON_INTERNAL_SERIALIZER_INLINE bool define_type_write_whole(std::false_type /*names repeat*/, Writer& /*unused*/, const T& /*unused*/) noexcept
+{
+    return false;
+}
+
 // ---- enums ----------------------------------------------------------------------
 // a value without a mapping: today's NLOHMANN_JSON_SERIALIZE_ENUM takes the first pair,
 // NLOHMANN_JSON_SERIALIZE_ENUM_STRICT throws (same exceptions, same messages)
