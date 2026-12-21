@@ -13,15 +13,22 @@
 #include <cstdint> // int64_t, uint64_t, uint8_t
 #include <cstring> // memcpy, memcmp
 #include <deque> // deque
+#include <forward_list> // forward_list
 #include <functional> // less
 #include <list> // list
 #include <map> // map
+#include <set> // set, multiset
 #include <string> // string, char_traits
+#include <tuple> // tuple, tuple_size, tuple_element, get
 #include <type_traits> // integral_constant, is_*
-#include <utility> // declval
+#include <unordered_map> // unordered_map
+#include <unordered_set> // unordered_set, unordered_multiset
+#include <utility> // declval, pair
+#include <valarray> // valarray
 #include <vector> // vector
 
 #include <nlohmann/detail/macro_scope.hpp>
+#include <nlohmann/detail/meta/cpp_future.hpp>
 #include <nlohmann/detail/meta/type_traits.hpp>
 #include <nlohmann/detail/output/text_at.hpp>
 #include <nlohmann/detail/value_t.hpp>
@@ -84,22 +91,48 @@ struct is_primary_serializer : std::false_type {};
 template<typename Serializer>
 struct is_primary_serializer<Serializer, typename Serializer::nlohmann_json_primary_adl_serializer> : std::true_type {};
 
+/// the standard containers that to_json() makes an array of, in their order
+/// (std::vector<bool> too: its own to_json() writes the same booleans)
 template<typename T> struct is_writer_sequence : std::false_type {};
 template<typename T, typename A> struct is_writer_sequence<std::vector<T, A>> : std::true_type {};
-template<typename A> struct is_writer_sequence<std::vector<bool, A>> : std::false_type {}; // (to_json() has its own overload)
 template<typename T, std::size_t N> struct is_writer_sequence<std::array<T, N>> : std::true_type {};
 template<typename T, typename A> struct is_writer_sequence<std::deque<T, A>> : std::true_type {};
 template<typename T, typename A> struct is_writer_sequence<std::list<T, A>> : std::true_type {};
+template<typename T, typename A> struct is_writer_sequence<std::forward_list<T, A>> : std::true_type {};
+template<typename T, typename C, typename A> struct is_writer_sequence<std::set<T, C, A>> : std::true_type {};
+template<typename T, typename C, typename A> struct is_writer_sequence<std::multiset<T, C, A>> : std::true_type {};
+template<typename T, typename H, typename E, typename A> struct is_writer_sequence<std::unordered_set<T, H, E, A>> : std::true_type {};
+template<typename T, typename H, typename E, typename A> struct is_writer_sequence<std::unordered_multiset<T, H, E, A>> : std::true_type {};
+template<typename T> struct is_writer_sequence<std::valarray<T>> : std::true_type {};
 
-/// std::map with string keys in their default order: an object in key order,
-/// which is also the order of json's std::map
+/// maps with string keys: an object in the map's order (for std::map with the
+/// default comparator, key order, which is also the order of json's std::map).
+/// Their keys are unique, so the object has no repeated names. (Multimaps,
+/// whose keys repeat, take the fallback.)
 template<typename StringType, typename T> struct is_writer_string_map : std::false_type {};
-template<typename StringType, typename V, typename A>
-struct is_writer_string_map<StringType, std::map<StringType, V, std::less<StringType>, A>> : std::true_type {};
-#ifdef JSON_HAS_CPP_14
-template<typename StringType, typename V, typename A>
-struct is_writer_string_map<StringType, std::map<StringType, V, std::less<>, A>> : std::true_type {};
-#endif
+template<typename StringType, typename V, typename C, typename A>
+struct is_writer_string_map<StringType, std::map<StringType, V, C, A>> : std::true_type {};
+template<typename StringType, typename V, typename H, typename E, typename A>
+struct is_writer_string_map<StringType, std::unordered_map<StringType, V, H, E, A>> : std::true_type {};
+
+/// a NUL-terminated string, which to_json() makes a string_t of: const char*,
+/// char* and char arrays (the writer is only used if string_t is std::string)
+template<typename T> struct is_writer_c_string : std::false_type {};
+template<> struct is_writer_c_string<const char*> : std::true_type {};
+template<> struct is_writer_c_string<char*> : std::true_type {};
+template<std::size_t N> struct is_writer_c_string<char[N]> : std::true_type {}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+
+/// an array of known size of anything but char (which is a string, see above)
+template<typename T>
+using is_writer_c_array = std::integral_constant < bool, std::is_array<T>::value && (std::extent<T>::value > 0) >;
+
+/// std::pair and std::tuple, which to_json() makes an array of, unless every
+/// element is a [string, value] array, which makes an object: written
+/// directly only if an element is a number, string, boolean or null, which
+/// rules that out (see write_kind_compute)
+template<typename T> struct is_writer_tuple : std::false_type {};
+template<typename T1, typename T2> struct is_writer_tuple<std::pair<T1, T2>> : std::true_type {};
+template<typename... Ts> struct is_writer_tuple<std::tuple<Ts...>> : std::true_type {};
 
 template<typename T> struct is_writer_optional : std::false_type {};
 #ifdef JSON_HAS_CPP_17
@@ -132,10 +165,33 @@ enum class write_kind : std::uint8_t
     unsigned_integer,  ///< as number_unsigned_t
     floating,          ///< as number_float_t (a double)
     string,            ///< string_t, std::string_view
+    c_string,          ///< const char*, char*, char arrays
     optional,          ///< std::optional
-    sequence,          ///< std::vector, std::array, std::deque, std::list
-    string_map         ///< std::map with string keys
+    sequence,          ///< standard containers that make an array (see is_writer_sequence)
+    c_array,           ///< arrays of known size (but not of char)
+    string_map,        ///< std::map and std::unordered_map with string keys
+    tuple              ///< std::pair, std::tuple with a plain element
 };
+
+template<typename BasicJsonType, typename T> struct write_kind_of;
+
+/// whether values of a kind are a number, string, boolean or null
+constexpr bool write_kind_is_plain(const write_kind k) noexcept
+{
+    return k >= write_kind::null && k <= write_kind::c_string;
+}
+
+/// whether one of the types is written as a number, string, boolean or null
+template<typename BasicJsonType, typename... Ts> struct write_has_plain : std::false_type {};
+template<typename BasicJsonType, typename T, typename... Ts>
+struct write_has_plain<BasicJsonType, T, Ts...>
+: std::integral_constant < bool, write_kind_is_plain(write_kind_of<BasicJsonType, uncvref_t<T>>::value) || write_has_plain<BasicJsonType, Ts...>::value > {};
+
+template<typename BasicJsonType, typename T> struct write_tuple_has_plain : std::false_type {};
+template<typename BasicJsonType, typename T1, typename T2>
+struct write_tuple_has_plain<BasicJsonType, std::pair<T1, T2>> : write_has_plain<BasicJsonType, T1, T2> {};
+template<typename BasicJsonType, typename... Ts>
+struct write_tuple_has_plain<BasicJsonType, std::tuple<Ts...>> : write_has_plain<BasicJsonType, Ts...> {};
 
 template<typename BasicJsonType, typename T>
 struct write_kind_compute
@@ -164,9 +220,12 @@ struct write_kind_compute
         (is_writer_integer<T>::value && integers_fit) ? (std::is_signed<T>::value ? write_kind::signed_integer : write_kind::unsigned_integer) :
         (std::is_floating_point<T>::value && std::is_same<number_float_t, double>::value) ? write_kind::floating :
         is_string ? write_kind::string :
+        is_writer_c_string<T>::value ? write_kind::c_string :
         is_writer_optional<T>::value ? write_kind::optional :
         is_writer_sequence<T>::value ? write_kind::sequence :
+        is_writer_c_array<T>::value ? write_kind::c_array :
         is_writer_string_map<string_t, T>::value ? write_kind::string_map :
+        (is_writer_tuple<T>::value && write_tuple_has_plain<BasicJsonType, T>::value) ? write_kind::tuple :
         write_kind::fallback;
 };
 
@@ -623,9 +682,50 @@ class basic_json_writer<BasicJsonType>::cursor
         const auto o = array_begin();
         for (const auto& e : v)
         {
-            element_value(e, is_bounded<element>());
+            // (the element type is named: std::vector<bool> gives proxies)
+            element_value<element>(e, is_bounded<element>());
         }
         array_end(o);
+    }
+
+    template<typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const T& v, write_kind_tag<write_kind::c_array> /*unused*/, std::false_type /*bounded*/)
+    {
+        using element = typename std::remove_extent<T>::type;
+        const auto o = array_begin();
+        for (const auto& e : v)
+        {
+            element_value<element>(e, is_bounded<element>());
+        }
+        array_end(o);
+    }
+
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const char* s, write_kind_tag<write_kind::c_string> /*unused*/, std::false_type /*bounded*/)
+    {
+        if (JSON_HEDLEY_UNLIKELY(s == nullptr))
+        {
+            // whatever today's path does with it
+            value(s, write_kind_tag<write_kind::fallback>(), std::false_type());
+            return;
+        }
+        const std::size_t n = std::char_traits<char>::length(s);
+        reserve((6 * n) + 8);
+        put_string(s, n);
+    }
+
+    template<typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void value(const T& v, write_kind_tag<write_kind::tuple> /*unused*/, std::false_type /*bounded*/)
+    {
+        const auto o = array_begin();
+        tuple_elements(v, make_index_sequence<std::tuple_size<T>::value>());
+        array_end(o);
+    }
+
+    template<typename T, std::size_t... I>
+    JSON_INTERNAL_SERIALIZER_INLINE void tuple_elements(const T& v, index_sequence<I...> /*unused*/)
+    {
+        using expander = int[]; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+        static_cast<void>(expander{0, (element_value<uncvref_t<typename std::tuple_element<I, T>::type>>(std::get<I>(v), is_bounded<uncvref_t<typename std::tuple_element<I, T>::type>>()), 0)...});
     }
 
     template<typename T>

@@ -19,14 +19,19 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <forward_list>
+#include <functional>
 #include <limits>
 #include <list>
 #include <map>
 #include <random>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
+#include <valarray>
 #include <vector>
 
 #ifdef JSON_HAS_CPP_17
@@ -209,6 +214,43 @@ class Private
     NLOHMANN_JSON_TYPE(Private, options(intrusive), (secret, "the \"secret\""))
 };
 
+// standard types beyond those of All, written directly unless noted
+struct MoreStd
+{
+    std::set<int> st{3, 1, 2};
+    std::multiset<std::string> mst{"b", "a\n", "b"};
+    std::unordered_set<int> ust{7};
+    std::unordered_multiset<int> umst{1, 1};
+    std::forward_list<double> fl{1.5, -2, 1e300};
+    std::forward_list<int> empty_fl{};
+    std::valarray<int> va{4, -5};
+    std::vector<bool> vb_big = std::vector<bool>(70, true);
+    int carr[3] = {1, -2, 3}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    double carr2[2][2] = {{0.5, 1}, {-0.0, 2e-9}}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    std::string sarr[2] = {"x", "y\"z"}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    char name[8] = "na\"me"; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    char* mutable_cs = mutable_text(); // NOLINT(misc-non-private-member-variables-in-classes)
+    std::map<std::string, int, std::greater<std::string>> rev{{"a", 1}, {"b", 2}, {"c", 3}};
+    std::unordered_map<std::string, std::vector<int>> umv{{"x", {1}}, {"y", {}}, {"z\t", {2, 3}}};
+    std::pair<std::string, std::string> pss{"k", "v"};
+    std::pair<const char*, Inner> pci{"c", Inner{}};
+    std::tuple<int> t1i{5};
+    std::tuple<double, std::vector<int>, std::string, bool, std::nullptr_t> t5{0.25, {1, 2}, "s", true, nullptr};
+    std::vector<std::tuple<int, std::string>> vt{std::make_tuple(1, "a"), std::make_tuple(2, "b")};
+    // to_json() makes objects of these (every element a [string, value] pair): fallback
+    std::pair<std::pair<std::string, int>, std::pair<std::string, int>> pp{{"a", 1}, {"b", 2}};
+    std::tuple<std::pair<std::string, int>> t1p{std::make_pair(std::string("one"), 1)};
+    std::tuple<> t0{};
+
+    static char* mutable_text()
+    {
+        static char text[] = "mutable"; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+        return text;
+    }
+};
+NLOHMANN_JSON_TYPE(MoreStd, st, mst, ust, umst, fl, empty_fl, va, vb_big, carr, carr2, sarr, name, mutable_cs, rev, umv, pss, pci,
+                   t1i, t5, vt, pp, t1p, t0)
+
 // the members of newer standards (no #if inside the macro's arguments)
 struct Extra
 {
@@ -365,6 +407,31 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
     SECTION("every kind of member")
     {
         CHECK(written<Json>(All{}) == Json(All{}).dump());
+    }
+
+    SECTION("more standard types")
+    {
+        CHECK(written<Json>(MoreStd{}) == Json(MoreStd{}).dump());
+        CHECK(Json::write(std::set<std::string> {"b", "a"}) == R"(["a","b"])");
+        CHECK(Json::write(std::vector<bool>(3, false)) == "[false,false,false]");
+        const int c[2] = {7, 8}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+        CHECK(Json::write(c) == "[7,8]");
+        CHECK(Json::write("lit\n") == Json("lit\n").dump());
+        const char* const p = "ptr";
+        CHECK(Json::write(p) == R"("ptr")");
+        CHECK(Json::write(std::make_pair(1, std::string("x"))) == R"([1,"x"])");
+        CHECK(Json::write(std::make_tuple(std::make_pair(std::string("a"), 1))) == Json(std::make_tuple(std::make_pair(std::string("a"), 1))).dump());
+        CHECK(Json::write(std::make_tuple(std::make_pair(std::string("a"), 1))) == R"({"a":1})");
+        CHECK(Json::write(std::tuple<>()) == Json(std::tuple<>()).dump());
+        const std::unordered_map<std::string, int> um{{"one", 1}, {"two", 2}, {"three", 3}};
+        CHECK(nlohmann::json::parse(Json::write(um)) == nlohmann::json::parse(Json(um).dump()));
+        CHECK(nlohmann::ordered_json::write(um) == nlohmann::ordered_json(um).dump());
+#if !defined(JSON_NOEXCEPTION)
+        // invalid UTF-8 behind a char pointer: the same exception
+        const char* const bad = "a\xff";
+        CHECK(write_or_exception<Json>(bad) == dump_or_exception<Json>(bad));
+        CHECK(write_or_exception<Json>(std::make_pair(1, bad)) == dump_or_exception<Json>(std::make_pair(1, bad)));
+#endif
     }
 
     SECTION("bases")
@@ -579,9 +646,21 @@ TEST_CASE("write() chooses a path for each type")
     CHECK(kind_of<Legacy>::value == write_kind::fallback);
     CHECK(kind_of<Special>::value == write_kind::fallback); // adl_serializer specialization
     CHECK(kind_of<char>::value == write_kind::fallback);
-    CHECK(kind_of<std::vector<bool>>::value == write_kind::fallback);
-    CHECK(kind_of<std::unordered_map<std::string, int>>::value == write_kind::fallback);
+    CHECK(kind_of<std::vector<bool>>::value == write_kind::sequence);
+    CHECK(kind_of<std::set<int>>::value == write_kind::sequence);
+    CHECK(kind_of<std::forward_list<int>>::value == write_kind::sequence);
+    CHECK(kind_of<std::valarray<double>>::value == write_kind::sequence);
+    CHECK(kind_of<int[3]>::value == write_kind::c_array); // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    CHECK(kind_of<char[3]>::value == write_kind::c_string); // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    CHECK(kind_of<const char*>::value == write_kind::c_string);
+    CHECK(kind_of<std::unordered_map<std::string, int>>::value == write_kind::string_map);
+    CHECK(kind_of<std::map<std::string, int, std::greater<std::string>>>::value == write_kind::string_map);
     CHECK(kind_of<std::map<int, int>>::value == write_kind::fallback);
+    CHECK(kind_of<std::multimap<std::string, int>>::value == write_kind::fallback);
+    CHECK(kind_of<std::pair<int, Inner>>::value == write_kind::tuple);
+    CHECK(kind_of<std::tuple<const std::string&, Inner>>::value == write_kind::tuple);
+    CHECK(kind_of<std::pair<Inner, Inner>>::value == write_kind::fallback); // (may be an object)
+    CHECK(kind_of<std::tuple<>>::value == write_kind::fallback);
     CHECK(kind_of<nlohmann::ordered_json>::value == write_kind::json_value);
     CHECK(kind_of<std::uint8_t>::value == write_kind::unsigned_integer);
     CHECK(kind_of<long double>::value == write_kind::floating);
