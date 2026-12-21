@@ -40,8 +40,8 @@ separate objects.
 !!! tip "Derived classes whose type is known at compile time"
 
     If you only need to serialize the data members of a derived class, and the code always knows the concrete type, you do
-    not need a type tag. The [`NLOHMANN_DEFINE_DERIVED_TYPE_*` macros](arbitrary_types.md#simplify-your-life-with-macros)
-    (since version 3.12.0) add the members of the derived class to those of its base class. This section is for the case
+    not need a type tag. The [`NLOHMANN_JSON_TYPE`](arbitrary_types.md#simplify-your-life-with-macros) macro with the option
+    `base(Base)` (since version 3.13.0) adds the members of the derived class to those of its base class. This section is for the case
     where the concrete type is only known at run time, such as a `std::unique_ptr<shape>` that holds a circle or a
     rectangle.
 
@@ -123,7 +123,7 @@ same two functions.
 - [Why isn't my `to_json` found?](arbitrary_types.md#why-isnt-my-to_json-or-from_json-found) - troubleshoot conversion
   functions that are not picked up
 - [Converting values](conversions.md) - `get`, implicit conversions, and `std::optional`
-- [`NLOHMANN_DEFINE_DERIVED_TYPE`](../api/macros/nlohmann_define_derived_type.md) - conversion functions for derived classes
+- [`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md) - conversion functions for classes, including derived classes
 - [`adl_serializer`](../api/adl_serializer/index.md) - customize conversions for third-party types
 - [`get`](../api/basic_json/get.md) - convert a JSON value to a C++ type
 

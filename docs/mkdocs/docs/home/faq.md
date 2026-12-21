@@ -239,7 +239,7 @@ Use `ordered_json`, and call `ordered_json::parse` when reading. See [Object ord
 
     How do I convert my own types to and from JSON?
 
-Write `to_json`/`from_json` functions or use the `NLOHMANN_DEFINE_TYPE_*` macros; see
+Write `to_json`/`from_json` functions or use the [`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md) macro; see
 [Arbitrary type conversions](../features/arbitrary_types.md). Enums can be mapped to strings
 ([Enum conversion](../features/enum_conversion.md)), and an empty `std::optional` can be omitted
 ([Omitting a field](../features/conversions.md#omitting-a-field-when-serializing-stdoptional)).
@@ -585,8 +585,7 @@ class Holder {
 };
 ```
 
-The [`NLOHMANN_DEFINE_TYPE_INTRUSIVE`](../api/macros/nlohmann_define_type_intrusive.md) macros define hidden friends as
-well. See [#3669](https://github.com/nlohmann/json/issues/3669) for details.
+[`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md) with `options(intrusive)` defines hidden friends as well. See [#3669](https://github.com/nlohmann/json/issues/3669) for details.
 
 ### Missing STL function
 

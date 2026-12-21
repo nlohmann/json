@@ -83,12 +83,22 @@ header. See also the [macro overview page](../../features/macros.md).
 
 ## Serialization/deserialization macros
 
-### Enums
+- [**NLOHMANN_JSON_TYPE**](nlohmann_json_type.md) - serialize/deserialize a class or struct; options select private
+  members, default values, serialization only, a base class, and custom key names
+- [**NLOHMANN_JSON_ENUM**](nlohmann_json_enum.md) - serialize/deserialize an enum; options select strict mode and use
+  inside a class
+
+### Older macros
+
+These macros remain supported and are not deprecated. `NLOHMANN_JSON_TYPE` and `NLOHMANN_JSON_ENUM` cover everything
+they do; the mapping tables on the pages of the two macros above show how to translate them.
+
+#### Enums
 
 - [**NLOHMANN_JSON_SERIALIZE_ENUM**](nlohmann_json_serialize_enum.md) - serialize/deserialize an enum
 - [**NLOHMANN_JSON_SERIALIZE_ENUM_STRICT**](nlohmann_json_serialize_enum_strict.md) - serialize/deserialize an enum with exceptions
 
-### Classes and structs
+#### Classes and structs
 
 - [**NLOHMANN_DEFINE_TYPE_INTRUSIVE**](nlohmann_define_type_intrusive.md) - serialize/deserialize a non-derived class
   with private members
@@ -145,8 +155,8 @@ header. See also the [macro overview page](../../features/macros.md).
 
 - [Macros](../../features/macros.md) - guide to the supported macros
 - [Runtime assertions](../../features/assertions.md) - assertions guarding against undefined behavior
-- [Arbitrary type conversions](../../features/arbitrary_types.md) - using the `NLOHMANN_DEFINE_TYPE_*` macros
-- [Enum conversion](../../features/enum_conversion.md) - using `NLOHMANN_JSON_SERIALIZE_ENUM`
+- [Arbitrary type conversions](../../features/arbitrary_types.md) - using `NLOHMANN_JSON_TYPE`
+- [Enum conversion](../../features/enum_conversion.md) - using `NLOHMANN_JSON_ENUM`
 - [The `nlohmann` namespace](../../features/namespace.md) - how the library's namespace is defined and versioned
 - [CMake integration](../../integration/cmake.md) - setting macros from the build system
 - [Integration](../../integration/index.md) - integrate the library and set macros

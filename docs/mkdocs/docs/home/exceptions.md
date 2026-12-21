@@ -865,7 +865,7 @@ The dynamic type of the object cannot be represented in the requested serializat
 
 With [`JSON_USE_OBJECTS_FOR_ENUM_KEYED_MAPS`](../api/macros/json_use_objects_for_enum_keyed_maps.md), a map with enum
 keys is stored as an object. This exception is thrown if two of its keys are converted to the same string, so one of the
-entries would be lost. This happens, for instance, if [`NLOHMANN_JSON_SERIALIZE_ENUM`](../api/macros/nlohmann_json_serialize_enum.md)
+entries would be lost. This happens, for instance, if [`NLOHMANN_JSON_ENUM`](../api/macros/nlohmann_json_enum.md)
 does not list an enumerator and it is therefore converted like the first listed one.
 
 !!! failure "Example message"
@@ -1101,7 +1101,7 @@ Key identifiers to be serialized to BSON cannot contain code point U+0000, since
 ### json.exception.out_of_range.410
 
 This exception is thrown when an undefined value is used with
-[`NLOHMANN_JSON_SERIALIZE_ENUM_STRICT`](../api/macros/nlohmann_json_serialize_enum_strict.md), or when an array index in
+[`NLOHMANN_JSON_ENUM`](../api/macros/nlohmann_json_enum.md) with `options(strict)`, or when an array index in
 a JSON pointer exceeds the range of `size_type` (e.g., on 32-bit platforms).
 
 !!! failure "Example message"

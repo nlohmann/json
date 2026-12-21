@@ -11,7 +11,7 @@ struct person
     int age;
 };
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(person, name, age)
+NLOHMANN_JSON_TYPE(person, name, age)
 
 // Compile this function with exceptions enabled and call it from code that does not use them.
 std::optional<person> to_person(const json& j)
