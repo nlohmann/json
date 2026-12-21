@@ -5206,10 +5206,10 @@ using detect_at_key = decltype(std::declval<const T&>().at(std::declval<const ty
 // nlohmann::ordered_map has a key_compare, but no key_comp(). The traits only
 // look at declarations, as they are used while basic_json is incomplete.
 template<typename T>
-struct is_key_sorted_map : std::integral_constant < bool,
-    is_detected<detect_key_comp, T>::value&&
-    std::is_empty<detected_t<detect_key_compare, T>>::value&&
-    is_detected<detect_at_key, T>::value > {};
+struct is_key_sorted_map
+    : conjunction<is_detected<detect_key_comp, T>,
+      std::is_empty<detected_t<detect_key_compare, T>>,
+      is_detected<detect_at_key, T>> {};
 
 // whether the object type T keeps its members in insertion order; a naive
 // helper that exploits the fact that ordered_map inherits capacity() from
@@ -5218,8 +5218,7 @@ struct is_key_sorted_map : std::integral_constant < bool,
 // type that is neither (a hash map, say) enumerates its members in an
 // unspecified order, and its members are found by key with find().
 template <typename T>
-struct is_ordered_map : std::integral_constant < bool,
-    has_capacity<T>::value && !is_key_sorted_map<T>::value > {};
+struct is_ordered_map : conjunction<negation<is_key_sorted_map<T>>, has_capacity<T>> {};
 
 template<typename T>
 using detect_less = decltype(std::declval<const T&>() < std::declval<const T&>());
