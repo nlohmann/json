@@ -109,10 +109,10 @@ Some important things:
 
 If you just want to serialize/deserialize some structs, the `to_json`/`from_json` functions can be a lot of boilerplate.
 
-The macro [`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md) generates both functions for a type that is
-serialized as a JSON object with one key per member variable. The first parameter is the name of the class/struct, and
-all remaining parameters name the member variables. For the `person` struct above, the macro is used in the namespace
-of the type:
+The macro [`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md) can generate both functions for a type that is
+serialized as a JSON object with one key per member variable. The first parameter is the name of the class/struct,
+optionally followed by an options definition, and all remaining parameters name the member variables. For the `person`
+struct above, the macro is used in the namespace of the type:
 
 ```cpp
 namespace ns {
@@ -125,12 +125,16 @@ given in any order:
 
 - `intrusive`: If you need access to private members, use the macro **inside** the class/struct. Without this option,
   the macro goes **outside** the class/struct, but inside its namespace, and can only access public members.
-- `defaults`: If you want to deserialize incomplete JSON values, the member variables that are absent in the JSON value
-  keep the values they have in a default-constructed object. Without this option, a missing key raises an exception.
+- `defaults`: If you want to deserialize incomplete JSON values, `from_json` sets the member variables that are absent
+  in the JSON value to the values they have in a default-constructed object (also with `get_to`: the values the target
+  had before are not kept). Without this option, a missing key raises an exception.
 - `only_serialize`: If you do not need deserialization at all and are only interested in the `to_json` function, this
   option leaves out `from_json`. The type then need not be default constructible.
 - `base(Base)`: If the type is derived from a base class, the members of `Base` are serialized first, using its own
-  `to_json`/`from_json` functions. They must exist, for instance defined with a macro of their own.
+  `to_json`/`from_json` functions. They must exist, for instance defined with a macro of their own. `base` can be given
+  only once, so a type with several base classes needs hand-written functions.
+
+Repeating any other option has no further effect.
 
 If the JSON key of a member variable should differ from its name, write the member as `(member, "key")`. You can mix
 such pairs with plain member names.
@@ -181,7 +185,7 @@ flowchart TD
       serialize/deserialize types with more member variables, you need to define the `to_json`/`from_json` functions
       manually.
     - The name of the type cannot contain a comma. Use an alias for such a type. The base type in `base(Base)` may
-      contain commas.
+      contain commas, as in `base(Pair<int, int>)`.
     - Unless `only_serialize` is given, the type must be
       [DefaultConstructible](https://en.cppreference.com/w/cpp/named_req/DefaultConstructible).
 
@@ -192,9 +196,10 @@ To pick the options for your own type and get code to start from, answer the que
 
 - Use [`NLOHMANN_JSON_TYPE`](../api/macros/nlohmann_json_type.md){ data-nj-mc="type" } for the conversion.
 - Members are private: add `options(intrusive)` and use the macro inside the class. If all members are public, or you cannot edit the class, use the macro in the class's namespace without this option.
-- The class adds members to a serializable base class: add `base(Base)` to the options.
-- Missing keys should keep their default values: add `defaults`; otherwise a missing key throws.
-- You only convert to JSON: add `only_serialize` instead.
+- The class has a serializable base class: add `base(Base)` to the options.
+- Missing keys when reading JSON in `from_json` should get their default values: add `defaults`; otherwise a missing
+  key throws.
+- You only convert to JSON: add `only_serialize`.
 - JSON keys differ from the member names: write those members as `(member, "key")`.
 - Private members of a class you cannot edit: no macro works; write the conversion by hand ([third-party types](#how-do-i-convert-third-party-types){ data-nj-mc="third_party" }).
 - The type is not default constructible and is converted in both directions: no macro works; specialize `adl_serializer` with a `from_json` that returns the value, or add `only_serialize` if you only convert to JSON ([non-default-constructible types](#how-can-i-use-get-for-non-default-constructiblenon-copyable-types){ data-nj-mc="non_default" }).
@@ -310,8 +315,9 @@ To pick the options for your own type and get code to start from, answer the que
 
 !!! note "Zero-member types"
 
-    `NLOHMANN_JSON_TYPE` also accepts types with no member variables to serialize, producing/accepting an empty JSON
-    object `{}` (or, with `base(Base)`, just the base class's own JSON representation):
+    `NLOHMANN_JSON_TYPE` also accepts types with no member variables to serialize, with or without `intrusive`,
+    producing/accepting an empty JSON object `{}` (or, with `base(Base)`, just the base class's own JSON
+    representation):
 
     ```cpp
     namespace ns {

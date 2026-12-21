@@ -1,8 +1,7 @@
 # NLOHMANN_JSON_ENUM
 
 ```cpp
-#define NLOHMANN_JSON_ENUM(type, (enumerator, json_value)...)
-#define NLOHMANN_JSON_ENUM(type, options(option...), (enumerator, json_value)...)
+#define NLOHMANN_JSON_ENUM(type, [options(option...),] (enumerator, json_value)...)
 ```
 
 This macro defines the `to_json()` and `from_json()` functions of an enum that is serialized as the given JSON values
@@ -22,7 +21,7 @@ class Lamp { enum class Mode { off, on };  // an enum inside a class
 :   name of the enum to serialize/deserialize
 
 `option` (in)
-:   an option; any number of options can be given in any order (see below)
+:   an option; any number of options can be given in any order (see below); `options(...)` itself is optional
 
 `enumerator`, `json_value` (in)
 :   a parenthesized pair of an enumerator (the C++ name comes first) and the JSON value it is mapped to; any number of
@@ -37,14 +36,17 @@ class Lamp { enum class Mode { off, on };  // an enum inside a class
     enum value is serialized as, and an unmapped JSON value is deserialized from, the first pair.
 
 `intrusive`
-:   Use the macro **inside** the class that declares the enum. The generated functions are `friend` functions. This
-    works for private member enums and for member enums of class templates. Without this option, the macro must be used
-    at namespace scope, in the namespace of the enum. Using it inside a class without `intrusive` fails to compile with
-    an error that names `NLOHMANN_JSON_ENUM_inside_a_class_needs_options_intrusive`. (The old macro compiled there, but
-    the enum was silently written as an integer; see [#3715](https://github.com/nlohmann/json/issues/3715).)
+:   The macro is located **inside** the class that declares the enum. The generated functions are `friend` functions.
+    This works for private member enums and for member enums of class templates. Without this option, the macro must be
+    used at namespace scope, in the namespace of the enum. Using it inside a class without `intrusive` fails to compile
+    with an error that names `NLOHMANN_JSON_ENUM_inside_a_class_needs_options_intrusive` (EDG-based compilers such as
+    Intel's and NVIDIA's only report "a class-qualified name is required"). The old macro compiled there, but the macro
+    was silently ignored, and the enum was written as an integer; see
+    [#3715](https://github.com/nlohmann/json/issues/3715).
 
-`options(...)` is optional, must directly follow the type, and cannot be empty. `nlohmann_json_options(...)`,
-`nlohmann_json_strict`, and `nlohmann_json_intrusive` are alternative spellings, see
+`options(...)` is optional, but if provided, it must directly follow the type and cannot be empty.
+`nlohmann_json_options(...)`, `nlohmann_json_strict`, and `nlohmann_json_intrusive` are alternative spellings, primarily
+for code that already has macros named `options`, `strict`, or `intrusive` where the macro is used; see
 [`NLOHMANN_JSON_TYPE`](nlohmann_json_type.md#long-spellings).
 
 ### Mapping from the existing macros
@@ -71,11 +73,16 @@ void from_json(const BasicJsonType& j, type& e);
 
 !!! important "Important notes"
 
-    - If an enumerator or JSON value occurs in several pairs, the first matching pair from the top of the list is used.
-    - Maps with enum keys are stored as arrays of `[key, value]` pairs by default; see
-      [`JSON_USE_OBJECTS_FOR_ENUM_KEYED_MAPS`](json_use_objects_for_enum_keyed_maps.md).
+    - The pairs are searched in the order given: `to_json()` takes the first pair whose enumerator matches, and
+      `from_json()` the first pair whose JSON value matches. With `(E::a, "A"), (E::a, "a"), (E::b, "a")`, `E::a` is
+      written as `"A"`, and both `"A"` and `"a"` are read as `E::a`; `E::b` is never the result of reading.
+    - Maps with enum keys are stored as arrays of `[key, value]` pairs by default, even with this macro. With
+      [`JSON_USE_OBJECTS_FOR_ENUM_KEYED_MAPS`](json_use_objects_for_enum_keyed_maps.md), they are stored as objects;
+      this needs every enumerator in the map to be mapped to a string, else serializing the map throws
+      [`type_error.302`](../../home/exceptions.md#jsonexceptiontype_error302).
     - The macros need `#include <nlohmann/json.hpp>`: `import nlohmann.json;` does not export macros.
-    - The macro does not change `NLOHMANN_JSON_SERIALIZE_ENUM`, which remains available and is not deprecated.
+    - The macro does not change `NLOHMANN_JSON_SERIALIZE_ENUM` or `NLOHMANN_JSON_SERIALIZE_ENUM_STRICT`, which remain
+      available and are not deprecated.
 
 !!! info "Views"
 
