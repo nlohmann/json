@@ -19,6 +19,8 @@
 
 namespace json_misuse
 {
+// the generated functions and the test helpers have external linkage on purpose, as in user code
+// NOLINTBEGIN(misc-use-internal-linkage)
 #if JSON_MISUSE_CASE == 0
 struct T
 {
@@ -65,9 +67,10 @@ struct T
     NLOHMANN_JSON_ENUM(E, (E::x, "x"), (E::y, "y"))
 };
 #endif
+// NOLINTEND(misc-use-internal-linkage)
 }  // namespace json_misuse
 
-int main()
+int main() // NOLINT(bugprone-exception-escape) a failing conversion may end the test
 {
 #if JSON_MISUSE_CASE == 0
     static_cast<void>(nlohmann::json(json_misuse::T {}));

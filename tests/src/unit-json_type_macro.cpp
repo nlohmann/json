@@ -31,6 +31,8 @@ using nlohmann::ordered_json;
 
 namespace json_type_macro
 {
+// the generated functions and the test helpers have external linkage on purpose, as in user code
+// NOLINTBEGIN(misc-use-internal-linkage)
 // ---- types -----------------------------------------------------------------
 
 struct Base
@@ -149,7 +151,7 @@ struct BitFieldIntrusive
 // so that the names in the exception messages match
 namespace old_enums
 {
-enum Color { red, green, blue };
+enum Color { red, green, blue }; // NOLINT(cppcoreguidelines-use-enum-class) unscoped on purpose
 NLOHMANN_JSON_SERIALIZE_ENUM(Color, { {red, "red"}, {green, "green"}, {blue, "blue"} })
 enum class Mixed { unknown, one, nothing, flag, list };
 NLOHMANN_JSON_SERIALIZE_ENUM(Mixed, { {Mixed::unknown, "?"}, {Mixed::one, 1}, {Mixed::nothing, nullptr}, {Mixed::flag, true}, {Mixed::list, json::array({1, 2})} })
@@ -160,7 +162,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM_STRICT(SMixed, { {SMixed::one, 1}, {SMixed::nothing
 }  // namespace old_enums
 namespace new_enums
 {
-enum Color { red, green, blue };
+enum Color { red, green, blue }; // NOLINT(cppcoreguidelines-use-enum-class) unscoped on purpose
 NLOHMANN_JSON_ENUM(Color, (red, "red"), (green, "green"), (blue, "blue"))
 enum class Mixed { unknown, one, nothing, flag, list };
 NLOHMANN_JSON_ENUM(Mixed, (Mixed::unknown, "?"), (Mixed::one, 1), (Mixed::nothing, nullptr), (Mixed::flag, true), (Mixed::list, json::array({1, 2})))
@@ -177,14 +179,14 @@ struct NewOuter
     NLOHMANN_JSON_ENUM(Color, options(intrusive), (Color::red, "red"), (Color::green, "green"), (Color::blue, nullptr))
     enum class Strict { a, b, unmapped };
     NLOHMANN_JSON_ENUM(Strict, options(strict, intrusive), (Strict::a, "a"), (Strict::b, 2))
-    enum Plain { p_x, p_y, p_unmapped };
+    enum Plain { p_x, p_y, p_unmapped }; // NOLINT(cppcoreguidelines-use-enum-class) unscoped on purpose
     NLOHMANN_JSON_ENUM(Plain, nlohmann_json_options(intrusive), (p_x, "x"), (p_y, true))
 };
 struct OldOuter
 {
     enum class Color { red, green, blue, unmapped };
     enum class Strict { a, b, unmapped };
-    enum Plain { p_x, p_y, p_unmapped };
+    enum Plain { p_x, p_y, p_unmapped }; // NOLINT(cppcoreguidelines-use-enum-class) unscoped on purpose
 };
 NLOHMANN_JSON_SERIALIZE_ENUM(OldOuter::Color, {{OldOuter::Color::red, "red"}, {OldOuter::Color::green, "green"}, {OldOuter::Color::blue, nullptr}})
 NLOHMANN_JSON_SERIALIZE_ENUM_STRICT(OldOuter::Strict, {{OldOuter::Strict::a, "a"}, {OldOuter::Strict::b, 2}})
@@ -300,6 +302,7 @@ template<typename Old, typename New> void compare_enums(int values, const std::v
     }
 }
 #endif
+// NOLINTEND(misc-use-internal-linkage)
 }  // namespace json_type_macro
 
 using namespace json_type_macro; // NOLINT(google-build-using-namespace)
@@ -441,7 +444,7 @@ TEST_CASE("NLOHMANN_JSON_ENUM")
 
     SECTION("not strict: an unmapped value takes the first pair")
     {
-        CHECK(json(static_cast<new_enums::Color>(3)).dump() == R"("red")");
+        CHECK(json(static_cast<new_enums::Color>(3)).dump() == R"("red")"); // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange) an unmapped value on purpose
         CHECK(json::parse(R"("purple")").get<new_enums::Color>() == new_enums::red);
     }
 
