@@ -150,9 +150,15 @@ constexpr const char* define_type_name(const Key& /*unused*/) noexcept
     return nullptr;
 }
 
+constexpr bool define_type_same_chars(const char* a, const char* b) noexcept
+{
+    return *a == *b && (*a == '\0' || define_type_same_chars(a + 1, b + 1));
+}
+/// (null, an unknown key, is only compared here: GCC before 6 cannot compare
+/// a pointer into a literal with null in a constant expression)
 constexpr bool define_type_same_name(const char* a, const char* b) noexcept
 {
-    return a == nullptr || b == nullptr || (*a == *b && (*a == '\0' || define_type_same_name(a + 1, b + 1)));
+    return a == nullptr || b == nullptr || define_type_same_chars(a, b);
 }
 
 constexpr bool define_type_name_in(const char* /*unused*/) noexcept
