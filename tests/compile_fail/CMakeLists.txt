@@ -11,6 +11,8 @@ set(json_misuse_cases
     "6\;NLOHMANN_JSON_TYPE_inside_a_class_needs_options_intrusive"
     "7\;NLOHMANN_JSON_ENUM_inside_a_class_needs_options_intrusive"
 )
+# EDG-based compilers (Intel icpc, NVHPC) do not print the namespace of the using-declaration
+set(json_misuse_edg_message "a class-qualified name is required")
 
 add_executable(test-compile_fail_json_type_macro_0 json_type_macro_misuse.cpp)
 target_compile_definitions(test-compile_fail_json_type_macro_0 PRIVATE JSON_MISUSE_CASE=0)
@@ -31,5 +33,11 @@ foreach(entry ${json_misuse_cases})
     add_test(NAME ${target}
         COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${target} --config $<CONFIG>
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
-    set_tests_properties(${target} PROPERTIES PASS_REGULAR_EXPRESSION "${misuse_message}" LABELS "all" RESOURCE_LOCK json_compile_fail)
+    if(misuse_case GREATER_EQUAL 6)
+        list(APPEND misuse_message "${json_misuse_edg_message}")
+    endif()
+    # FIXTURES_REQUIRED: download_test_data builds in the same tree; two builds at once
+    # reconfigure it at once and fail ("Configuring incomplete")
+    set_tests_properties(${target} PROPERTIES PASS_REGULAR_EXPRESSION "${misuse_message}" LABELS "all"
+        RESOURCE_LOCK json_compile_fail FIXTURES_REQUIRED TEST_DATA)
 endforeach()

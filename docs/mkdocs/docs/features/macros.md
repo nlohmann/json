@@ -311,7 +311,7 @@ See [full documentation of `JSON_USE_SIMDUTF`](../api/macros/json_use_simdutf.md
 
 This macro simplifies the serialization/deserialization of enum types. The options `strict` (throw an exception on
 undefined input instead of falling back to the first mapping) and `intrusive` (use the macro inside a class) select
-the variant. See [Specializing enum conversion](enum_conversion.md) for more information.
+the features. See [Specializing enum conversion](enum_conversion.md) for more information.
 
 See [full documentation of `NLOHMANN_JSON_ENUM`](../api/macros/nlohmann_json_enum.md).
 

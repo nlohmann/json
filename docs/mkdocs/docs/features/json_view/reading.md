@@ -30,9 +30,9 @@ Both results are only valid as long as the document and, if it [borrows its sour
 ### `string_view` members
 
 A struct whose member is a `#!cpp std::string_view` (C++17) can be decoded from a view with the
-`NLOHMANN_JSON_TYPE` macro, and the member is not copied either: for a string without escape sequences it points
-into the document's source text, and for a string with escape sequences into the document's buffer of decoded
-strings. The member is valid as long as the document is alive and, for a document that
+`NLOHMANN_JSON_TYPE` macro (and the older macros it replaces), and the member is not copied either: for a string
+without escape sequences it points into the document's source text, and for a string with escape sequences into the
+document's buffer of decoded strings. The member is valid as long as the document is alive and, for a document that
 [borrows its source text](lifetime.md) (as [`parse()`](../../api/basic_json_document/parse.md) does for an lvalue
 `#!cpp std::string`, a `#!cpp std::string_view`, or a C string), as long as that text is.
 

@@ -30,6 +30,8 @@ DOCTEST_CLANG_SUPPRESS_WARNING("-Wexit-time-destructors")
 
 namespace json_type_macro_equiv
 {
+// the generated functions and the test helpers have external linkage on purpose, as in user code
+// NOLINTBEGIN(misc-use-internal-linkage)
 struct Base
 {
     int base_val = 5;
@@ -1461,6 +1463,7 @@ std::string decode(const std::string& in, bool view)
 #endif
 
 template<typename Json>
+// NOLINTNEXTLINE(readability-function-size,hicpp-function-size,google-readability-function-size) one check per macro
 void check_all()
 {
     {
@@ -2310,6 +2313,7 @@ void check_all()
         CHECK((Json("e63").template get<WideEnum1>() == WideEnum1::e63));
     }
 }
+// NOLINTEND(misc-use-internal-linkage)
 }  // namespace json_type_macro_equiv
 
 TEST_CASE("NLOHMANN_JSON_TYPE generates the code of the NLOHMANN_DEFINE_*TYPE* macros")

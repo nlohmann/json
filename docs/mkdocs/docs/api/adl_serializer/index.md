@@ -36,6 +36,7 @@ struct adl_serializer {
 - [`get`](../basic_json/get.md) - / [`get_to`](../basic_json/get_to.md) - convert a JSON value to a C++ type
 - [`basic_json`](../basic_json/basic_json.md) - construct a JSON value from a C++ value
 - [`NLOHMANN_JSON_TYPE`](../macros/nlohmann_json_type.md) - generate the conversion functions for a type
+- [`NLOHMANN_DEFINE_TYPE_INTRUSIVE`](../macros/nlohmann_define_type_intrusive.md) - the older macros it replaces
 - [Specializing enum conversion](../../features/enum_conversion.md) - serializing enums as JSON strings
 
 ## Version history

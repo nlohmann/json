@@ -114,14 +114,16 @@ Either form can be read back, with or without the macro.
 Just as in [Arbitrary Type Conversions](arbitrary_types.md) above,
 
 - [`NLOHMANN_JSON_ENUM()`](../api/macros/nlohmann_json_enum.md) MUST be declared in your enum type's namespace (which
-  can be the global namespace), or with `options(intrusive)` inside the class that declares the enum. Otherwise, the
-  library will not be able to locate it, and it will default to integer serialization.
+  can be the global namespace), or with `options(intrusive)` inside the class that declares the enum. Inside a class
+  without `options(intrusive)`, it fails to compile. In another namespace, the library will not be able to locate it,
+  and it will default to integer serialization.
 - It MUST be available (e.g., proper headers must be included) everywhere you use the conversions.
 
 Other Important points:
 
-- If an enum or JSON value is specified more than once in your list, the first matching occurrence from the top of the
-  list will be returned when converting to or from JSON.
+- The pairs are searched from the top of the list: `to_json()` compares the enumerator, the first element of each
+  pair, and `from_json()` the JSON value, the second element. If an enumerator or JSON value is specified more than
+  once, the first matching pair is used.
 - To disable the default serialization of enumerators as integers and force a compiler error instead, see [`JSON_DISABLE_ENUM_SERIALIZATION`](../api/macros/json_disable_enum_serialization.md).
 
 ### Unrecognized values

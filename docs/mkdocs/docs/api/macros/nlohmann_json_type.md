@@ -1,18 +1,17 @@
 # NLOHMANN_JSON_TYPE
 
 ```cpp
-#define NLOHMANN_JSON_TYPE(type, member...)
-#define NLOHMANN_JSON_TYPE(type, options(option...), member...)
+#define NLOHMANN_JSON_TYPE(type, [options(option...),] member...)
 ```
 
 This macro defines the `to_json()` and `from_json()` functions of a class or struct that is serialized as a JSON object
-with one key per member variable. It replaces the 24 `NLOHMANN_DEFINE_*TYPE*` macros: every feature that is a suffix in
-their names is an option or a per-member form here.
+with one key per serialized member variable. It replaces the 24 `NLOHMANN_DEFINE_*TYPE*` macros: every feature that is
+a suffix in their names is an option or a per-member form here.
 
 ```cpp
 NLOHMANN_JSON_TYPE(Person, name, age)                                       // no options
-NLOHMANN_JSON_TYPE(Person, options(defaults), name, (age, "Age"))           // defaults, renamed member
-NLOHMANN_JSON_TYPE(Student, options(base(Person), only_serialize), school)  // derived type
+NLOHMANN_JSON_TYPE(Person, options(defaults), name, (age, "Age"))           // default values for missing keys; renamed
+NLOHMANN_JSON_TYPE(Student, options(base(Person), only_serialize), school)  // derived type; writing only, no from_json
 class Secret { int s; NLOHMANN_JSON_TYPE(Secret, options(intrusive), s) };  // inside the class
 ```
 
@@ -22,28 +21,32 @@ class Secret { int s; NLOHMANN_JSON_TYPE(Secret, options(intrusive), s) };  // i
 :   name of the type (class, struct) to serialize/deserialize; it cannot contain a comma (use an alias)
 
 `option` (in)
-:   an option; any number of options can be given in any order (see below)
+:   an option; any number of options can be given in any order (see below); `options(...)` itself is optional
 
 `member` (in)
-:   either the name of a member variable, which is used as JSON key, or a pair `(member, "key")` that names the JSON
-    key explicitly; both forms can be mixed
+:   either the name of a member variable, which is used in string form as the JSON object key, or a pair
+    `(member, "key")` that names the JSON key explicitly; both forms can be used in the same macro, so only the members
+    whose key differs from their name need the pair form
 
 At most 64 members can be given, with or without options.
 
 ### Options
 
-`options(...)` is optional. If given, it must directly follow the type.
+`options(...)` is optional, but if provided, it must directly follow the type and cannot be empty.
 
 `intrusive`
-:   Use the macro **inside** the class. The generated functions are `friend` functions that can access private members.
-    Without this option, the macro must be used **outside** the class, but inside its namespace, and can only access
-    public members. Using the macro inside a class without `intrusive` fails to compile with an error that names
-    `NLOHMANN_JSON_TYPE_inside_a_class_needs_options_intrusive`.
+:   The macro is located **inside** the class. The generated functions are `friend` functions that can access private
+    members. Without this option, the macro must be used **outside** the class, but inside its namespace, and can only
+    access public members. Using the macro inside a class without `intrusive` fails to compile with an error that names
+    `NLOHMANN_JSON_TYPE_inside_a_class_needs_options_intrusive` (EDG-based compilers such as Intel's and NVIDIA's only
+    report "a class-qualified name is required").
 
 `defaults`
-:   A key that is missing in the JSON object does not throw an exception, but leaves the member at the value it has in a
-    default-constructed object. The generated `from_json()` default constructs an object and uses its values as the
-    defaults when calling [`value`](../basic_json/value.md). Without this option, a missing key throws
+:   Only affects `from_json()`: a key that is missing in the JSON object does not throw an exception, but sets the
+    member to the value it has in a default-constructed object. The generated `from_json()` default constructs an object
+    and uses its values as the defaults when calling [`value`](../basic_json/value.md). The defaults come from this
+    new object, not from the object passed in: [`get_to`](../basic_json/get_to.md) also overwrites a member whose key is
+    missing with its default value. Without this option, a missing key throws
     [`out_of_range.403`](../../home/exceptions.md#jsonexceptionout_of_range403). The type must be default constructible
     either way.
 
@@ -56,9 +59,10 @@ At most 64 members can be given, with or without options.
     exist. `Base` may contain commas, for instance `base(Pair<int, int>)`.
 
 `strict`
-:   Reserved for types. Using it fails at compile time.
+:   Reserved for future use (rejecting unknown keys). Using it fails at compile time.
 
-`options()` with empty parentheses is an error; leave it out instead.
+Repeating an option has no further effect, except `base`, which can be given only once: a type with several base
+classes cannot list them all.
 
 #### Long spellings
 
@@ -66,7 +70,8 @@ The macro recognizes `options` by name. A user macro called `options` would be e
 `nlohmann_json_options(...)` is provided as a second spelling of `options(...)`. Likewise, each option has a spelling
 with the prefix `nlohmann_json_`: `nlohmann_json_intrusive`, `nlohmann_json_defaults`, `nlohmann_json_only_serialize`,
 `nlohmann_json_base(Base)`, and `nlohmann_json_strict`. Short and long spellings can be mixed. A member named `options`,
-`options_count`, or `m_options` is still a member.
+`options_count`, or `m_options` is still a member, even when it is the first member: only `options` followed by
+parentheses is taken as the options.
 
 ### Mapping from the existing macros
 
@@ -108,9 +113,11 @@ void from_json(const BasicJsonType& nlohmann_json_j, type& nlohmann_json_t)
 
 !!! info "Prerequisites"
 
-    - The type must be default constructible (unless `only_serialize` is given).
-    - The macro must be used at namespace scope, inside the namespace of the type, or, with `intrusive`, inside the
-      type. The macros need `#include <nlohmann/json.hpp>`: `import nlohmann.json;` does not export macros.
+    - The type must be default constructible, unless `only_serialize` is given.
+    - The macro must either be used at namespace scope inside the namespace of the type, or inside the class with
+      `options(intrusive)`. As nothing may be added to namespace `std`, the macro cannot be used for standard library
+      types; specialize [`adl_serializer`](../adl_serializer/index.md) for them instead.
+    - The macros need `#include <nlohmann/json.hpp>`: `import nlohmann.json;` does not export macros.
 
 !!! info "Any JSON type, views"
 
@@ -146,7 +153,6 @@ void from_json(const BasicJsonType& nlohmann_json_j, type& nlohmann_json_t)
 
     Notes:
 
-    - `ns::person` is default-constructible. This is a requirement for using the macro.
     - The macro is used _outside_ the class, but _inside_ its namespace `ns`.
     - A missing key "age" in the deserialization yields an exception. To fall back to the default value, use
       `options(defaults)`.

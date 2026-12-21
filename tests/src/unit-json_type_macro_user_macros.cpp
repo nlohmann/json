@@ -28,6 +28,8 @@ using nlohmann::json;
 
 namespace json_type_macro_user_macros
 {
+// the generated functions and the test helpers have external linkage on purpose, as in user code
+// NOLINTBEGIN(misc-use-internal-linkage)
 // user macros with common names must not break the forms without options: the macros' own
 // internal tokens carry the library prefix
 #define none 0
@@ -145,6 +147,7 @@ struct OptionsMember
 NLOHMANN_JSON_TYPE(OptionsMember, options)
 enum class Color { red, green };
 NLOHMANN_JSON_ENUM(Color, nlohmann_json_options(strict), (Color::red, "red"), (Color::green, "green"))
+// NOLINTEND(misc-use-internal-linkage)
 }  // namespace json_type_macro_user_macros
 
 using namespace json_type_macro_user_macros; // NOLINT(google-build-using-namespace)

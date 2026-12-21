@@ -6,7 +6,8 @@
 
 When defined to `1`, maps whose keys are enums (such as `std::map<E, T>` or `std::unordered_map<E, T>`) are stored as
 JSON objects, using the enum's own conversion for the keys. By default, they are stored as arrays of `[key, value]`
-pairs.
+pairs. The enum's conversion must map every key in the map to a string; otherwise, serializing the map throws
+[`type_error.302`](../../home/exceptions.md#jsonexceptiontype_error302).
 
 ## Default definition
 
