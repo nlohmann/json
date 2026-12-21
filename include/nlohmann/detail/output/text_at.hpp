@@ -53,10 +53,11 @@ inline const std::array<std::array<char, 2>, 100>& decimal_digit_pairs() noexcep
 /*!
 @brief write the digits of @a value (not zero) at @a p, as dump() writes them
 
-9 and 10 digits (ids and timestamps): the first one or two from a table, then
-eight at a time. Up to 16 digits: eight at a time (as the digits of floats),
-without leading zeros. 17 to 20 digits: the first one to four, then twice
-eight. Needs room for 24 bytes (whole eight-byte words are stored).
+Up to eight digits (most numbers): one word, without leading zeros. 9 and 10
+digits (ids and timestamps): the first one or two from a table, then eight.
+Up to 16 digits: eight at a time (as the digits of floats), without leading
+zeros. 17 to 20 digits: the first one to four, then twice eight. Needs room
+for 24 bytes (whole eight-byte words are stored).
 
 @return the number of digits (a length rather than the end: it is what
 dump_integer() adds to its position)
@@ -64,7 +65,15 @@ dump_integer() adds to its position)
 JSON_HEDLEY_ALWAYS_INLINE unsigned int write_digits_at(char* p, const std::uint64_t value) noexcept
 {
     JSON_ASSERT(value != 0);
-    if (value >= 100000000u && value < 10000000000u)
+    if (value < 100000000u)
+    {
+        // up to eight digits: one word, without leading zeros
+        const std::uint64_t first = dtoa_impl::eight_digit_bytes(value);
+        const auto leading = static_cast<unsigned>(count_leading_zeros(first) / 8); // (first is not 0)
+        dtoa_impl::store_msb_first(p, (first << (8 * leading)) + 0x3030303030303030u);
+        return 8 - leading;
+    }
+    if (value < 10000000000u)
     {
         const std::uint64_t top = value / 100000000u; // 1 to 99
         const auto index = static_cast<std::size_t>(top); // (size_t has 32 bits on 32-bit targets)
