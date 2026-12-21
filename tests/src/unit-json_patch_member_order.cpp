@@ -53,7 +53,7 @@ class unordered_object_type : public std::map<Key, Value, reverse_key_less<Key>,
             return false;
         }
         return std::all_of(lhs.begin(), lhs.end(),
-                           [&rhs](const typename base_type::value_type& entry)
+                           [&rhs](const typename base_type::value_type & entry)
         {
             const auto it = rhs.find(entry.first);
             return it != rhs.end() && it->second == entry.second;
