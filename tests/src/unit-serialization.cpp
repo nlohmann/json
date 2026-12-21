@@ -1484,6 +1484,46 @@ TEST_CASE("every ASCII character at every position of a short string is written 
     }
 }
 
+TEST_CASE("strings of more than 32 bytes are copied 16 bytes at a time up to the first byte to escape or check")
+{
+    // dump() copies such a string in blocks of 16 bytes while they are
+    // printable ASCII, the last block overlapping the one before, and hands
+    // the first block that is not, and everything after it, to the scanners;
+    // put a character of each kind at every position of strings of 33 to 100
+    // bytes, so that it falls into every block and into the last one
+    const std::vector<std::string> odd = {"\"", "\\", "\n", "\x01", "\x7F", "\xC3\xA4", "\xF0\x9F\x98\x80", "\xFF", "\xC3"};
+    for (std::size_t length = 33; length <= 100; ++length)
+    {
+        check_dump_against_reference(std::string(length, 'a'));
+        for (std::size_t pos = 0; pos < length; ++pos)
+        {
+            for (const auto& c : odd)
+            {
+                // the strict error handler (with its message giving the
+                // index) at every third position only: throwing is slow
+                check_dump_against_reference(std::string(pos, 'a') + c + std::string(length - pos - 1, 'a'), pos % 3 == 0);
+            }
+        }
+    }
+
+    // the copy needs room for the whole string and its quotes in the write
+    // buffer; end the string before it at every position near the end of the
+    // buffer, so that the room is just enough, one byte short, or less
+    const std::array<char, 2> lasts = {{'a', '\n'}};
+    for (std::size_t before = 980; before <= 1024; ++before)
+    {
+        for (std::size_t length = 33; length <= 50; ++length)
+        {
+            for (const char last : lasts)
+            {
+                const std::string a(before, 'x');
+                const std::string b = std::string(length - 1, 'b') + last;
+                CHECK(json::array({a, b}).dump() == "[" + json(a).dump() + "," + json(b).dump() + "]");
+            }
+        }
+    }
+}
+
 TEST_CASE("invalid UTF-8 at every position is handled like the reference")
 {
     // ill-formed byte sequences; those that end in a truncated sequence are

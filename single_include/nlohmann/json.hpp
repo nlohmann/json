@@ -39371,10 +39371,42 @@ class serializer
     JSON_HEDLEY_NEVER_INLINE void dump_string_value(const string_t& s)
     {
 #if JSON_LITTLE_ENDIAN_TARGET
-        if (s.size() <= short_string_max && put_short_quoted(s, "\""))
+        if (s.size() <= short_string_max)
         {
+            if (put_short_quoted(s, "\""))
+            {
+                return;
+            }
+        }
+#if JSON_SCAN_VECTOR
+        else if (write_buffer_pos + s.size() + 2 <= write_buffer.size())
+        {
+            // a longer string is copied 16 bytes at a time while they need no
+            // escaping and no check, in one pass instead of a scan and a copy;
+            // the first block that does and everything after it go through
+            // dump_escaped()
+            const std::size_t n = s.size();
+            char* const d = write_buffer.data() + write_buffer_pos;
+            const char* const p = s.data();
+            d[0] = '"';
+            std::size_t k = 0;
+            while (k + 16 <= n && copy_plain_block(d + 1 + k, p + k))
+            {
+                k += 16;
+            }
+            // all blocks were plain: the last 16 bytes overlap the last block
+            if (k + 16 > n && copy_plain_block(d + 1 + n - 16, p + n - 16))
+            {
+                d[1 + n] = '"';
+                write_buffer_pos += n + 2;
+                return;
+            }
+            write_buffer_pos += 1 + k;
+            dump_escaped(s, k);
+            put_char('"');
             return;
         }
+#endif
 #endif
         put_char('"');
         dump_escaped(s);
@@ -39649,6 +39681,30 @@ class serializer
         return true;
     }
 
+    /// copy the 16 bytes at @a p to @a d; true if none of them is a quote, a
+    /// backslash, a control character, DEL or not ASCII (the bytes are stored
+    /// either way)
+    static bool copy_plain_block(char* d, const char* p) noexcept
+    {
+#if JSON_SCAN_NEON
+        const uint8x16_t a = vld1q_u8(reinterpret_cast<const std::uint8_t*>(p));
+        // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
+        // non-ASCII bytes (see vector_plain_run())
+        const uint8x16_t special = vorrq_u8(vorrq_u8(vceqq_u8(a, vdupq_n_u8('\\')), vceqq_u8(a, vdupq_n_u8(0x7F))),
+                                            vcltq_s8(vreinterpretq_s8_u8(veorq_u8(a, vdupq_n_u8(2))), vdupq_n_s8(33)));
+        vst1q_u8(reinterpret_cast<std::uint8_t*>(d), a);
+        return vmaxvq_u8(special) == 0;
+#else
+        const __m128i a = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
+        // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
+        // non-ASCII bytes (see vector_plain_run())
+        const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(a, _mm_set1_epi8('\\')), _mm_cmpeq_epi8(a, _mm_set1_epi8(0x7F))),
+                                             _mm_cmplt_epi8(_mm_xor_si128(a, _mm_set1_epi8(2)), _mm_set1_epi8(33)));
+        _mm_storeu_si128(static_cast<__m128i*>(static_cast<void*>(d)), a); // NOLINT(bugprone-casting-through-void)
+        return _mm_movemask_epi8(special) == 0;
+#endif
+    }
+
     /// copy the 16 to 32 bytes [@a p, @a p + @a n) to @a d with two overlapping
     /// vectors, unless one of them is a quote, a backslash, a control
     /// character, DEL or not ASCII
@@ -39703,7 +39759,9 @@ class serializer
     characters by a sequence of "\u" followed by a four-digit hex
     representation. The escaped string is appended to @ref write_buffer.
 
-    @param[in] s  the string to escape
+    @param[in] s      the string to escape
+    @param[in] start  where to start in @a s: the bytes before it are plain
+                      ASCII and already written
 
     Complexity: Linear in the length of string @a s.
 
@@ -39711,7 +39769,7 @@ class serializer
           from here, compilers would otherwise inline it into @ref put_object_key
           and then no longer into the loops that call that
     */
-    JSON_HEDLEY_NEVER_INLINE void dump_escaped(const string_t& s)
+    JSON_HEDLEY_NEVER_INLINE void dump_escaped(const string_t& s, const std::size_t start = 0)
     {
         // Short strings of printable ASCII - most object keys and many values -
         // are checked byte by byte against a table and then copied in one go.
@@ -39723,7 +39781,7 @@ class serializer
         // the callers have tried it already, and repeating the attempt only
         // costs time for strings that need escaping or are not ASCII.
 #if !JSON_LITTLE_ENDIAN_TARGET || !JSON_SCAN_VECTOR
-        if (s.size() <= 32)
+        if (start == 0 && s.size() <= 32)
         {
             const auto& copyable = ascii_copyable();
             const auto* const data = reinterpret_cast<const unsigned char*>(s.data());
@@ -39751,11 +39809,11 @@ class serializer
         // two scanners be inlined into a loop of its own
         if (ensure_ascii)
         {
-            dump_escaped_impl<true>(s);
+            dump_escaped_impl<true>(s, start);
         }
         else
         {
-            dump_escaped_impl<false>(s);
+            dump_escaped_impl<false>(s, start);
         }
     }
 
@@ -39793,7 +39851,7 @@ class serializer
 #pragma warning(disable : 4127) // conditional expression is constant
 #endif
     template<bool EnsureAscii>
-    void dump_escaped_impl(const string_t& s)
+    void dump_escaped_impl(const string_t& s, const std::size_t start)
     {
         std::uint32_t codepoint{};
         std::uint8_t state = UTF8_ACCEPT;
@@ -39803,7 +39861,7 @@ class serializer
         std::size_t bytes_after_last_accept = 0;
         std::size_t undumped_chars = 0;
 
-        for (std::size_t i = 0; i < s.size(); ++i)
+        for (std::size_t i = start; i < s.size(); ++i)
         {
             // Fast path: at a character boundary (state == UTF8_ACCEPT),
             // bulk-copy the longest run of bytes that need no escaping using a
