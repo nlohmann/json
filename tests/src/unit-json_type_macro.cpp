@@ -405,8 +405,9 @@ TEST_CASE("NLOHMANN_JSON_TYPE")
 #if !defined(JSON_NOEXCEPTION)
     SECTION("missing keys")
     {
-        CHECK_THROWS_WITH_AS(json::parse("{}").get<NamedFirst>(), "[json.exception.out_of_range.403] key 'A' not found", json::out_of_range&);
-        CHECK_THROWS_WITH_AS(json::parse("{}").get<Private>(), "[json.exception.out_of_range.403] key 'secret' not found", json::out_of_range&);
+        // in-memory values: with JSON_DIAGNOSTIC_POSITIONS, parsed values add "(bytes a-b)" to the messages
+        CHECK_THROWS_WITH_AS(json::object().get<NamedFirst>(), "[json.exception.out_of_range.403] key 'A' not found", json::out_of_range&);
+        CHECK_THROWS_WITH_AS(json::object().get<Private>(), "[json.exception.out_of_range.403] key 'secret' not found", json::out_of_range&);
     }
 #endif
 }
@@ -434,7 +435,7 @@ TEST_CASE("NLOHMANN_JSON_ENUM")
     SECTION("strict")
     {
         CHECK_THROWS_WITH_AS(json(static_cast<new_enums::SColor>(2)), "[json.exception.out_of_range.410] enum value out of range for SColor", json::out_of_range&);
-        CHECK_THROWS_WITH_AS(json::parse(R"("blue")").get<new_enums::SColor>(), "[json.exception.out_of_range.410] enum value out of range for SColor: \"blue\"", json::out_of_range&);
+        CHECK_THROWS_WITH_AS(json("blue").get<new_enums::SColor>(), "[json.exception.out_of_range.410] enum value out of range for SColor: \"blue\"", json::out_of_range&);
     }
 #endif
 

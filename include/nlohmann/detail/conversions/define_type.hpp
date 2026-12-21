@@ -117,20 +117,6 @@ void define_type_from_base(std::false_type /*no base*/, const BasicJsonType& /*u
 template<typename Options>
 using define_type_has_base = std::integral_constant < bool, !std::is_void<typename Options::opt_base>::value >;
 
-// ---- defaults ------------------------------------------------------------------
-// with defaults: today's "const Type nlohmann_json_default_obj{};"; without, an alias
-// of the target that is never read, so no default object is constructed
-template<bool Defaults, typename T> struct define_type_default_object
-{
-    explicit define_type_default_object(const T& t) noexcept : obj(t) {}
-    const T& obj;
-};
-template<typename T> struct define_type_default_object<true, T>
-{
-    explicit define_type_default_object(const T& /*unused*/) {}
-    const T obj{};
-};
-
 // ---- enums ----------------------------------------------------------------------
 // a value without a mapping: today's NLOHMANN_JSON_SERIALIZE_ENUM takes the first pair,
 // NLOHMANN_JSON_SERIALIZE_ENUM_STRICT throws (same exceptions, same messages)

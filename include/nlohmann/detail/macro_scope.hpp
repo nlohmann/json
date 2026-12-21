@@ -943,11 +943,11 @@
 #define NLOHMANN_JSON_OPT_intrusive ::nlohmann::detail::define_type_opt_intrusive
 #define NLOHMANN_JSON_OPT_base(...) ::nlohmann::detail::define_type_opt_base<__VA_ARGS__>
 // the same options with the nlohmann_json_ prefix, which no user macro can take
-#define NLOHMANN_JSON_OPT_nlohmann_json_defaults ::nlohmann::detail::define_type_opt_defaults
-#define NLOHMANN_JSON_OPT_nlohmann_json_only_serialize ::nlohmann::detail::define_type_opt_only_serialize
-#define NLOHMANN_JSON_OPT_nlohmann_json_strict ::nlohmann::detail::define_type_opt_strict
-#define NLOHMANN_JSON_OPT_nlohmann_json_intrusive ::nlohmann::detail::define_type_opt_intrusive
-#define NLOHMANN_JSON_OPT_nlohmann_json_base(...) ::nlohmann::detail::define_type_opt_base<__VA_ARGS__>
+#define NLOHMANN_JSON_OPT_nlohmann_json_defaults NLOHMANN_JSON_OPT_defaults
+#define NLOHMANN_JSON_OPT_nlohmann_json_only_serialize NLOHMANN_JSON_OPT_only_serialize
+#define NLOHMANN_JSON_OPT_nlohmann_json_strict NLOHMANN_JSON_OPT_strict
+#define NLOHMANN_JSON_OPT_nlohmann_json_intrusive NLOHMANN_JSON_OPT_intrusive
+#define NLOHMANN_JSON_OPT_nlohmann_json_base(...) NLOHMANN_JSON_OPT_base(__VA_ARGS__)
 // MSVC's traditional preprocessor drops the comma before an empty __VA_ARGS__, so an
 // empty options() would reach NLOHMANN_JSON_PASTE as one argument; the empty macro in
 // front of __VA_ARGS__ keeps the argument (expanding to nothing) on every preprocessor
@@ -1030,9 +1030,9 @@
 #define NLOHMANN_JSON_DT_FROM_00(m) nlohmann_json_j.at(#m).get_to(nlohmann_json_t.m);
 #define NLOHMANN_JSON_DT_FROM_01(km) NLOHMANN_JSON_DT_FROM_NAMED km
 #define NLOHMANN_JSON_DT_FROM_NAMED(m, key) nlohmann_json_j.at(key).get_to(nlohmann_json_t.m);
-#define NLOHMANN_JSON_DT_FROM_10(m) nlohmann_json_t.m = !nlohmann_json_j.is_null() ? nlohmann_json_j.value(#m, nlohmann_json_default_obj.obj.m) : nlohmann_json_default_obj.obj.m;
+#define NLOHMANN_JSON_DT_FROM_10(m) nlohmann_json_t.m = !nlohmann_json_j.is_null() ? nlohmann_json_j.value(#m, nlohmann_json_default_obj.m) : nlohmann_json_default_obj.m;
 #define NLOHMANN_JSON_DT_FROM_11(km) NLOHMANN_JSON_DT_FROM_DEFAULT_NAMED km
-#define NLOHMANN_JSON_DT_FROM_DEFAULT_NAMED(m, key) nlohmann_json_t.m = !nlohmann_json_j.is_null() ? nlohmann_json_j.value(key, nlohmann_json_default_obj.obj.m) : nlohmann_json_default_obj.obj.m;
+#define NLOHMANN_JSON_DT_FROM_DEFAULT_NAMED(m, key) nlohmann_json_t.m = !nlohmann_json_j.is_null() ? nlohmann_json_j.value(key, nlohmann_json_default_obj.m) : nlohmann_json_default_obj.m;
 #define NLOHMANN_JSON_DT_FROM_0(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_FROM_0, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 #define NLOHMANN_JSON_DT_FROM_1(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_FROM_1, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 
@@ -1058,6 +1058,12 @@
 // traditional preprocessor miscounts a PASTE nested in PASTE's arguments
 #define NLOHMANN_JSON_DT_FROM_ALL(Sel, ...) NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(Sel, __VA_ARGS__))
 #define NLOHMANN_JSON_DT_FROM_SEL(Options) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_FROM_, NLOHMANN_JSON_DT_HAS_DEFAULTS(Options))
+// the default object: today's "const Type nlohmann_json_default_obj{};" with defaults,
+// nothing without (an unused object would be a dead store)
+#define NLOHMANN_JSON_DT_DEFAULT_OBJ_0(Type)
+// NOLINTNEXTLINE(bugprone-macro-parentheses) Type is used as a declarator type, not in an expression
+#define NLOHMANN_JSON_DT_DEFAULT_OBJ_1(Type) const Type nlohmann_json_default_obj{};
+#define NLOHMANN_JSON_DT_DEFAULT_OBJ(Type, Options) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_DEFAULT_OBJ_, NLOHMANN_JSON_DT_HAS_DEFAULTS(Options))(Type)
 
 // is "intrusive" among the options? The same detection as for defaults. It must be the
 // preprocessor: inside the class the functions are friends, at namespace scope inline.
@@ -1102,7 +1108,7 @@
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
         ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
-        const ::nlohmann::detail::define_type_default_object<nlohmann_json_options::opt_defaults, Type> nlohmann_json_default_obj(nlohmann_json_t); \
+        NLOHMANN_JSON_DT_DEFAULT_OBJ(Type, Options) \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_FROM_ALL(NLOHMANN_JSON_DT_FROM_SEL(Options), __VA_ARGS__)) \
     }
 
@@ -1116,6 +1122,7 @@
         static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
         ::nlohmann::detail::define_type_to_base_empty<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
     } \
+    /* NOLINTNEXTLINE(bugprone-macro-parentheses) Friend and Type are a specifier and a declarator type, not expressions */ \
     NLOHMANN_JSON_DT_FROM_TEMPLATE(Options) Friend void from_json(const BasicJsonType& nlohmann_json_j, Type& nlohmann_json_t) noexcept(std::is_void<typename NLOHMANN_JSON_DT_OPTS(Options)::opt_base>::value) \
     { \
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
