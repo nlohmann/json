@@ -42194,6 +42194,13 @@ NLOHMANN_JSON_NAMESPACE_END
 // The numbers and strings are written by the functions of text_at.hpp, which
 // dump() and json_view use as well.
 
+// std::string::resize_and_overwrite (C++23) grows the output without zeroing it
+#if defined(__cpp_lib_string_resize_and_overwrite) && __cpp_lib_string_resize_and_overwrite >= 202110L
+    #define JSON_WRITER_RESIZE_AND_OVERWRITE 1
+#else
+    #define JSON_WRITER_RESIZE_AND_OVERWRITE 0
+#endif
+
 NLOHMANN_JSON_NAMESPACE_BEGIN
 namespace detail
 {
@@ -42424,9 +42431,17 @@ class basic_json_writer
     basic_json_writer(string_t& out, const std::size_t start)
         : m_out(out)
     {
+#if JSON_WRITER_RESIZE_AND_OVERWRITE
+        // the whole capacity, as it costs nothing (a string reused for many
+        // writes then grows only once)
+        if (m_out.size() < m_out.capacity())
+        {
+            resize_uninitialized(m_out.capacity());
+        }
+#endif
         if (m_out.size() < start + 256)
         {
-            m_out.resize(start + 256);
+            resize_uninitialized(start + 256);
         }
         m_pos = &m_out[0] + start;
     }
@@ -42481,8 +42496,23 @@ private:
         {
             size = used + n + 256;
         }
-        m_out.resize(size);
+        resize_uninitialized(size);
         return &m_out[0] + used;
+    }
+
+    /// m_out.resize(n), without setting the new bytes where the library can
+    /// (they are written before they are read, and the rest is cut off by
+    /// finish(); resize() zeroed about twice the output per call)
+    void resize_uninitialized(const std::size_t n)
+    {
+#if JSON_WRITER_RESIZE_AND_OVERWRITE
+        m_out.resize_and_overwrite(n, [](char* /*unused*/, const std::size_t k) noexcept
+        {
+            return k;
+        });
+#else
+        m_out.resize(n);
+#endif
     }
 
     string_t& m_out;
@@ -52079,6 +52109,7 @@ struct formatter<nlohmann::NLOHMANN_BASIC_JSON_TPL, char> // NOLINT(cert-dcl58-c
 #endif
 #undef JSON_SCAN_SSSE3_TARGET
 #undef JSON_SCAN_VECTOR
+#undef JSON_WRITER_RESIZE_AND_OVERWRITE
 #undef JSON_SCAN_VECTOR_UTF8
 
 #ifndef JSON_TEST_KEEP_MACROS
