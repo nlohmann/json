@@ -1178,6 +1178,48 @@ inline char* write_decimal(char* first, std::uint64_t digits, int exp) noexcept
     return end + (three ? 5 : 4);
 }
 
+#if JSON_DTOA_SSE2
+/// the vector constants of write_shortest_inline() with SSE2
+struct alignas(16) dtoa_sse2_constants
+{
+    std::array<std::uint64_t, 2> div_10000;   // 2^40 / 10000 + 1
+    std::array<std::uint64_t, 2> minus_10000; // 2^32 - 10000
+    std::array<std::uint32_t, 4> div_100;     // 2^19 / 100 + 1
+    std::array<std::uint32_t, 4> hundred;
+    std::array<std::uint16_t, 8> times_2559;
+    std::array<std::uint16_t, 8> div_10;      // 2^16 / 10 + 1
+    std::array<std::uint8_t, 16> char_0;
+    std::array<std::uint8_t, 16> point;
+    std::array<std::uint8_t, 16> index;
+};
+
+/// the constants in memory, through a pointer the compiler cannot see through:
+/// with AVX2, GCC builds each one from an immediate otherwise (three
+/// instructions instead of one load)
+JSON_HEDLEY_ALWAYS_INLINE const dtoa_sse2_constants* dtoa_sse2_constants_ptr() noexcept
+{
+    static constexpr dtoa_sse2_constants c =
+    {
+        {{109951163u, 109951163u}}, {{4294957296u, 4294957296u}}, {{5243u, 5243u, 5243u, 5243u}}, {{100u, 100u, 100u, 100u}},
+        {{2559u, 2559u, 2559u, 2559u, 2559u, 2559u, 2559u, 2559u}}, {{6554u, 6554u, 6554u, 6554u, 6554u, 6554u, 6554u, 6554u}},
+        {{48u, 48u, 48u, 48u, 48u, 48u, 48u, 48u, 48u, 48u, 48u, 48u, 48u, 48u, 48u, 48u}},
+        {{46u, 46u, 46u, 46u, 46u, 46u, 46u, 46u, 46u, 46u, 46u, 46u, 46u, 46u, 46u, 46u}},
+        {{0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 13u, 14u, 15u}}
+    };
+    const dtoa_sse2_constants* p = &c;
+#if defined(__GNUC__)
+    __asm__("" : "+r"(p));
+#endif
+    return p;
+}
+
+/// one of the constants as a vector
+JSON_HEDLEY_ALWAYS_INLINE __m128i dtoa_sse2_load(const void* p) noexcept
+{
+    return _mm_load_si128(static_cast<const __m128i*>(p)); // NOLINT(portability-simd-intrinsics)
+}
+#endif
+
 /*!
 @brief the shortest decimal of a positive double (Zmij), as write_decimal()
 writes it
@@ -1192,9 +1234,14 @@ Always inlined, for write_double_at(), which writes nothing else: called,
 @a d goes through one register as a struct, which takes more instructions to
 pack and unpack than the call saves. Otherwise use write_shortest().
 
+@tparam LoadConstants with SSE2, load the vector constants from memory (see
+dtoa_sse2_constants_ptr()); this makes the struct writer faster, but the
+called write_shortest() of dump() slower with GCC
+
 @return a pointer past the text; up to 41 bytes at @a first are written
         (some beyond the returned end)
 */
+template<bool LoadConstants = false>
 JSON_HEDLEY_NON_NULL(1)
 JSON_HEDLEY_RETURNS_NON_NULL
 JSON_HEDLEY_ALWAYS_INLINE char* write_shortest_inline(char* first, const zmij::shortest_decimal d) noexcept
@@ -1212,19 +1259,20 @@ JSON_HEDLEY_ALWAYS_INLINE char* write_shortest_inline(char* first, const zmij::s
     // NOLINTBEGIN(portability-simd-intrinsics)
     // the two halves in the 64-bit lanes, each as abcd * 2^32 + efgh, then as
     // bytes (as eight_digit_bytes(), one lane each)
+    const dtoa_sse2_constants* const k = LoadConstants ? dtoa_sse2_constants_ptr() : nullptr;
     const __m128i x = _mm_set_epi64x(static_cast<long long>(sig - (upper * 100000000u)), static_cast<long long>(upper)); // NOLINT(runtime/int)
-    const __m128i abcd = _mm_srli_epi64(_mm_mul_epu32(x, _mm_set1_epi64x(109951163)), 40); // 2^40 / 10000 + 1
-    const __m128i abcd_efgh = _mm_add_epi64(x, _mm_mul_epu32(abcd, _mm_set1_epi64x(4294957296))); // 2^32 - 10000
+    const __m128i abcd = _mm_srli_epi64(_mm_mul_epu32(x, (LoadConstants ? dtoa_sse2_load(k->div_10000.data()) : _mm_set1_epi64x(109951163))), 40); // 2^40 / 10000 + 1
+    const __m128i abcd_efgh = _mm_add_epi64(x, _mm_mul_epu32(abcd, (LoadConstants ? dtoa_sse2_load(k->minus_10000.data()) : _mm_set1_epi64x(4294957296)))); // 2^32 - 10000
     // 32-bit lanes in the order of the text: abcd, efgh of both halves
     const __m128i fours = _mm_shuffle_epi32(abcd_efgh, _MM_SHUFFLE(2, 3, 0, 1));
-    const __m128i ab = _mm_srli_epi16(_mm_mulhi_epu16(fours, _mm_set1_epi32(5243)), 3);
-    const __m128i ab_cd = _mm_or_si128(_mm_slli_epi32(_mm_sub_epi16(fours, _mm_mullo_epi16(ab, _mm_set1_epi32(100))), 16), ab);
+    const __m128i ab = _mm_srli_epi16(_mm_mulhi_epu16(fours, (LoadConstants ? dtoa_sse2_load(k->div_100.data()) : _mm_set1_epi32(5243))), 3);
+    const __m128i ab_cd = _mm_or_si128(_mm_slli_epi32(_mm_sub_epi16(fours, _mm_mullo_epi16(ab, (LoadConstants ? dtoa_sse2_load(k->hundred.data()) : _mm_set1_epi32(100)))), 16), ab);
     // 16-bit lanes ab (< 100) -> bytes a, b: 256 * ab - 2559 * (ab / 10)
-    const __m128i bytes = _mm_sub_epi16(_mm_slli_epi16(ab_cd, 8), _mm_mullo_epi16(_mm_set1_epi16(2559), _mm_mulhi_epu16(ab_cd, _mm_set1_epi16(6554))));
+    const __m128i bytes = _mm_sub_epi16(_mm_slli_epi16(ab_cd, 8), _mm_mullo_epi16((LoadConstants ? dtoa_sse2_load(k->times_2559.data()) : _mm_set1_epi16(2559)), _mm_mulhi_epu16(ab_cd, (LoadConstants ? dtoa_sse2_load(k->div_10.data()) : _mm_set1_epi16(6554)))));
     // the last digit that is not 0 (sig is not 0)
     const auto nonzero = static_cast<std::uint64_t>(_mm_movemask_epi8(_mm_cmpgt_epi8(bytes, _mm_setzero_si128())));
     const int digits = 63 - count_leading_zeros(nonzero) + (sixteen ? 1 : 0); // without trailing zeros
-    const __m128i chars = _mm_add_epi8(bytes, _mm_set1_epi8('0'));
+    const __m128i chars = _mm_add_epi8(bytes, (LoadConstants ? dtoa_sse2_load(k->char_0.data()) : _mm_set1_epi8('0')));
     // the 16 characters from the first digit
     const __m128i s = sixteen ? chars : _mm_or_si128(_mm_srli_si128(chars, 1), _mm_slli_si128(_mm_cvtsi32_si128('0' + last), 15));
     const char s16 = static_cast<char>(sixteen ? '0' + last : '0'); // the 17th
@@ -1285,11 +1333,11 @@ JSON_HEDLEY_ALWAYS_INLINE char* write_shortest_inline(char* first, const zmij::s
         // (in the register: reading the digits back from memory right after
         // storing them waits until the stores are done)
         const __m128i at = _mm_set1_epi8(static_cast<char>(n));
-        const __m128i index = _mm_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+        const __m128i index = (LoadConstants ? dtoa_sse2_load(k->index.data()) : _mm_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15));
         const __m128i before = _mm_cmpgt_epi8(at, index);
         const __m128i after = _mm_cmpgt_epi8(index, at);
         const __m128i text = _mm_or_si128(_mm_or_si128(_mm_and_si128(s, before), _mm_and_si128(_mm_slli_si128(s, 1), after)),
-                                          _mm_andnot_si128(_mm_or_si128(before, after), _mm_set1_epi8('.')));
+                                          _mm_andnot_si128(_mm_or_si128(before, after), (LoadConstants ? dtoa_sse2_load(k->point.data()) : _mm_set1_epi8('.'))));
         std::memcpy(first, &text, 16);
         first[16] = static_cast<char>(_mm_extract_epi16(s, 7) >> 8);
         first[17] = s16;
