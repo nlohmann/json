@@ -54,6 +54,9 @@ std::equal_to<>     // since C++14
 - (constructor)
 - (destructor)
 - **emplace**
+- **emplace_new_key** - appends an element without checking whether its key is already contained and returns
+  nothing (the new element is the last one); the caller must guarantee that the key is not contained, otherwise the
+  container holds duplicate keys
 - **operator\[\]**
 - **at**
 - **erase**
@@ -71,8 +74,9 @@ std::equal_to<>     // since C++14
 
 ## Exception safety
 
-**emplace**, **operator\[\]**, and **insert(value)** have the strong exception guarantee: if an exception is thrown (for
-instance, because copying a key or allocating memory fails), the contents of the container are unchanged.
+**emplace**, **emplace_new_key**, **operator\[\]**, and **insert(value)** have the strong exception guarantee: if an
+exception is thrown (for instance, because copying a key or allocating memory fails), the contents of the container are
+unchanged.
 
 ## Complexity
 
@@ -83,6 +87,7 @@ container:
 | Operation                              | Complexity     | Note                                                     |
 |----------------------------------------|----------------|----------------------------------------------------------|
 | **emplace**                            | O(n)           | scans for an existing key, then appends (amortized O(1)) |
+| **emplace_new_key**                    | amortized O(1) | appends without a scan; the key must not be contained    |
 | **operator\[\]**                       | O(n)           | delegates to **emplace** (non-const) or **at** (const)   |
 | **at**                                 | O(n)           | throws `#!cpp std::out_of_range` if the key is not found |
 | **find**                               | O(n)           |                                                          |
@@ -190,4 +195,5 @@ This differs from `#!cpp std::map`, where the same operations are O(log n).
 
 - Added in version 3.9.0 to implement [`nlohmann::ordered_json`](ordered_json.md).
 - Added **key_compare** member in version 3.11.0.
+- Added **emplace_new_key** member in version 3.13.0.
 - Changed in version 3.13.0: growing the storage moves the mapped values instead of copying them.

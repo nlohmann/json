@@ -53,6 +53,7 @@ When the storage grows, the keys are copied and the mapped values are moved to t
 - (constructor)
 - (destructor)
 - **emplace**
+- **emplace_new_key** - appends an element without checking whether its key is already contained and returns nothing (the new element is the last one); the caller must guarantee that the key is not contained, otherwise the container holds duplicate keys
 - **operator[]**
 - **at**
 - **erase**
@@ -66,7 +67,7 @@ The range and initializer-list constructors append the elements as given: the ca
 
 ## Exception safety
 
-**emplace**, **operator[]**, and **insert(value)** have the strong exception guarantee: if an exception is thrown (for instance, because copying a key or allocating memory fails), the contents of the container are unchanged.
+**emplace**, **emplace_new_key**, **operator[]**, and **insert(value)** have the strong exception guarantee: if an exception is thrown (for instance, because copying a key or allocating memory fails), the contents of the container are unchanged.
 
 ## Complexity
 
@@ -75,6 +76,7 @@ Because the elements are stored in a `std::vector` in insertion order, there is 
 | Operation                              | Complexity     | Note                                                     |
 | -------------------------------------- | -------------- | -------------------------------------------------------- |
 | **emplace**                            | O(n)           | scans for an existing key, then appends (amortized O(1)) |
+| **emplace_new_key**                    | amortized O(1) | appends without a scan; the key must not be contained    |
 | **operator[]**                         | O(n)           | delegates to **emplace** (non-const) or **at** (const)   |
 | **at**                                 | O(n)           | throws `std::out_of_range` if the key is not found       |
 | **find**                               | O(n)           |                                                          |
@@ -171,4 +173,5 @@ m_std = { one:eins three:drei two:zwei }
 
 - Added in version 3.9.0 to implement [`nlohmann::ordered_json`](https://json.nlohmann.me/api/ordered_json/index.md).
 - Added **key_compare** member in version 3.11.0.
+- Added **emplace_new_key** member in version 3.13.0 unreleased.
 - Changed in version 3.13.0 unreleased: growing the storage moves the mapped values instead of copying them.
