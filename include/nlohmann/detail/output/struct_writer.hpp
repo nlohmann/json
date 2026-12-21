@@ -629,7 +629,8 @@ class basic_json_writer<BasicJsonType>::cursor
         char* const end = write_escaped_at(m_pos, s, n);
         if (JSON_HEDLEY_UNLIKELY(end == nullptr))
         {
-            invalid_utf8(s, n);
+            invalid_utf8(s, n); // throws
+            return; // (keeps m_pos for analyzers that do not see the throw)
         }
         m_pos = end;
         JSON_ASSERT(m_pos <= m_end);

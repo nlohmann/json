@@ -13,6 +13,12 @@
 
 #include "doctest_compatibility.h"
 
+// with JSON_DisableEnumSerialization=ON, an enum without NLOHMANN_JSON_ENUM cannot be
+// written (checked before json.hpp, which undefines the macro)
+#if defined(JSON_DISABLE_ENUM_SERIALIZATION) && (JSON_DISABLE_ENUM_SERIALIZATION == 1)
+    #define SKIP_TESTS_FOR_ENUM_SERIALIZATION
+#endif
+
 #include <nlohmann/json.hpp>
 
 #include <array>
@@ -39,9 +45,11 @@
     #include <string_view>
 #endif
 
-// NLOHMANN_JSON_ENUM uses a static std::pair array
+// NLOHMANN_JSON_ENUM uses a static std::pair array; the types for repeated names shadow
+// members of their bases on purpose
 DOCTEST_CLANG_SUPPRESS_WARNING_PUSH
 DOCTEST_CLANG_SUPPRESS_WARNING("-Wexit-time-destructors")
+DOCTEST_CLANG_SUPPRESS_WARNING("-Wshadow-field")
 
 namespace json_write_test
 {
@@ -196,6 +204,12 @@ enum Plain // NOLINT(cppcoreguidelines-use-enum-class) unscoped on purpose
     p1
 };
 
+#ifdef SKIP_TESTS_FOR_ENUM_SERIALIZATION
+    using PlainMember = int;
+#else
+    using PlainMember = Plain;
+#endif
+
 struct Node
 {
     Node() = default;
@@ -293,7 +307,7 @@ struct All // NOLINT(clang-analyzer-optin.performance.Padding) one member of eac
     double big = 1e21;
     double tiny = 5e-324;
     double nan = std::numeric_limits<double>::quiet_NaN();
-    long double ld = 2.5;
+    long double ld = 2.5L;
     char c = 'a';
     const char* cs = "literal";
     std::string s = "h\"i\\\x01\x7f \xc3\xa9 \xf0\x9f\x98\x80";
@@ -312,7 +326,7 @@ struct All // NOLINT(clang-analyzer-optin.performance.Padding) one member of eac
     std::vector<std::vector<int>> vv{{1}, {}, {2, 3}};
     Color col = Color::green;
     std::vector<Color> cols{Color::red, Color::green};
-    Plain pl = p1;
+    PlainMember pl = p1;
     Legacy leg{};
     Special sp{};
     Node tree{1, {Node{2, {}}, Node{3, {Node{4, {}}}}}};
@@ -409,14 +423,16 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
 {
     using namespace json_write_test; // NOLINT(google-build-using-namespace)
 
+    // All() and MoreStd(), not All{} and MoreStd{}: aggregate initialization with
+    // default member initializers crashes GCC 12.2 and is miscompiled by Clang 3.6
     SECTION("every kind of member")
     {
-        CHECK(written<Json>(All{}) == Json(All{}).dump());
+        CHECK(written<Json>(All()) == Json(All()).dump());
     }
 
     SECTION("more standard types")
     {
-        CHECK(written<Json>(MoreStd{}) == Json(MoreStd{}).dump());
+        CHECK(written<Json>(MoreStd()) == Json(MoreStd()).dump());
         CHECK(Json::write(std::set<std::string> {"b", "a"}) == R"(["a","b"])");
         CHECK(Json::write(std::vector<bool>(3, false)) == "[false,false,false]");
         const int c[2] = {7, 8}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
@@ -647,7 +663,9 @@ TEST_CASE("write() chooses a path for each type")
     using namespace json_write_test; // NOLINT(google-build-using-namespace)
     CHECK(kind_of<Inner>::value == write_kind::write_json);
     CHECK(kind_of<Color>::value == write_kind::write_json);
+#ifndef SKIP_TESTS_FOR_ENUM_SERIALIZATION
     CHECK(kind_of<Plain>::value == write_kind::fallback);
+#endif
     CHECK(kind_of<Legacy>::value == write_kind::fallback);
     CHECK(kind_of<Special>::value == write_kind::fallback); // adl_serializer specialization
     CHECK(kind_of<char>::value == write_kind::fallback);

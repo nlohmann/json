@@ -3512,13 +3512,11 @@ JSON_HEDLEY_DIAGNOSTIC_POP
         } \
         typename Writer::cursor nlohmann_json_c(nlohmann_json_w); \
         const std::size_t nlohmann_json_o = nlohmann_json_c.object_begin(); \
-        if (::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t)) \
+        if (!::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t)) \
         { \
-            nlohmann_json_c.done(); \
-            return; \
+            NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_WR, __VA_ARGS__)) \
+            nlohmann_json_c.object_end(nlohmann_json_o); \
         } \
-        NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_WR, __VA_ARGS__)) \
-        nlohmann_json_c.object_end(nlohmann_json_o); \
         nlohmann_json_c.done(); \
     }
 
@@ -3550,12 +3548,10 @@ JSON_HEDLEY_DIAGNOSTIC_POP
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         typename Writer::cursor nlohmann_json_c(nlohmann_json_w); \
         const std::size_t nlohmann_json_o = nlohmann_json_c.object_begin(); \
-        if (::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t)) \
+        if (!::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_o, nlohmann_json_t)) \
         { \
-            nlohmann_json_c.done(); \
-            return; \
+            nlohmann_json_c.object_end(nlohmann_json_o); \
         } \
-        nlohmann_json_c.object_end(nlohmann_json_o); \
         nlohmann_json_c.done(); \
     }
 
@@ -42895,7 +42891,8 @@ class basic_json_writer<BasicJsonType>::cursor
         char* const end = write_escaped_at(m_pos, s, n);
         if (JSON_HEDLEY_UNLIKELY(end == nullptr))
         {
-            invalid_utf8(s, n);
+            invalid_utf8(s, n); // throws
+            return; // (keeps m_pos for analyzers that do not see the throw)
         }
         m_pos = end;
         JSON_ASSERT(m_pos <= m_end);
