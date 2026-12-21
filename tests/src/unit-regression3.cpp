@@ -42,9 +42,11 @@ using nlohmann::ordered_json;
     using namespace nlohmann::literals; // NOLINT(google-build-using-namespace)
 #endif
 
+#include <cctype>
 #include <cstdio>
 #include <list>
 #include <map>
+#include <string>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -964,6 +966,113 @@ TEST_CASE("issue #5317 - nested indefinite-length CBOR string chunks are rejecte
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0x7F, 0x7F, 0x61, 0x61, 0xFF, 0xFF})), "[json.exception.parse_error.113] parse error at byte 2: syntax error while parsing CBOR string: indefinite-length string is not allowed inside indefinite-length string; last byte: 0x7F", json::parse_error&);
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0x5F, 0x5F, 0x41, 0x61, 0xFF, 0xFF})), "[json.exception.parse_error.113] parse error at byte 2: syntax error while parsing CBOR binary: indefinite-length binary array is not allowed inside indefinite-length binary array; last byte: 0x5F", json::parse_error&);
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0xA1, 0x7F, 0x7F, 0xFF, 0xFF, 0x01})), "[json.exception.parse_error.113] parse error at byte 3: syntax error while parsing CBOR string: indefinite-length string is not allowed inside indefinite-length string; last byte: 0x7F", json::parse_error&);
+}
+
+TEST_CASE("issue #6237 - JSON Patch test compares object members regardless of order")
+{
+    const auto doc = ordered_json::parse(R"({"task":{"priority":1,"status":"open"}})");
+    const auto patch = ordered_json::parse(R"([
+      {"op":"test","path":"/task","value":{"status":"open","priority":1}},
+      {"op":"replace","path":"/task/status","value":"closed"}
+    ])");
+    const auto result = doc.patch(patch);
+    CHECK(result == ordered_json({{"task", {{"priority", 1}, {"status", "closed"}}}}));
+
+    const auto nested_doc = ordered_json::parse(R"({"a":{"b":{"x":1,"y":2},"c":[{"m":1,"n":2}]}})");
+    const auto nested_patch = ordered_json::parse(R"([
+      {"op":"test","path":"/a","value":{"c":[{"n":2,"m":1}],"b":{"y":2,"x":1}}}
+    ])");
+    CHECK_NOTHROW(nested_doc.patch(nested_patch));
+
+    const auto failing_values =
+    {
+        R"({"c":[{"m":1,"n":2}],"b":{"y":2,"x":1},"extra":true})",
+        R"({"c":[{"m":1,"n":2}],"b":{"y":2,"z":1}})",
+        R"({"c":[{"m":1,"n":2}],"b":{"y":2,"x":3}})",
+        R"({"c":[{"m":1,"n":2},{"m":3,"n":4}],"b":{"y":2,"x":1}})",
+        R"({"c":[{"m":1,"n":3}],"b":{"y":2,"x":1}})"
+    };
+    for (const char* value : failing_values)
+    {
+        const auto mismatched_patch = ordered_json::parse(
+                                          std::string(R"([{"op":"test","path":"/a","value":)") + value + "}]");
+        CHECK_THROWS_AS(nested_doc.patch(mismatched_patch), ordered_json::other_error);
+    }
+
+    const auto escaped_doc = ordered_json::parse(R"({"a/b":{"x":1,"y":2}})");
+    const auto escaped_patch = ordered_json::parse(R"([
+      {"op":"test","path":"/a~1b","value":{"y":2,"x":1}}
+    ])");
+    CHECK_NOTHROW(escaped_doc.patch(escaped_patch));
+
+    CHECK_FALSE(ordered_json({{"a", 1}, {"b", 2}}) == ordered_json({{"b", 2}, {"a", 1}}));
+}
+
+TEST_CASE("issue #6237 - JSON Patch test on deeply nested values")
+{
+    const std::size_t depth = 2000;
+    const std::string opening(depth, '[');
+    const std::string closing(depth, ']');
+    const std::string prefix = R"([{"op":"test","path":"","value":)";
+
+    const std::string deep_doc = opening + "0" + closing;
+    const auto doc = ordered_json::parse(deep_doc);
+    const auto equal_patch = ordered_json::parse(prefix + deep_doc + "}]");
+    CHECK_NOTHROW(doc.patch(equal_patch));
+
+    const std::string other_doc = opening + "1" + closing;
+    const auto unequal_patch = ordered_json::parse(prefix + other_doc + "}]");
+    CHECK_THROWS_AS(doc.patch(unequal_patch), ordered_json::other_error);
+
+    const std::size_t levels = 1000;
+    std::string object_prefix;
+    for (std::size_t i = 0; i < levels; ++i)
+    {
+        object_prefix += R"({"a":)";
+    }
+    const std::string object_closing(levels, '}');
+    const auto object_doc = ordered_json::parse(object_prefix + R"({"x":1,"y":2})" + object_closing);
+    const auto object_patch = ordered_json::parse(prefix + object_prefix + R"({"y":2,"x":1})" + object_closing + "}]");
+    CHECK_NOTHROW(object_doc.patch(object_patch));
+
+    const auto missing_patch = ordered_json::parse(prefix + object_prefix + R"({"y":2,"z":1})" + object_closing + "}]");
+    CHECK_THROWS_AS(object_doc.patch(missing_patch), ordered_json::other_error);
+
+    const auto changed_patch = ordered_json::parse(prefix + object_prefix + R"({"y":3,"x":1})" + object_closing + "}]");
+    CHECK_THROWS_AS(object_doc.patch(changed_patch), ordered_json::other_error);
+}
+
+TEST_CASE("issue #6237 - JSON Patch test on large objects")
+{
+    const std::size_t members = 10000;
+    const auto make_object = [](const std::size_t count, const bool reversed)
+    {
+        std::string object = "{";
+        for (std::size_t n = 0; n < count; ++n)
+        {
+            const std::size_t i = reversed ? count - 1 - n : n;
+            if (n != 0)
+            {
+                object += ',';
+            }
+            object += R"("k)";
+            object += std::to_string(i);
+            object += R"(":)";
+            object += std::to_string(i);
+        }
+        object += '}';
+        return object;
+    };
+
+    const std::string value = make_object(members, false);
+    const auto doc = ordered_json::parse(value);
+    const auto prefix = std::string(R"([{"op":"test","path":"","value":)");
+
+    const auto same_order_patch = ordered_json::parse(prefix + value + "}]");
+    CHECK_NOTHROW(doc.patch(same_order_patch));
+
+    const auto reversed_patch = ordered_json::parse(prefix + make_object(members, true) + "}]");
+    CHECK_NOTHROW(doc.patch(reversed_patch));
 }
 
 #ifndef SKIP_TESTS_FOR_ENUM_SERIALIZATION
