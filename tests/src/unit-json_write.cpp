@@ -45,6 +45,8 @@ DOCTEST_CLANG_SUPPRESS_WARNING("-Wexit-time-destructors")
 
 namespace json_write_test
 {
+// the generated functions and the test helpers have external linkage on purpose, as in user code
+// NOLINTBEGIN(misc-use-internal-linkage)
 struct Inner
 {
     std::string s = "inner";
@@ -188,7 +190,7 @@ enum class Color
 };
 NLOHMANN_JSON_ENUM(Color, (Color::red, "red"), (Color::green, "green"))
 
-enum Plain
+enum Plain // NOLINT(cppcoreguidelines-use-enum-class) unscoped on purpose
 {
     p0,
     p1
@@ -199,7 +201,7 @@ struct Node
     Node() = default;
     Node(int v_, std::vector<Node> kids_) : v(v_), kids(std::move(kids_)) {}
     int v = 0;
-    std::vector<Node> kids{};
+    std::vector<Node> kids{}; // NOLINT(readability-redundant-member-init) for GCC's -Weffc++
 };
 NLOHMANN_JSON_TYPE(Node, v, kids)
 
@@ -222,7 +224,7 @@ struct MoreStd
     std::unordered_set<int> ust{7};
     std::unordered_multiset<int> umst{1, 1};
     std::forward_list<double> fl{1.5, -2, 1e300};
-    std::forward_list<int> empty_fl{};
+    std::forward_list<int> empty_fl{}; // NOLINT(readability-redundant-member-init) for GCC's -Weffc++
     std::valarray<int> va{4, -5};
     std::vector<bool> vb_big = std::vector<bool>(70, true);
     int carr[3] = {1, -2, 3}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
@@ -230,7 +232,7 @@ struct MoreStd
     std::string sarr[2] = {"x", "y\"z"}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     char name[8] = "na\"me"; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     char* mutable_cs = mutable_text(); // NOLINT(misc-non-private-member-variables-in-classes)
-    std::map<std::string, int, std::greater<std::string>> rev{{"a", 1}, {"b", 2}, {"c", 3}};
+    std::map<std::string, int, std::greater<std::string>> rev{{"a", 1}, {"b", 2}, {"c", 3}}; // NOLINT(modernize-use-transparent-functors) C++11
     std::unordered_map<std::string, std::vector<int>> umv{{"x", {1}}, {"y", {}}, {"z\t", {2, 3}}};
     std::pair<std::string, std::string> pss{"k", "v"};
     std::pair<const char*, Inner> pci{"c", Inner{}};
@@ -259,10 +261,10 @@ struct Extra
 #endif
 #ifdef JSON_HAS_CPP_17
     std::optional<int> oi = 3;
-    std::optional<int> oe{};
+    std::optional<int> oe;
     std::optional<std::string> os = std::string("opt");
     std::optional<Inner> oin = Inner{};
-    std::optional<double> od{};
+    std::optional<double> od;
     std::string_view sv = "view\"";
 #endif
 };
@@ -274,7 +276,7 @@ struct Extra
     NLOHMANN_JSON_TYPE(Extra)
 #endif
 
-struct All
+struct All // NOLINT(clang-analyzer-optin.performance.Padding) one member of each kind, in a readable order
 {
     bool b = true;
     std::nullptr_t n = nullptr;
@@ -296,13 +298,13 @@ struct All
     const char* cs = "literal";
     std::string s = "h\"i\\\x01\x7f \xc3\xa9 \xf0\x9f\x98\x80";
     std::vector<int> vi{1, 2, 3};
-    std::vector<int> empty_v{};
+    std::vector<int> empty_v{}; // NOLINT(readability-redundant-member-init) for GCC's -Weffc++
     std::vector<bool> vb{true, false};
     std::array<double, 3> ad{{0.5, -1, 1e-7}};
     std::deque<std::string> dq{"a", "b"};
     std::list<Inner> li{Inner{}, Inner{}};
     std::map<std::string, Inner> m{{"k\n", Inner{}}, {"a", Inner{}}};
-    std::map<std::string, int> empty_m{};
+    std::map<std::string, int> empty_m{}; // NOLINT(readability-redundant-member-init) for GCC's -Weffc++
     std::map<int, std::string> mi{{2, "two"}, {1, "one"}};
     std::unordered_map<std::string, int> um{{"only", 1}};
     std::pair<int, std::string> pr{1, "p"};
@@ -325,6 +327,7 @@ struct All
 NLOHMANN_JSON_TYPE(All, b, n, i8, u8, i16, u16, i, u, ll, ull, f, d, big, tiny, nan, ld, c, cs, (s, "the \"string\""),
                    vi, empty_v, vb, ad, dq, li, m, empty_m, mi, um, pr, tu, vv, col, cols, pl, leg, sp, tree, two, nb, priv,
                    j, oj, js, extra)
+// NOLINTEND(misc-use-internal-linkage)
 }  // namespace json_write_test
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
@@ -385,6 +388,7 @@ TEST_CASE("the check of repeated names")
 {
     using nlohmann::detail::define_type_names_repeat;
     using nlohmann::detail::define_type_name;
+    // NOLINTBEGIN(modernize-unary-static-assert) C++11 needs the message
     static_assert(!define_type_names_repeat<void, void>(0), "");
     static_assert(!define_type_names_repeat<void, void>(0, "a", "b", "ab", ""), "");
     static_assert(define_type_names_repeat<void, void>(0, "a", "b", "a"), "");
@@ -397,6 +401,7 @@ TEST_CASE("the check of repeated names")
     // a key that is not a string literal may be any name
     static_assert(!define_type_names_repeat<void, void>(0, define_type_name(0)), "");
     static_assert(define_type_names_repeat<void, void>(0, define_type_name(0), "a"), "");
+    // NOLINTEND(modernize-unary-static-assert)
     CHECK(true);
 }
 
@@ -486,7 +491,7 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
             many[i] = {{i, std::numeric_limits<std::uint64_t>::max() - i, i * i, 0}};
         }
         CHECK(Json::write(many) == Json(many).dump());
-        CHECK(nlohmann::detail::write_bound<Json, std::array<double, 2>>::value == 2 * 65 + 2);
+        CHECK(nlohmann::detail::write_bound<Json, std::array<double, 2>>::value == (2 * 65) + 2);
         CHECK(nlohmann::detail::write_bound<Json, std::array<std::string, 2>>::value == 0);
         CHECK(nlohmann::detail::write_bound<Json, std::array<int, 33>>::value == 0);
     }
@@ -500,7 +505,7 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
         CHECK(Json::write(deep) == Json(deep).dump());
         const std::list<std::deque<std::string>> words{{"a", "b\"c"}, {}};
         CHECK(Json::write(words) == Json(words).dump());
-        std::vector<std::vector<std::array<double, 2>>> big(50, std::vector<std::array<double, 2>>(200, std::array<double, 2> {{0.123456789, -987.654321}}));
+        const std::vector<std::vector<std::array<double, 2>>> big(50, std::vector<std::array<double, 2>>(200, std::array<double, 2> {{0.123456789, -987.654321}}));
         std::string out = "x";
         Json::write(big, out);
         CHECK(out == "x" + Json(big).dump());
@@ -515,7 +520,7 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
         CHECK(Json::write(std::map<std::string, int>()) == "{}");
         CHECK(Json::write(std::vector<std::vector<bool>> {{true}, {}}) == Json(std::vector<std::vector<bool>> {{true}, {}}).dump());
         CHECK(Json::write(Color::red) == R"("red")");
-        CHECK(Json::write(static_cast<Color>(5)) == Json(static_cast<Color>(5)).dump());
+        CHECK(Json::write(static_cast<Color>(5)) == Json(static_cast<Color>(5)).dump()); // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange) an unmapped value on purpose
     }
 
     SECTION("integers")
@@ -536,7 +541,7 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
             }
             p *= 10;
         }
-        std::mt19937_64 rng(42); // NOLINT(cert-msc32-c,cert-msc51-cpp)
+        std::mt19937_64 rng(42); // NOLINT(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed) reproducible on purpose
         for (int k = 0; k < 2000; ++k)
         {
             const std::uint64_t r = rng() >> (rng() % 64);
@@ -549,7 +554,7 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
 
     SECTION("floating-point numbers of any bit pattern")
     {
-        std::mt19937_64 rng(7); // NOLINT(cert-msc32-c,cert-msc51-cpp)
+        std::mt19937_64 rng(7); // NOLINT(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed) reproducible on purpose
         std::vector<double> d{0.0, -0.0, 1e21, 5e-324, 0.1, std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
                               std::numeric_limits<double>::max(), std::numeric_limits<double>::lowest(), std::numeric_limits<double>::denorm_min()};
         for (int k = 0; k < 5000; ++k)
@@ -584,7 +589,7 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
             }
         }
         // random strings over ASCII, characters to escape, lead and continuation bytes
-        std::mt19937 rng(1); // NOLINT(cert-msc32-c,cert-msc51-cpp)
+        std::mt19937 rng(1); // NOLINT(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed) reproducible on purpose
         const std::array<std::string, 9> pieces{{"a", "\"", "\\", "\n", "\x01", "\xc3\xa9", "\xe2\x82\xac", "\xf0\x9f\x98\x80", "\x80"}};
         for (int k = 0; k < 3000; ++k)
         {
@@ -630,7 +635,7 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
         for (int k = 0; k < 100; ++k)
         {
             last->kids.resize(1);
-            last = &last->kids[0];
+            last = last->kids.data();
             last->v = k;
         }
         CHECK(written<Json>(deep) == Json(deep).dump());
@@ -654,7 +659,7 @@ TEST_CASE("write() chooses a path for each type")
     CHECK(kind_of<char[3]>::value == write_kind::c_string); // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     CHECK(kind_of<const char*>::value == write_kind::c_string);
     CHECK(kind_of<std::unordered_map<std::string, int>>::value == write_kind::string_map);
-    CHECK(kind_of<std::map<std::string, int, std::greater<std::string>>>::value == write_kind::string_map);
+    CHECK(kind_of<std::map<std::string, int, std::greater<std::string>>>::value == write_kind::string_map); // NOLINT(modernize-use-transparent-functors) C++11
     CHECK(kind_of<std::map<int, int>>::value == write_kind::fallback);
     CHECK(kind_of<std::multimap<std::string, int>>::value == write_kind::fallback);
     CHECK(kind_of<std::pair<int, Inner>>::value == write_kind::tuple);

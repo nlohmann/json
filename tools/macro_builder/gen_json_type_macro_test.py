@@ -54,6 +54,8 @@ DOCTEST_CLANG_SUPPRESS_WARNING("-Wexit-time-destructors")
 
 namespace json_type_macro_equiv
 {
+// the generated functions and the test helpers have external linkage on purpose, as in user code
+// NOLINTBEGIN(misc-use-internal-linkage)
 struct Base
 {
     int base_val = 5;
@@ -189,7 +191,7 @@ def main():
                    '        CHECK((Json("e63").template get<%s>() == %s::e63));' % (e, e),
                    '        CHECK(has_write<Json, %s>::value);' % e,
                    '        CHECK(written<Json>(%s::e63) == R"("e63")");' % e,
-                   '        CHECK(written<Json>(std::vector<%s>{%s::e1, %s::e0}) == R"(["e1","e0"])");' % (e, e, e),
+                   '        CHECK(written<Json>(std::vector<%s> {%s::e1, %s::e0}) == R"(["e1","e0"])");' % (e, e, e),
                    '#if !defined(JSON_NOEXCEPTION)',
                    '        CHECK(write_or_exception<Json>(static_cast<%s>(64)) == dump_or_exception<Json>(static_cast<%s>(64)));' % (e, e),
                    '#endif',
@@ -274,10 +276,12 @@ std::string decode(const std::string& in, bool view)
 #endif
 
 template<typename Json>
+// NOLINTNEXTLINE(readability-function-size,hicpp-function-size,google-readability-function-size) one check per macro
 void check_all()
 {''')
     out += checks
     out.append('''}
+// NOLINTEND(misc-use-internal-linkage)
 }  // namespace json_type_macro_equiv
 
 TEST_CASE("NLOHMANN_JSON_TYPE generates the code of the NLOHMANN_DEFINE_*TYPE* macros")

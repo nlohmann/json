@@ -1167,6 +1167,7 @@
         ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
     } \
     template<typename nlohmann_json_tag, ::nlohmann::detail::enable_if_t<std::is_same<nlohmann_json_tag, ::nlohmann::detail::define_type_tag<Type> >::value, int> = 0> \
+    /* NOLINTNEXTLINE(bugprone-macro-parentheses) Friend is a specifier, not an expression */ \
     Friend constexpr bool nlohmann_json_has_name(nlohmann_json_tag /*unused*/, const char* nlohmann_json_s) noexcept \
     { \
         return ::nlohmann::detail::define_type_has_name<typename NLOHMANN_JSON_DT_OPTS(Options)::opt_base, nlohmann_json_tag>(nlohmann_json_s, 0); \

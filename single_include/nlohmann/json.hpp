@@ -3540,6 +3540,7 @@ JSON_HEDLEY_DIAGNOSTIC_POP
         ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
     } \
     template<typename nlohmann_json_tag, ::nlohmann::detail::enable_if_t<std::is_same<nlohmann_json_tag, ::nlohmann::detail::define_type_tag<Type> >::value, int> = 0> \
+    /* NOLINTNEXTLINE(bugprone-macro-parentheses) Friend is a specifier, not an expression */ \
     Friend constexpr bool nlohmann_json_has_name(nlohmann_json_tag /*unused*/, const char* nlohmann_json_s) noexcept \
     { \
         return ::nlohmann::detail::define_type_has_name<typename NLOHMANN_JSON_DT_OPTS(Options)::opt_base, nlohmann_json_tag>(nlohmann_json_s, 0); \
@@ -42149,6 +42150,7 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 
+#include <algorithm> // max
 #include <array> // array
 #include <cstddef> // size_t, nullptr_t
 #include <cstdint> // int64_t, uint64_t, uint8_t
@@ -42364,6 +42366,7 @@ struct write_kind_compute
 #endif
                                       ;
 
+    // NOLINTBEGIN(readability-avoid-nested-conditional-operator): a constant expression of C++11
     static constexpr write_kind value =
         is_basic_json<T>::value ? write_kind::json_value :
         !primary ? write_kind::fallback :
@@ -42380,6 +42383,7 @@ struct write_kind_compute
         is_writer_string_map<string_t, T>::value ? write_kind::string_map :
         (is_writer_tuple<T>::value && write_tuple_has_plain<BasicJsonType, T>::value) ? write_kind::tuple :
         write_kind::fallback;
+    // NOLINTEND(readability-avoid-nested-conditional-operator)
 };
 
 /// what the writer does with a value of type T (an integral_constant, so that
@@ -42410,10 +42414,12 @@ struct write_bound<BasicJsonType, std::array<T, N>, write_kind::sequence>
 : std::integral_constant < std::size_t, (write_bound<BasicJsonType, T>::value == 0 || N > 32) ? 0
   : (N * (write_bound<BasicJsonType, T>::value + 1)) + 2 > {};
 #ifdef JSON_HAS_CPP_17
+// NOLINTBEGIN(readability-avoid-nested-conditional-operator): a constant expression of C++11
 template<typename BasicJsonType, typename T>
 struct write_bound<BasicJsonType, std::optional<T>, write_kind::optional>
     : std::integral_constant < std::size_t, write_bound<BasicJsonType, T>::value == 0 ? 0
   : (write_bound<BasicJsonType, T>::value < 4 ? 4 : write_bound<BasicJsonType, T>::value) > {};
+// NOLINTEND(readability-avoid-nested-conditional-operator)
 #endif
 
 /*!
@@ -42494,15 +42500,10 @@ private:
 
     /// room for @a n bytes at @a p; returns the new position (out of line: only
     /// growing stores and loads)
-    JSON_HEDLEY_NEVER_INLINE char* grow(char* p, const std::size_t n)
+    JSON_HEDLEY_NEVER_INLINE char* grow(const char* p, const std::size_t n)
     {
         const auto used = static_cast<std::size_t>(p - m_out.data());
-        std::size_t size = m_out.size() * 2;
-        if (size < used + n + 256)
-        {
-            size = used + n + 256;
-        }
-        resize_uninitialized(size);
+        resize_uninitialized((std::max)(m_out.size() * 2, used + n + 256));
         return &m_out[0] + used;
     }
 
