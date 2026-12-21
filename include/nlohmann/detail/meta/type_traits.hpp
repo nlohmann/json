@@ -9,6 +9,7 @@
 #pragma once
 
 #include <functional> // hash
+#include <iterator> // random_access_iterator_tag
 #include <limits> // numeric_limits
 #include <map> // map, multimap
 #include <string> // char_traits
@@ -994,14 +995,22 @@ struct is_key_sorted_map
       std::is_empty<detected_t<detect_key_compare, T>>,
       is_detected<detect_at_key, T>> {};
 
+template<typename T>
+using detect_object_iterator_category = typename iterator_traits<typename T::iterator>::iterator_category;
+
 // whether the object type T keeps its members in insertion order; a naive
-// helper that exploits the fact that ordered_map inherits capacity() from
-// std::vector. A vector-backed map sorted by key (boost::container::flat_map)
-// has capacity() as well, so the sorted ones are excluded first. An object
-// type that is neither (a hash map, say) enumerates its members in an
-// unspecified order, and its members are found by key with find().
+// helper that exploits the fact that ordered_map inherits capacity() and
+// random-access iterators from std::vector. A vector-backed map sorted by key
+// (boost::container::flat_map) has both as well, so the sorted ones are
+// excluded first. A hash map with capacity() (absl::flat_hash_map,
+// boost::unordered_flat_map) has no random-access iterators. An object type
+// that is neither enumerates its members in an unspecified order, and its
+// members are found by key with find(); that is also correct, only slower, for
+// an insertion-ordered type this helper misses.
 template <typename T>
-struct is_ordered_map : conjunction<negation<is_key_sorted_map<T>>, has_capacity<T>> {};
+struct is_ordered_map
+    : conjunction<negation<is_key_sorted_map<T>>, has_capacity<T>,
+      std::is_base_of<std::random_access_iterator_tag, detected_t<detect_object_iterator_category, T>>> {};
 
 template<typename T>
 using detect_less = decltype(std::declval<const T&>() < std::declval<const T&>());
