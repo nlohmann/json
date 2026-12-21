@@ -28,7 +28,8 @@ class Secret { int s; NLOHMANN_JSON_TYPE(Secret, options(intrusive), s) };  // i
     `(member, "key")` that names the JSON key explicitly; both forms can be used in the same macro, so only the members
     whose key differs from their name need the pair form
 
-At most 64 members can be given, with or without options.
+The member list can be empty, as in `NLOHMANN_JSON_TYPE(type)` or `NLOHMANN_JSON_TYPE(type, options(base(Base)))`;
+then the comma before it is left out. At most 64 members can be given, with or without options.
 
 ### Options
 

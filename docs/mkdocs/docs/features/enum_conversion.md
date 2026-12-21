@@ -123,7 +123,7 @@ Other Important points:
 
 - The pairs are searched from the top of the list: `to_json()` compares the enumerator, the first element of each
   pair, and `from_json()` the JSON value, the second element. If an enumerator or JSON value is specified more than
-  once, the first matching pair is used.
+  once, the functions each use the first pair that matches their comparison.
 - To disable the default serialization of enumerators as integers and force a compiler error instead, see [`JSON_DISABLE_ENUM_SERIALIZATION`](../api/macros/json_disable_enum_serialization.md).
 
 ### Unrecognized values
