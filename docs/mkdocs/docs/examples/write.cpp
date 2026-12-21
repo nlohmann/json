@@ -37,9 +37,4 @@ int main()
 
     // json::dump() sorts the keys
     std::cout << json(p).dump() << '\n';
-
-    // append to a string
-    std::string out = "person: ";
-    json::write(p, out);
-    std::cout << out << '\n';
 }

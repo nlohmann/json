@@ -2793,14 +2793,14 @@ public:
     static string_t write(const T& value)
     {
         string_t result;
-        write(value, result);
+        write_to(value, result);
         return result;
     }
 
     /// @brief append @a value as JSON text to @a out (unchanged if writing throws)
-    /// @sa https://json.nlohmann.me/api/basic_json/write/
+    /// @sa https://json.nlohmann.me/api/basic_json/write_to/
     template<typename T>
-    static void write(const T& value, string_t& out)
+    static void write_to(const T& value, string_t& out)
     {
         detail::write_value<basic_json>(value, out, detail::writer_supported<basic_json>());
     }

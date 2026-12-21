@@ -1,19 +1,12 @@
 # <small>nlohmann::basic_json::</small>write
 
 ```cpp
-// (1)
 template<typename T>
 static string_t write(const T& value);
-
-// (2)
-template<typename T>
-static void write(const T& value, string_t& out);
 ```
 
-Writes a value of any type that converts to `basic_json` as JSON text, without building a `basic_json` value first.
-
-1. Returns the text.
-2. Appends the text to `out`.
+Writes a value of any type that converts to `basic_json` as JSON text, without building a `basic_json` value first, and
+returns the text. To append the text to an existing string, use [`write_to`](write_to.md).
 
 Types defined with [`NLOHMANN_JSON_TYPE`](../macros/nlohmann_json_type.md) and
 [`NLOHMANN_JSON_ENUM`](../macros/nlohmann_json_enum.md), and the standard types listed below, are written directly.
@@ -35,17 +28,13 @@ JSON value with the members of types in declaration order: `json::parse(json::wr
 `value` (in)
 :   the value to write
 
-`out` (in, out)
-:   the string to append the text to
-
 ## Return value
 
-1. the JSON text of `value`
-2. (none)
+the JSON text of `value`
 
 ## Exception safety
 
-Strong guarantee: if an exception is thrown, `out` is unchanged.
+Strong guarantee: if an exception is thrown, there are no effects.
 
 ## Exceptions
 
@@ -91,7 +80,7 @@ Linear in the size of the result.
 
 ??? example
 
-    The example shows the order of members for `json` and `ordered_json`, and how text is appended to a string.
+    The example shows the order of members for `json` and `ordered_json`.
 
     ```cpp
     --8<-- "examples/write.cpp"
@@ -105,6 +94,7 @@ Linear in the size of the result.
 
 ## See also
 
+- [`write_to`](write_to.md) - append a value of any type as JSON text to a string
 - [`dump`](dump.md) - serialization of a `basic_json` value
 - [`NLOHMANN_JSON_TYPE`](../macros/nlohmann_json_type.md) - define the conversions of a type
 - [Arbitrary Type Conversions](../../features/arbitrary_types.md) - overview of type conversion mechanisms
