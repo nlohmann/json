@@ -52,15 +52,12 @@ class unordered_object_type : public std::map<Key, Value, reverse_key_less<Key>,
         {
             return false;
         }
-        for (const auto& entry : lhs)
+        return std::all_of(lhs.begin(), lhs.end(),
+                           [&rhs](const typename base_type::value_type& entry)
         {
             const auto it = rhs.find(entry.first);
-            if (it == rhs.end() || !(it->second == entry.second))
-            {
-                return false;
-            }
-        }
-        return true;
+            return it != rhs.end() && it->second == entry.second;
+        });
     }
 };
 
@@ -71,7 +68,7 @@ using unordered_test_json = nlohmann::json::with_object_t<unordered_object_type>
 class case_key
 {
   public:
-    case_key() noexcept : m_value() {}
+    case_key() noexcept = default;
     case_key(const char* value)
         : m_value(value)
     {}
@@ -83,6 +80,13 @@ class case_key
     {
         return m_value;
     }
+
+#if JSON_DIAGNOSTICS
+    const char* data() const noexcept
+    {
+        return m_value.data();
+    }
+#endif
 
     friend bool operator==(const case_key& lhs, const case_key& rhs) noexcept
     {
@@ -100,14 +104,14 @@ class case_key
     }
 
   private:
-    std::string m_value;
+    std::string m_value {}; // NOLINT(readability-redundant-member-init)
 };
 
 // key type without operator<, so an ordered_map with this key uses find()
 class no_less_key
 {
   public:
-    no_less_key() noexcept : m_value() {}
+    no_less_key() noexcept = default;
     no_less_key(const char* value)
         : m_value(value)
     {}
@@ -120,13 +124,20 @@ class no_less_key
         return m_value;
     }
 
+#if JSON_DIAGNOSTICS
+    const char* data() const noexcept
+    {
+        return m_value.data();
+    }
+#endif
+
     friend bool operator==(const no_less_key& lhs, const no_less_key& rhs) noexcept
     {
         return lhs.m_value == rhs.m_value;
     }
 
   private:
-    std::string m_value;
+    std::string m_value {}; // NOLINT(readability-redundant-member-init)
 };
 
 // the allocators ordered_map uses for its entries, spelled once so astyle does
