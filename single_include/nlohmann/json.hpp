@@ -46984,18 +46984,19 @@ public:
     }
 #endif
 
-    /// @brief load @a N bytes at @a p as an unsigned word, for comparing for
-    ///        equality only (so the byte order does not matter)
-    template<typename Word>
-    static Word load_word(const char* p) noexcept
+    /// @brief load the `sizeof(UInt)` bytes at @a p as an unsigned integer,
+    ///        for comparing for equality only (so the byte order does not
+    ///        matter)
+    template<typename UInt>
+    static UInt load_bytes(const char* p) noexcept
     {
-        Word w = 0;
-        std::memcpy(&w, p, sizeof(Word));
-        return w;
+        UInt v = 0;
+        std::memcpy(&v, p, sizeof(UInt));
+        return v;
     }
 
     /// @brief whether two strings are equal; a std::string as short as most
-    ///        keys and values is compared inline, a word at a time, instead of
+    ///        keys and values is compared inline, 8 or 4 bytes at a time, instead of
     ///        with a call of memcmp
     static bool equal_strings(const string_t& a, const string_t& b) noexcept
     {
@@ -47022,20 +47023,20 @@ public:
             {
                 return std::memcmp(p, q, n) == 0;
             }
-            // whole words, then the last (possibly overlapping) word
+            // whole 8-byte chunks, then the last (possibly overlapping) 8 bytes
             for (std::size_t i = 0; i + 8 < n; i += 8)
             {
-                if (load_word<std::uint64_t>(p + i) != load_word<std::uint64_t>(q + i))
+                if (load_bytes<std::uint64_t>(p + i) != load_bytes<std::uint64_t>(q + i))
                 {
                     return false;
                 }
             }
-            return load_word<std::uint64_t>(p + n - 8) == load_word<std::uint64_t>(q + n - 8);
+            return load_bytes<std::uint64_t>(p + n - 8) == load_bytes<std::uint64_t>(q + n - 8);
         }
         if (n >= 4)
         {
-            return load_word<std::uint32_t>(p) == load_word<std::uint32_t>(q)
-                   && load_word<std::uint32_t>(p + n - 4) == load_word<std::uint32_t>(q + n - 4);
+            return load_bytes<std::uint32_t>(p) == load_bytes<std::uint32_t>(q)
+                   && load_bytes<std::uint32_t>(p + n - 4) == load_bytes<std::uint32_t>(q + n - 4);
         }
         for (std::size_t i = 0; i < n; ++i)
         {
