@@ -37109,22 +37109,28 @@ inline uint128_parts compute_pow10(int k) noexcept
     return r;
 }
 
-/// The 128-bit significand of 10^k, rounded down, for k in [-342, 341].
-/// Up to 10^308, the table for number parsing holds the same significands
-/// (those of 5^k), except for k in [-27, -1], where it holds them one unit
-/// larger (as the Eisel-Lemire algorithm needs them).
-inline uint128_parts pow10(int k) noexcept
+/// The 128-bit significand of 10^k, rounded down, for k in [-342, 308]:
+/// the table for number parsing holds the same significands (those of 5^k),
+/// except for k in [-27, -1], where it holds them one unit larger (as the
+/// Eisel-Lemire algorithm needs them).
+inline uint128_parts pow10_from_table(int k) noexcept
 {
-    if (k > pow5_128_largest_power)
-    {
-        return compute_pow10(k); // (only for the smallest doubles)
-    }
     const auto i = 2 * static_cast<std::size_t>(k - pow5_128_smallest_power);
     uint128_parts r{pow5_128()[i + 1], pow5_128()[i]};
     const std::uint64_t adjust = static_cast<unsigned>(k + 27) < 27u ? 1u : 0u;
     r.high -= r.low < adjust ? 1u : 0u;
     r.low -= adjust;
     return r;
+}
+
+/// The 128-bit significand of 10^k, rounded down, for k in [-342, 341].
+inline uint128_parts pow10(int k) noexcept
+{
+    if (k > pow5_128_largest_power)
+    {
+        return compute_pow10(k); // (only for the smallest doubles)
+    }
+    return pow10_from_table(k);
 }
 
 /// (x_hi * 2^64 + x_lo) * y >> 64, as 128 bits
@@ -37174,7 +37180,7 @@ using binary32_format = binary_format<23, 8>;
 /// formats; only the bit layout differs. Always inlined: GCC otherwise calls
 /// it, and its result goes through memory.
 template<typename Format>
-JSON_HEDLEY_ALWAYS_INLINE shortest_decimal to_shortest_of(std::uint64_t bits) noexcept
+JSON_HEDLEY_ALWAYS_INLINE shortest_decimal to_shortest_general(std::uint64_t bits) noexcept
 {
     constexpr int extra_shift = 9;
     const auto raw_exp = static_cast<int>((bits >> Format::sig_bits) & Format::exp_mask);
@@ -37223,6 +37229,43 @@ JSON_HEDLEY_ALWAYS_INLINE shortest_decimal to_shortest_of(std::uint64_t bits) no
     }
     integral += round_up ? 1u : 0u;
     // if the shorter candidate is outside the rounding interval: one digit more
+    return shortest_decimal{integral, dec_exp, static_cast<unsigned char>(digit), !round_up && !round_down};
+}
+
+/// to_shortest_general(), with the usual numbers apart: normal, not a power of
+/// two, and not among the smallest doubles (whose power of ten pow10()
+/// computes). Their computation, the regular case of to_shortest_general(),
+/// is written out again: shared through functions, GCC's code for to_chars()
+/// gets slower.
+template<typename Format>
+JSON_HEDLEY_ALWAYS_INLINE shortest_decimal to_shortest_of(std::uint64_t bits) noexcept
+{
+    constexpr int extra_shift = 9;
+    const auto raw_exp = static_cast<int>((bits >> Format::sig_bits) & Format::exp_mask);
+    std::uint64_t bin_sig = bits & ((std::uint64_t{1} << Format::sig_bits) - 1);
+    if (JSON_HEDLEY_UNLIKELY(raw_exp < 64 || bin_sig == 0))
+    {
+        return to_shortest_general<Format>(bits);
+    }
+    const int bin_exp = raw_exp - Format::exp_offset;
+    bin_sig |= std::uint64_t{1} << Format::sig_bits;
+    const int dec_exp = (bin_exp * 315653) >> 20; // floor(log10(2^bin_exp))
+    const int shift = bin_exp + ((-(dec_exp + 1) * 217707) >> 16) + 1 + extra_shift;
+    const uint128_parts p10 = pow10_from_table(-dec_exp - 1);
+    const uint128_parts p = umul192_hi128(p10.high, p10.low, bin_sig << static_cast<unsigned>(shift));
+    std::uint64_t integral = p.high >> static_cast<unsigned>(extra_shift);
+    constexpr auto fractional_low_shift = static_cast<unsigned>(extra_shift);
+    constexpr unsigned fractional_high_shift = 64u - fractional_low_shift;
+    const std::uint64_t fractional = (p.high << fractional_high_shift) | (p.low >> fractional_low_shift);
+    const std::uint64_t half_ulp = (p10.high >> static_cast<unsigned>(extra_shift + 1 - shift)) + (1 - (bin_sig & 1u));
+    const bool round_up = fractional + half_ulp < fractional;
+    const bool round_down = half_ulp > fractional;
+    std::uint64_t digit = umul128_add_hi64(fractional, 10, (std::uint64_t{1} << 63u) + 6);
+    if (fractional == (std::uint64_t{1} << 62u))
+    {
+        digit = 2; // 2.5 rounds to 2
+    }
+    integral += round_up ? 1u : 0u;
     return shortest_decimal{integral, dec_exp, static_cast<unsigned char>(digit), !round_up && !round_down};
 }
 
