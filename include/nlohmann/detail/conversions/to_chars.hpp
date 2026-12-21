@@ -1188,12 +1188,16 @@ after them, if there is one, without the multiplication and division by 10
 that counting the digits of one number would take. The fixed layouts move
 the digits after the point by one byte.
 
+Always inlined, for write_double_at(), which writes nothing else: called,
+@a d goes through one register as a struct, which takes more instructions to
+pack and unpack than the call saves. Otherwise use write_shortest().
+
 @return a pointer past the text; up to 41 bytes at @a first are written
         (some beyond the returned end)
 */
 JSON_HEDLEY_NON_NULL(1)
 JSON_HEDLEY_RETURNS_NON_NULL
-inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcept
+JSON_HEDLEY_ALWAYS_INLINE char* write_shortest_inline(char* first, const zmij::shortest_decimal d) noexcept
 {
     const std::uint64_t sig = d.integral;
     if (JSON_HEDLEY_UNLIKELY(sig < 100000000000000u || sig >= 10000000000000000u))
@@ -1331,6 +1335,14 @@ inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcep
     end[3] = static_cast<char>('0' + (three ? (ea / 10) % 10 : ea % 10));
     end[4] = static_cast<char>('0' + (ea % 10));
     return end + (three ? 5 : 4);
+}
+
+/// write_shortest_inline(), called
+JSON_HEDLEY_NON_NULL(1)
+JSON_HEDLEY_RETURNS_NON_NULL
+inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcept
+{
+    return write_shortest_inline(first, d);
 }
 
 /// the powers of ten up to 10^19 (all that fit in std::uint64_t)

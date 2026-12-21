@@ -130,7 +130,7 @@ inline char* write_double_at(char* w, const double x) noexcept
         std::memcpy(w, "0.0", 3);
         return w + 3;
     }
-    return dtoa_impl::write_shortest(w, zmij::to_shortest(bits));
+    return dtoa_impl::write_shortest_inline(w, zmij::to_shortest(bits));
 }
 
 // ---- strings ------------------------------------------------------------------------
