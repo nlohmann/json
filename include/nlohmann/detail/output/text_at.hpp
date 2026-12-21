@@ -56,7 +56,8 @@ inline const std::array<std::array<char, 2>, 100>& decimal_digit_pairs() noexcep
 Up to eight digits (most numbers): one word, without leading zeros. 9 and 10
 digits (ids and timestamps): the first one or two from a table, then eight.
 Up to 16 digits: eight at a time (as the digits of floats), without leading
-zeros. 17 to 20 digits: the first one to four, then twice eight. Needs room for 24 bytes (whole eight-byte words are stored).
+zeros. 17 to 20 digits: the first one to four, then twice eight. Needs room
+for 24 bytes (whole eight-byte words are stored).
 
 @return the number of digits (a length rather than the end: it is what
 dump_integer() adds to its position)
@@ -485,33 +486,14 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t copy_plain_prefix(char* d, const char* p, 
 #endif
 #endif
 
-/*!
-@brief write @a s (@a n bytes) in quotes as dump() writes a string with its
-defaults (ensure_ascii false, error_handler_t::strict), at @a w
-
-Plain strings are copied in one pass (copy_plain_short(), copy_plain_prefix());
-from the first byte to escape or check on, runs come from the one-pass scan
-string_bulk_run() of dump() and json_view, and escapes from ascii_escapes().
-Needs room for 6 * @a n + 8 bytes (escapes are stored as whole table entries).
-
-@return the end of the text, or nullptr if @a s is not valid UTF-8; the caller
-then lets dump() throw, so that the exception and its message are the same
-*/
-JSON_HEDLEY_NEVER_INLINE inline char* write_escaped_at(char* w, const char* s, const std::size_t n) noexcept
+/// write_escaped_at() for the strings that are not short and plain: @a w is
+/// after the opening quote (out of line, so that its registers, stack frame
+/// and vector constants cost nothing where a short plain string ends)
+JSON_HEDLEY_NEVER_INLINE inline char* write_escaped_rest(char* w, const char* s, const std::size_t n) noexcept
 {
-    *w++ = '"';
     std::size_t i = 0;
-#if JSON_LITTLE_ENDIAN_TARGET
-    if (n <= plain_short_max)
-    {
-        if (copy_plain_short(w, s, n))
-        {
-            w[n] = '"';
-            return w + n + 1;
-        }
-    }
-#if JSON_SCAN_VECTOR
-    else
+#if JSON_LITTLE_ENDIAN_TARGET && JSON_SCAN_VECTOR
+    if (n > plain_short_max)
     {
         i = copy_plain_prefix(w, s, n);
         if (i == n)
@@ -521,7 +503,6 @@ JSON_HEDLEY_NEVER_INLINE inline char* write_escaped_at(char* w, const char* s, c
         }
         w += i;
     }
-#endif
 #endif
     const auto* const u = reinterpret_cast<const unsigned char*>(s);
     while (i < n)
@@ -547,6 +528,33 @@ JSON_HEDLEY_NEVER_INLINE inline char* write_escaped_at(char* w, const char* s, c
     }
     *w = '"';
     return w + 1;
+}
+
+/*!
+@brief write @a s (@a n bytes) in quotes as dump() writes a string with its
+defaults (ensure_ascii false, error_handler_t::strict), at @a w
+
+Short plain strings (most keys and values) are copied here; the others go to
+write_escaped_rest(): plain strings are copied in one pass
+(copy_plain_prefix()), and from the first byte to escape or check on, runs
+come from the one-pass scan string_bulk_run() of dump() and json_view, and
+escapes from ascii_escapes(). Needs room for 6 * @a n + 8 bytes (escapes are
+stored as whole table entries).
+
+@return the end of the text, or nullptr if @a s is not valid UTF-8; the caller
+then lets dump() throw, so that the exception and its message are the same
+*/
+JSON_HEDLEY_NEVER_INLINE inline char* write_escaped_at(char* w, const char* s, const std::size_t n) noexcept
+{
+    *w++ = '"';
+#if JSON_LITTLE_ENDIAN_TARGET
+    if (n <= plain_short_max && copy_plain_short(w, s, n))
+    {
+        w[n] = '"';
+        return w + n + 1;
+    }
+#endif
+    return write_escaped_rest(w, s, n);
 }
 
 }  // namespace detail
