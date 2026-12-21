@@ -19,9 +19,9 @@
 #include <nlohmann/detail/macro_scope.hpp>
 
 // Writers of JSON text at a char pointer, shared by serializer (dump()), the
-// struct writer (basic_json::write()) and json_view's serializer. The caller checks the room: several of them store
-// whole words or vectors and may write a few bytes past the end they return,
-// so each states the room it needs.
+// struct writer (basic_json::write()) and json_view's serializer. The caller
+// checks the room: several of them store whole words or vectors and may write
+// a few bytes past the end they return, so each states the room it needs.
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
 namespace detail
