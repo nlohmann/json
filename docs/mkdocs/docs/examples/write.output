@@ -1,0 +1,4 @@
+{"name":"Ned Flanders","addresses":[{"street":"Evergreen Terrace","number":744}],"scores":{"art":2.0,"math":1.5}}
+true
+{"addresses":[{"number":744,"street":"Evergreen Terrace"}],"name":"Ned Flanders","scores":{"art":2.0,"math":1.5}}
+person: {"name":"Ned Flanders","addresses":[{"street":"Evergreen Terrace","number":744}],"scores":{"art":2.0,"math":1.5}}

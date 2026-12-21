@@ -302,6 +302,7 @@ nav:
           - 'value': api/basic_json/value.md
           - 'value_t': api/basic_json/value_t.md
           - 'with_t': api/basic_json/with_t.md
+          - 'write': api/basic_json/write.md
       - basic_json_document:
           - 'Overview': api/basic_json_document/index.md
           - '(Constructor)': api/basic_json_document/basic_json_document.md
