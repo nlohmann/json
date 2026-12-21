@@ -128,7 +128,7 @@ inline char* write_double_at(char* w, const double x) noexcept
     auto bits = bit_cast<std::uint64_t>(x);
     if (JSON_HEDLEY_UNLIKELY((bits & 0x7FF0000000000000u) == 0x7FF0000000000000u))
     {
-        std::memcpy(w, "null", 4);
+        std::memcpy(w, "null", 4); // NOLINT(bugprone-not-null-terminated-result)
         return w + 4;
     }
     *w = '-';
@@ -136,7 +136,7 @@ inline char* write_double_at(char* w, const double x) noexcept
     bits &= ~(std::uint64_t{1} << 63u);
     if (bits == 0)
     {
-        std::memcpy(w, "0.0", 3);
+        std::memcpy(w, "0.0", 3); // NOLINT(bugprone-not-null-terminated-result)
         return w + 3;
     }
     return dtoa_impl::write_shortest_inline<true>(w, zmij::to_shortest(bits));
@@ -516,8 +516,9 @@ JSON_HEDLEY_NEVER_INLINE inline char* write_escaped_rest(char* w, const char* s,
             break;
         }
         // the scan stops at a quote, a backslash, a control character, or
-        // the first byte of an ill-formed sequence
-        if (JSON_HEDLEY_UNLIKELY(u[i] >= 0x80))
+        // the first byte of an ill-formed sequence (i < n, but the analyzer does
+        // not know the length of a string literal key)
+        if (JSON_HEDLEY_UNLIKELY(u[i] >= 0x80)) // NOLINT(clang-analyzer-security.ArrayBound)
         {
             return nullptr;
         }
