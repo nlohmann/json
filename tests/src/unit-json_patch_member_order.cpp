@@ -53,7 +53,7 @@ class unordered_object_type : public std::map<Key, Value, reverse_key_less<Key>,
             return false;
         }
         return std::all_of(lhs.begin(), lhs.end(),
-                           [&rhs](const typename base_type::value_type& entry)
+                           [&rhs](const typename base_type::value_type & entry)
         {
             const auto it = rhs.find(entry.first);
             return it != rhs.end() && it->second == entry.second;
@@ -68,7 +68,10 @@ using unordered_test_json = nlohmann::json::with_object_t<unordered_object_type>
 class case_key
 {
   public:
-    case_key() noexcept = default;
+    // not defaulted: Clang 3.4 and 3.5 reject that together with a default member initializer
+    case_key() noexcept
+        : m_value() // NOLINT(readability-redundant-member-init) for GCC's -Weffc++
+    {}
     case_key(const char* value)
         : m_value(value)
     {}
@@ -104,14 +107,17 @@ class case_key
     }
 
   private:
-    std::string m_value {}; // NOLINT(readability-redundant-member-init)
+    std::string m_value;
 };
 
 // key type without operator<, so an ordered_map with this key uses find()
 class no_less_key
 {
   public:
-    no_less_key() noexcept = default;
+    // not defaulted: Clang 3.4 and 3.5 reject that together with a default member initializer
+    no_less_key() noexcept
+        : m_value() // NOLINT(readability-redundant-member-init) for GCC's -Weffc++
+    {}
     no_less_key(const char* value)
         : m_value(value)
     {}
@@ -137,7 +143,7 @@ class no_less_key
     }
 
   private:
-    std::string m_value {}; // NOLINT(readability-redundant-member-init)
+    std::string m_value;
 };
 
 // the allocators ordered_map uses for its entries, spelled once so astyle does
