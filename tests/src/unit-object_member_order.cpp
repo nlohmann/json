@@ -9,158 +9,21 @@
 #include "doctest_compatibility.h"
 
 #include <nlohmann/json.hpp>
-#include <nlohmann/json_view.hpp>
 
-#include <algorithm>
-#include <cctype>
+#include "object_member_order_types.hpp"
+
 #include <cstddef>
 #include <functional>
 #include <map>
 #include <string>
 #include <unordered_map>
-#include <utility>
 
-// The object types below are sorted by key, but are not the std::map that
-// nlohmann::json uses: the JSON Patch "test" operation, equality beyond the
-// recursion depth limit, diff() and json_view comparisons must tell them apart
-// from object types that keep insertion order (ordered_json) or have no order.
-
-namespace
-{
-// a stateless comparator, so every object orders its members the same way;
-// it orders in reverse and ignores case, so equivalent keys need not be equal
-struct reverse_case_less
-{
-    bool operator()(const std::string& lhs, const std::string& rhs) const
-    {
-        return std::lexicographical_compare(rhs.begin(), rhs.end(), lhs.begin(), lhs.end(),
-                                            [](const unsigned char a, const unsigned char b)
-        {
-            return std::tolower(a) < std::tolower(b);
-        });
-    }
-};
-
-template<class Value, class Allocator>
-using sorted_alloc = typename std::allocator_traits<Allocator>::template rebind_alloc<std::pair<const std::string, Value>>;
-
-// a std::map with its own comparator
-template<class Key, class Value, class Compare, class Allocator>
-class sorted_object_type : public std::map<std::string, Value, reverse_case_less, sorted_alloc<Value, Allocator>>
-{
-  public:
-    using base_type = std::map<std::string, Value, reverse_case_less, sorted_alloc<Value, Allocator>>;
-    using base_type::base_type;
-};
-
-// stands in for a vector-backed map sorted by key, such as
-// boost::container::flat_map: it has key_comp() as well as capacity(), which
-// is all the library looks at to classify it
-template<class Key, class Value, class Compare, class Allocator>
-class flat_sorted_object_type : public std::map<std::string, Value, reverse_case_less, sorted_alloc<Value, Allocator>>
-{
-  public:
-    using base_type = std::map<std::string, Value, reverse_case_less, sorted_alloc<Value, Allocator>>;
-    using base_type::base_type;
-
-    typename base_type::size_type capacity() const noexcept
-    {
-        return this->size();
-    }
-};
-
-using sorted_json = nlohmann::json::with_object_t<sorted_object_type>;
-using flat_json = nlohmann::json::with_object_t<flat_sorted_object_type>;
-
-// orders keys ascending or descending, as chosen when a map is created
-class directed_less
-{
-  public:
-    directed_less() = default;
-
-    explicit directed_less(const bool descending) noexcept
-        : m_descending(descending)
-    {}
-
-    bool operator()(const std::string& lhs, const std::string& rhs) const
-    {
-        return m_descending ? rhs < lhs : lhs < rhs;
-    }
-
-  private:
-    bool m_descending = false;
-};
-
-// stands in for a hash map with capacity(), such as absl::flat_hash_map: two
-// equal objects may enumerate their members in different orders (here
-// ascending or descending, as chosen when the map is created), and operator==
-// does not depend on that order
-template<class Key, class Value, class Compare, class Allocator>
-class hash_like_object_type : public std::map<std::string, Value, directed_less, sorted_alloc<Value, Allocator>>
-{
-  public:
-    using base_type = std::map<std::string, Value, directed_less, sorted_alloc<Value, Allocator>>;
-    using base_type::base_type;
-
-    typename base_type::size_type capacity() const noexcept
-    {
-        return this->size();
-    }
-
-    friend bool operator==(const hash_like_object_type& lhs, const hash_like_object_type& rhs)
-    {
-        return lhs.size() == rhs.size() && std::all_of(lhs.begin(), lhs.end(), [&rhs](const typename base_type::value_type & entry)
-        {
-            const auto it = rhs.find(entry.first);
-            return it != rhs.end() && it->second == entry.second;
-        });
-    }
-
-    friend bool operator!=(const hash_like_object_type& lhs, const hash_like_object_type& rhs)
-    {
-        return !(lhs == rhs);
-    }
-};
-
-using hash_like_json = nlohmann::json::with_object_t<hash_like_object_type>;
-
-// the members "a" to "e", enumerated in ascending or descending order
-hash_like_json make_hash_like_object(const bool descending)
-{
-    hash_like_json j = hash_like_json::object_t(directed_less(descending));
-    for (const char* key :
-            {"a", "b", "c", "d", "e"
-            })
-    {
-        j[key] = key;
-    }
-    return j;
-}
-
-template<class Json>
-Json make_test_patch(Json value)
-{
-    Json operation = Json::object();
-    operation["op"] = "test";
-    operation["path"] = "";
-    operation["value"] = std::move(value);
-    Json patch = Json::array();
-    patch.push_back(std::move(operation));
-    return patch;
-}
-
-template<class Json>
-Json wrap_in_arrays(Json value, const std::size_t depth)
-{
-    for (std::size_t i = 0; i < depth; ++i)
-    {
-        Json array = Json::array();
-        array.push_back(std::move(value));
-        value = std::move(array);
-    }
-    return value;
-}
-} // namespace
+using object_member_order_test::flat_json;
+using object_member_order_test::hash_like_json;
+using object_member_order_test::make_hash_like_object;
+using object_member_order_test::make_test_patch;
+using object_member_order_test::sorted_json;
+using object_member_order_test::wrap_in_arrays;
 
 TEST_CASE("object member order traits")
 {
@@ -263,17 +126,6 @@ TEST_CASE_TEMPLATE("object types sorted by key", Json, sorted_json, flat_json)
         CHECK(patch[0]["op"] == "add");
         CHECK(patch[0]["path"] == "/b");
     }
-
-    SECTION("json_view compares members regardless of document order")
-    {
-        using document = nlohmann::basic_json_document<Json>;
-        const document forward = document::parse(R"({"a": 1, "b": {"x": 1, "y": 2}})");
-        const document backward = document::parse(R"({"b": {"y": 2, "x": 1}, "a": 1})");
-        const Json value = Json::parse(R"({"b": {"y": 2, "x": 1}, "a": 1})");
-        CHECK(forward.root() == backward.root());
-        CHECK(forward.root() == value);
-        CHECK(value == forward.root());
-    }
 }
 
 TEST_CASE("object types with capacity() and no fixed member order")
@@ -307,14 +159,5 @@ TEST_CASE("object types with capacity() and no fixed member order")
     {
         CHECK(hash_like_json::diff(descending, ascending).empty());
         CHECK(hash_like_json::diff(ascending, descending).empty());
-    }
-
-    SECTION("json_view compares members regardless of document order")
-    {
-        using document = nlohmann::basic_json_document<hash_like_json>;
-        const document forward = document::parse(R"({"a": "a", "b": "b", "c": "c", "d": "d", "e": "e"})");
-        CHECK(forward.root() == descending);
-        CHECK(descending == forward.root());
-        CHECK_FALSE(forward.root() == other_value);
     }
 }
