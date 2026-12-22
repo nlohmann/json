@@ -23,7 +23,6 @@
 #include <cmath> // isnan
 #include <cstddef> // nullptr_t, ptrdiff_t, size_t
 #include <cstdint> // uint8_t
-#include <cstring> // memcpy
 #include <functional> // hash, less
 #include <initializer_list> // initializer_list
 #ifndef JSON_NO_IO
@@ -5636,70 +5635,6 @@ public:
     }
 #endif
 
-    /// @brief load the `sizeof(UInt)` bytes at @a p as an unsigned integer,
-    ///        for comparing for equality only (so the byte order does not
-    ///        matter)
-    template<typename UInt>
-    static UInt load_bytes(const char* p) noexcept
-    {
-        UInt v = 0;
-        std::memcpy(&v, p, sizeof(UInt));
-        return v;
-    }
-
-    /// @brief whether two strings are equal; a std::string as short as most
-    ///        keys and values is compared inline, 8 or 4 bytes at a time, instead of
-    ///        with a call of memcmp
-    static bool equal_strings(const string_t& a, const string_t& b) noexcept
-    {
-        return equal_strings(a, b, std::is_same<string_t, std::string> {});
-    }
-
-    static bool equal_strings(const string_t& a, const string_t& b, std::false_type /*std::string*/) noexcept
-    {
-        return a == b;
-    }
-
-    static bool equal_strings(const string_t& a, const string_t& b, std::true_type /*std::string*/) noexcept
-    {
-        const std::size_t n = a.size();
-        if (n != b.size())
-        {
-            return false;
-        }
-        const char* const p = a.data();
-        const char* const q = b.data();
-        if (n >= 8)
-        {
-            if (JSON_HEDLEY_UNLIKELY(n > 32))
-            {
-                return std::memcmp(p, q, n) == 0;
-            }
-            // whole 8-byte chunks, then the last (possibly overlapping) 8 bytes
-            for (std::size_t i = 0; i + 8 < n; i += 8)
-            {
-                if (load_bytes<std::uint64_t>(p + i) != load_bytes<std::uint64_t>(q + i))
-                {
-                    return false;
-                }
-            }
-            return load_bytes<std::uint64_t>(p + n - 8) == load_bytes<std::uint64_t>(q + n - 8);
-        }
-        if (n >= 4)
-        {
-            return load_bytes<std::uint32_t>(p) == load_bytes<std::uint32_t>(q)
-                   && load_bytes<std::uint32_t>(p + n - 4) == load_bytes<std::uint32_t>(q + n - 4);
-        }
-        for (std::size_t i = 0; i < n; ++i)
-        {
-            if (p[i] != q[i])
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /// @brief compare two leaves of the same type inside equal_structured()
     /// @return 1 if they are equal, 0 if they are not, and -1 if the values are
     ///         of different types or are not handled here, which this leaves to
@@ -5731,7 +5666,7 @@ public:
                 case value_t::number_float:
                     return lhs.m_data.m_value.number_float == rhs.m_data.m_value.number_float;
                 case value_t::string:
-                    return equal_strings(*lhs.m_data.m_value.string, *rhs.m_data.m_value.string);
+                    return *lhs.m_data.m_value.string == *rhs.m_data.m_value.string;
                 case value_t::object:
                 case value_t::array:
                 case value_t::binary:
@@ -5797,7 +5732,7 @@ public:
         auto it_b = b.cbegin();
         for (auto it_a = a.cbegin(); it_a != a.cend(); ++it_a, ++it_b)
         {
-            if (!equal_strings(it_a->first, it_b->first))
+            if (!detail::strings_equal(it_a->first, it_b->first))
             {
                 return false;
             }
