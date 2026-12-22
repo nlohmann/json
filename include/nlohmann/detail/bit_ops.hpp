@@ -246,7 +246,7 @@ JSON_HEDLEY_ALWAYS_INLINE bool bytes_equal(const char* x, const char* y, std::si
         {
             return std::memcmp(x, y, n) == 0;
         }
-        // whole words, then the last (possibly overlapping) word
+        // 8-byte chunks, then the last (possibly overlapping) 8 bytes
         for (std::size_t i = 0; i + 8 < n; i += 8)
         {
             if (load8(x + i) != load8(y + i))

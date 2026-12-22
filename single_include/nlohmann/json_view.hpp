@@ -2803,7 +2803,6 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <array> // array
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint32_t, uint64_t
-#include <cstring> // memcpy
 #include <functional> // equal_to
 #include <string> // string
 #include <utility> // move, pair, swap
