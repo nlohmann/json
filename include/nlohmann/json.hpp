@@ -2805,6 +2805,16 @@ public:
         detail::write_value<basic_json>(value, out, detail::writer_supported<basic_json>());
     }
 
+#ifndef JSON_NO_IO
+    /// @brief write @a value as JSON text to the stream @a o, in chunks
+    /// @sa https://json.nlohmann.me/api/basic_json/write_to/
+    template<typename T>
+    static void write_to(const T& value, std::ostream& o)
+    {
+        detail::write_value<basic_json>(value, o, detail::writer_supported<basic_json>());
+    }
+#endif
+
     /// @brief return the type of the JSON value (explicit)
     /// @sa https://json.nlohmann.me/api/basic_json/type/
     JSON_HEDLEY_WARN_UNUSED_RESULT

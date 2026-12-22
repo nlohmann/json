@@ -6,7 +6,8 @@ static string_t write(const T& value);
 ```
 
 Writes a value of any type that converts to `basic_json` as JSON text, without building a `basic_json` value first, and
-returns the text. To append the text to an existing string, use [`write_to`](write_to.md).
+returns the text. To append the text to an existing string or to write it to a stream, use
+[`write_to`](write_to.md).
 
 Types defined with [`NLOHMANN_JSON_TYPE`](../macros/nlohmann_json_type.md) and
 [`NLOHMANN_JSON_ENUM`](../macros/nlohmann_json_enum.md), and the standard types listed below, are written directly.
@@ -16,7 +17,7 @@ The text is what [`dump()`](dump.md) writes with its defaults (compact, `ensure_
 [`error_handler_t::strict`](error_handler_t.md)), with one difference: the members of a type are written in the order
 they are listed in the macro. For [`ordered_json`](../ordered_json.md), the result therefore equals
 `ordered_json(value).dump()` byte for byte. For `json`, whose `dump()` sorts the keys of objects, the result is the same
-JSON value with the members of types in declaration order: `json::parse(json::write(value)) == json(value)`.
+JSON value with the members of types in the order of the macro: `json::parse(json::write(value)) == json(value)`.
 
 ## Template parameters
 
@@ -94,7 +95,7 @@ Linear in the size of the result.
 
 ## See also
 
-- [`write_to`](write_to.md) - append a value of any type as JSON text to a string
+- [`write_to`](write_to.md) - write a value of any type as JSON text to a string or stream
 - [`dump`](dump.md) - serialization of a `basic_json` value
 - [`NLOHMANN_JSON_TYPE`](../macros/nlohmann_json_type.md) - define the conversions of a type
 - [Arbitrary Type Conversions](../../features/arbitrary_types.md) - overview of type conversion mechanisms
