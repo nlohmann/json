@@ -39268,7 +39268,7 @@ JSON_HEDLEY_ALWAYS_INLINE const dtoa_sse2_constants* dtoa_sse2_constants_ptr() n
     };
     const dtoa_sse2_constants* p = &c;
 #if defined(__GNUC__)
-    __asm__("" : "+r"(p));
+    __asm__("" : "+r"(p)); // NOLINT(hicpp-no-assembler)
 #endif
     return p;
 }
@@ -39316,6 +39316,8 @@ JSON_HEDLEY_ALWAYS_INLINE char* write_shortest_inline(char* first, const zmij::s
     const int last = d.has_digit ? d.digit : 0;
     const std::uint64_t upper = sig / 100000000u;
 #if JSON_DTOA_SSE2
+    // (k is only null if LoadConstants is false, and is not used then)
+    // cppcheck-suppress-begin nullPointer
     // NOLINTBEGIN(portability-simd-intrinsics)
     // the two halves in the 64-bit lanes, each as abcd * 2^32 + efgh, then as
     // bytes (as eight_digit_bytes(), one lane each)
@@ -39342,6 +39344,7 @@ JSON_HEDLEY_ALWAYS_INLINE char* write_shortest_inline(char* first, const zmij::s
     };
     const char first_digit = static_cast<char>(_mm_cvtsi128_si32(s));
     // NOLINTEND(portability-simd-intrinsics)
+    // cppcheck-suppress-end nullPointer
 #elif JSON_DTOA_NEON
     // as with SSE2: the halves in 32-bit lanes, then abcd, efgh of both
     const uint32x2_t halves = vcreate_u32(upper | ((sig - (upper * 100000000u)) << 32u));
