@@ -1286,8 +1286,10 @@ inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcep
         const __m128i after = _mm_cmpgt_epi8(index, at);
         const __m128i text = _mm_or_si128(_mm_or_si128(_mm_and_si128(s, before), _mm_and_si128(_mm_slli_si128(s, 1), after)),
                                           _mm_andnot_si128(_mm_or_si128(before, after), _mm_set1_epi8('.')));
+        // all 16 digits one byte further on puts the 16th in place; the text
+        // then overwrites the 15 before it
+        store_16(first + 1);
         std::memcpy(first, &text, 16);
-        first[16] = static_cast<char>(_mm_extract_epi16(s, 7) >> 8);
         first[17] = s16;
         // NOLINTEND(portability-simd-intrinsics)
 #elif JSON_DTOA_NEON
