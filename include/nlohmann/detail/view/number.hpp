@@ -223,11 +223,12 @@ NLOHMANN_VIEW_ALWAYS_INLINE float_significand layout_decimal(const unsigned char
 @brief the value of a float token with at most 19 digits, from its layout
 
 The result is correctly rounded by the lexer's conversion
-(detail::decimal_to_float(): Clinger's fast path where both operands are
-exact, else the Eisel-Lemire algorithm, which needs no fallback for up to 19
-digits), so it is the value parse() produces. Tokens of 16 or more digits go
-to Eisel-Lemire directly: the fast path takes few of them (none of 17 digits),
-and its check is a branch that data like GeoJSON coordinates mispredicts.
+(detail::decimal_to_float(): Clinger's fast path for exact operands in
+round-to-nearest mode, else the integer-only Eisel-Lemire algorithm). Unlike
+the parser, a view checks the mode at the time the number is read. Tokens
+of 16 or more digits go to Eisel-Lemire directly: the fast path takes few of
+them (none of 17 digits), and its check is a branch that data like GeoJSON
+coordinates mispredicts.
 */
 template<typename FloatType>
 NLOHMANN_VIEW_ALWAYS_INLINE FloatType layout_float(const unsigned char* p, const unsigned char* e, unsigned int_digits, unsigned frac_digits, const unsigned char* limit) noexcept

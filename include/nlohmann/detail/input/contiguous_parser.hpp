@@ -771,11 +771,11 @@ done:
                     static_cast<void>(accumulate_digits(data, integer_end + 1, avail, s.w));
                 }
             }
-            value = decimal_to_float<number_float_t>(s);
+            value = decimal_to_float<number_float_t>(s, nearest);
         }
         else
         {
-            static_cast<void>(convert_float_fast(data, data + i, dot_index, mantissa_end, value));
+            static_cast<void>(convert_float_fast(data, data + i, dot_index, mantissa_end, value, nearest));
         }
         if (JSON_HEDLEY_UNLIKELY(!std::isfinite(value)))
         {
@@ -795,6 +795,9 @@ done:
     string_t float_text {};
     /// whether the handler returned false
     bool handler_stopped = false;
+
+    /// Check once per parse, not once per number.
+    const bool nearest = KeepValues && rounds_to_nearest();
 };
 
 /// whether parse() and accept() can read the input behind @a InputAdapterType

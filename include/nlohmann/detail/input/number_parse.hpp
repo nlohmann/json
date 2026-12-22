@@ -11,6 +11,7 @@
 
 #include <algorithm> // any_of
 #include <array> // array
+#include <cfenv> // fegetround, FE_TONEAREST
 #include <cfloat> // FLT_EVAL_METHOD
 #include <clocale> // localeconv
 #include <cstddef> // size_t
@@ -821,13 +822,24 @@ inline float exact_power_of_ten(std::int64_t n, float /*tag*/) noexcept
     return powers[static_cast<std::size_t>(n)];
 }
 
+/// Clinger's fast path relies on the hardware rounding to nearest. If the
+/// mode is unknown or directed, use the integer conversion instead.
+inline bool rounds_to_nearest() noexcept
+{
+#ifdef FE_TONEAREST
+    return std::fegetround() == FE_TONEAREST;
+#else
+    return false;
+#endif
+}
+
 /*!
 @brief the binary32/binary64 value of a significand that was not truncated
 
 The result is (-1)^negative * w * 10^exponent, correctly rounded (ties to
 even): with Clinger's fast path where w and 10^|exponent| are exact, so that a
-single floating-point operation rounds (only where intermediate results are not
-kept in extended precision, see FLT_EVAL_METHOD), and with eisel_lemire()
+single floating-point operation rounds (only in round-to-nearest mode and
+without extended precision, see FLT_EVAL_METHOD), and with eisel_lemire()
 otherwise. A value too large for the type becomes ±infinity, a value too small
 ±0.
 
@@ -835,10 +847,11 @@ This is the core of the conversion that other parsers of JSON text share: they
 can split a token themselves and still get the lexer's result. It is always
 inlined, so that their hot loops keep the whole conversion inline.
 
-@param[in] s  the significand, with s.truncated == false
+@param[in] s        the significand, with s.truncated == false
+@param[in] nearest  whether the hardware rounds to nearest
 */
 template<typename FloatType>
-JSON_HEDLEY_ALWAYS_INLINE FloatType decimal_to_float(const float_significand& s) noexcept
+JSON_HEDLEY_ALWAYS_INLINE FloatType decimal_to_float(const float_significand& s, bool nearest = rounds_to_nearest()) noexcept
 {
     using result_type = native_float_t<FloatType>;
     using format = ieee_binary_format<std::numeric_limits<FloatType>::digits>;
@@ -846,7 +859,7 @@ JSON_HEDLEY_ALWAYS_INLINE FloatType decimal_to_float(const float_significand& s)
 
 #if !defined(FLT_EVAL_METHOD) || FLT_EVAL_METHOD == 0
     if (s.exponent >= -format::max_exponent_fast_path() && s.exponent <= format::max_exponent_fast_path()
-            && s.w <= format::max_mantissa_fast_path())
+            && s.w <= format::max_mantissa_fast_path() && nearest)
     {
         auto value = static_cast<result_type>(s.w);
         if (s.exponent < 0)
@@ -860,6 +873,8 @@ JSON_HEDLEY_ALWAYS_INLINE FloatType decimal_to_float(const float_significand& s)
         const FloatType result = s.negative ? -value : value;
         return result;
     }
+#else
+    static_cast<void>(nearest);
 #endif
 
     result_type value{};
@@ -871,8 +886,8 @@ JSON_HEDLEY_ALWAYS_INLINE FloatType decimal_to_float(const float_significand& s)
 /*!
 @brief convert a validated number token to the nearest binary32/binary64 value
 
-The conversion is correctly rounded (ties to even) and independent of the
-locale and of the C and C++ libraries:
+The conversion rounds to nearest (ties to even), independent of the locale
+and the floating-point rounding mode:
 1. parse_float_significand() splits the token into w * 10^q.
 2. If no digits were dropped, decimal_to_float() rounds w * 10^q (Clinger's
    fast path or Eisel-Lemire).
@@ -888,10 +903,12 @@ out_of_range.406), a value too small ±0.
 @param[in] decimal_point_position  index of the '.' in the token, or
                                    std::string::npos if there is none
 @param[in] mantissa_end            index of the 'e'/'E', or the token length
+@param[in] nearest                 whether the hardware rounds to nearest
 */
 template<typename FloatType>
 FloatType parse_float_native(const char* first, const char* last,
-                             std::size_t decimal_point_position, std::size_t mantissa_end) noexcept
+                             std::size_t decimal_point_position, std::size_t mantissa_end,
+                             bool nearest = rounds_to_nearest()) noexcept
 {
     using result_type = native_float_t<FloatType>;
     using format = ieee_binary_format<std::numeric_limits<FloatType>::digits>;
@@ -900,7 +917,7 @@ FloatType parse_float_native(const char* first, const char* last,
     const float_significand s = parse_float_significand(first, last, decimal_point_position, mantissa_end);
     if (JSON_HEDLEY_LIKELY(!s.truncated))
     {
-        return decimal_to_float<FloatType>(s);
+        return decimal_to_float<FloatType>(s, nearest);
     }
 
     std::uint64_t bits = eisel_lemire<format>(s.exponent, s.w);
@@ -947,16 +964,16 @@ bool parse_float_from_chars(const char* first, const char* last, FloatType& out)
 /// binary32 and binary64: the library's own conversion, which always succeeds
 template<typename FloatType>
 bool convert_float_fast(const char* first, const char* last, std::size_t decimal_point_position,
-                        std::size_t mantissa_end, FloatType& value, std::true_type /*native*/) noexcept
+                        std::size_t mantissa_end, FloatType& value, bool nearest, std::true_type /*native*/) noexcept
 {
-    value = parse_float_native<FloatType>(first, last, decimal_point_position, mantissa_end);
+    value = parse_float_native<FloatType>(first, last, decimal_point_position, mantissa_end, nearest);
     return true;
 }
 
 /// other formats (long double on x87, binary128, double-double): std::from_chars, if available
 template<typename FloatType>
 bool convert_float_fast(const char* first, const char* last, std::size_t /*decimal_point_position*/,
-                        std::size_t /*mantissa_end*/, FloatType& value, std::false_type /*native*/) noexcept
+                        std::size_t /*mantissa_end*/, FloatType& value, bool /*nearest*/, std::false_type /*native*/) noexcept
 {
     return parse_float_from_chars(first, last, value);
 }
@@ -975,14 +992,15 @@ std::from_chars where the standard library supports it.
 @param[in]  mantissa_end            offset just past the last mantissa byte (the
                                     index of 'e'/'E', or the token length)
 @param[out] value                   the converted value on success
+@param[in]  nearest                 whether the hardware rounds to nearest
 @return true if the value was converted; false if convert_float_locale_aware()
         must convert it
 */
 template<typename FloatType>
 bool convert_float_fast(const char* first, const char* last, std::size_t decimal_point_position,
-                        std::size_t mantissa_end, FloatType& value) noexcept
+                        std::size_t mantissa_end, FloatType& value, bool nearest = rounds_to_nearest()) noexcept
 {
-    return convert_float_fast(first, last, decimal_point_position, mantissa_end, value,
+    return convert_float_fast(first, last, decimal_point_position, mantissa_end, value, nearest,
                               std::integral_constant<bool, has_native_float_format<FloatType>::value> {});
 }
 
