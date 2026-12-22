@@ -13,6 +13,7 @@
 using nlohmann::json;
 using nlohmann::json_document;
 
+#include <array>
 #include <cfenv>
 #include <cmath>
 #include <cstdint>
@@ -82,14 +83,16 @@ std::uint64_t view_bits(const std::string& token)
     return bits(d.root()[0].get<double>());
 }
 
-const char* const tokens[] =
+constexpr std::array<const char*, 19> tokens =
 {
-    // Clinger's fast path: at most 15 digits, small exponents
-    "0.3", "0.1", "-0.1", "123.456", "2.5", "1e22", "1e-22", "-1e-22", "3.14159", "9007199254740991.0",
-    "0.0", "-0.0", "1.0",
-    // Eisel-Lemire, with and without truncated digits
-    "0.30000000000000000", "1e23", "4.9e-324", "2.2250738585072014e-308", "1.7976931348623157e308",
-    "0.1000000000000000055511151231257827021181583404541015625"
+    {
+        // Clinger's fast path: at most 15 digits, small exponents
+        "0.3", "0.1", "-0.1", "123.456", "2.5", "1e22", "1e-22", "-1e-22", "3.14159", "9007199254740991.0",
+        "0.0", "-0.0", "1.0",
+        // Eisel-Lemire, with and without truncated digits
+        "0.30000000000000000", "1e23", "4.9e-324", "2.2250738585072014e-308", "1.7976931348623157e308",
+        "0.1000000000000000055511151231257827021181583404541015625"
+    }
 };
 } // namespace
 
