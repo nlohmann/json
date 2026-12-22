@@ -37250,6 +37250,27 @@ NLOHMANN_JSON_NAMESPACE_BEGIN
 namespace detail
 {
 
+/// the two digits of the numbers up to 99
+inline const std::array<std::array<char, 2>, 100>& digits_to_99() noexcept
+{
+    static constexpr std::array<std::array<char, 2>, 100> digits
+    {
+        {
+            {{'0', '0'}}, {{'0', '1'}}, {{'0', '2'}}, {{'0', '3'}}, {{'0', '4'}}, {{'0', '5'}}, {{'0', '6'}}, {{'0', '7'}}, {{'0', '8'}}, {{'0', '9'}},
+            {{'1', '0'}}, {{'1', '1'}}, {{'1', '2'}}, {{'1', '3'}}, {{'1', '4'}}, {{'1', '5'}}, {{'1', '6'}}, {{'1', '7'}}, {{'1', '8'}}, {{'1', '9'}},
+            {{'2', '0'}}, {{'2', '1'}}, {{'2', '2'}}, {{'2', '3'}}, {{'2', '4'}}, {{'2', '5'}}, {{'2', '6'}}, {{'2', '7'}}, {{'2', '8'}}, {{'2', '9'}},
+            {{'3', '0'}}, {{'3', '1'}}, {{'3', '2'}}, {{'3', '3'}}, {{'3', '4'}}, {{'3', '5'}}, {{'3', '6'}}, {{'3', '7'}}, {{'3', '8'}}, {{'3', '9'}},
+            {{'4', '0'}}, {{'4', '1'}}, {{'4', '2'}}, {{'4', '3'}}, {{'4', '4'}}, {{'4', '5'}}, {{'4', '6'}}, {{'4', '7'}}, {{'4', '8'}}, {{'4', '9'}},
+            {{'5', '0'}}, {{'5', '1'}}, {{'5', '2'}}, {{'5', '3'}}, {{'5', '4'}}, {{'5', '5'}}, {{'5', '6'}}, {{'5', '7'}}, {{'5', '8'}}, {{'5', '9'}},
+            {{'6', '0'}}, {{'6', '1'}}, {{'6', '2'}}, {{'6', '3'}}, {{'6', '4'}}, {{'6', '5'}}, {{'6', '6'}}, {{'6', '7'}}, {{'6', '8'}}, {{'6', '9'}},
+            {{'7', '0'}}, {{'7', '1'}}, {{'7', '2'}}, {{'7', '3'}}, {{'7', '4'}}, {{'7', '5'}}, {{'7', '6'}}, {{'7', '7'}}, {{'7', '8'}}, {{'7', '9'}},
+            {{'8', '0'}}, {{'8', '1'}}, {{'8', '2'}}, {{'8', '3'}}, {{'8', '4'}}, {{'8', '5'}}, {{'8', '6'}}, {{'8', '7'}}, {{'8', '8'}}, {{'8', '9'}},
+            {{'9', '0'}}, {{'9', '1'}}, {{'9', '2'}}, {{'9', '3'}}, {{'9', '4'}}, {{'9', '5'}}, {{'9', '6'}}, {{'9', '7'}}, {{'9', '8'}}, {{'9', '9'}},
+        }
+    };
+    return digits;
+}
+
 /*!
 @brief implements binary to decimal floating-point conversion: the shortest
 digits of Zmij (see zmij.hpp) for IEEE 754 binary64 and binary32 numbers, and
@@ -38149,40 +38170,20 @@ inline char* append_exponent(char* buf, int e)
     JSON_ASSERT(e > -1000);
     JSON_ASSERT(e <  1000);
 
-    if (e < 0)
-    {
-        e = -e;
-        *buf++ = '-';
-    }
-    else
-    {
-        *buf++ = '+';
-    }
-
-    auto k = static_cast<std::uint32_t>(e);
-    if (k < 10)
-    {
-        // Always print at least two digits in the exponent.
-        // This is for compatibility with printf("%g").
-        *buf++ = '0';
-        *buf++ = static_cast<char>('0' + k);
-    }
-    else if (k < 100)
-    {
-        *buf++ = static_cast<char>('0' + (k / 10));
-        k %= 10;
-        *buf++ = static_cast<char>('0' + k);
-    }
-    else
-    {
-        *buf++ = static_cast<char>('0' + (k / 100));
-        k %= 100;
-        *buf++ = static_cast<char>('0' + (k / 10));
-        k %= 10;
-        *buf++ = static_cast<char>('0' + k);
-    }
-
-    return buf;
+    const int negative = static_cast<int>(e < 0);
+    const auto k = static_cast<std::uint32_t>(e < 0 ? -e : e);
+    const std::uint32_t hundreds = (k * 41u) >> 12u; // k / 100 (k is below 1000)
+    buf[0] = static_cast<char>('+' + negative * ('-' - '+'));
+    // Always print at least two digits in the exponent.
+    // This is for compatibility with printf("%g").
+    // The hundreds come first, and the other two digits after them: over
+    // them if there are none.
+    buf[1] = static_cast<char>('0' + hundreds);
+    char* const last_two = buf + 1 + static_cast<int>(hundreds != 0);
+    const auto& pair = digits_to_99()[k - (hundreds * 100u)];
+    last_two[0] = pair[0];
+    last_two[1] = pair[1];
+    return last_two + 2;
 }
 
 /*!
@@ -38371,14 +38372,18 @@ inline char* write_decimal(char* first, std::uint64_t digits, int exp) noexcept
     first[1] = '.';
     char* const end = first + (k == 1 ? 1 : k + 1);
     const int e = n - 1;
+    const int negative = static_cast<int>(e < 0);
     const auto ea = e < 0 ? 0u - static_cast<unsigned>(e) : static_cast<unsigned>(e); // (unsigned: no signed overflow to assume)
-    const bool three = ea >= 100;
+    const unsigned hundreds = (ea * 41u) >> 12u; // ea / 100 (ea is below 1024)
     end[0] = 'e';
-    end[1] = e < 0 ? '-' : '+';
-    end[2] = static_cast<char>('0' + (three ? ea / 100 : (ea / 10) % 10));
-    end[3] = static_cast<char>('0' + (three ? (ea / 10) % 10 : ea % 10));
-    end[4] = static_cast<char>('0' + (ea % 10));
-    return end + (three ? 5 : 4);
+    end[1] = static_cast<char>('+' + negative * ('-' - '+'));
+    // the hundreds, and the other two digits after them: over them if there are none
+    end[2] = static_cast<char>('0' + hundreds);
+    char* const last_two = end + 2 + static_cast<int>(hundreds != 0);
+    const auto& pair = digits_to_99()[ea - (hundreds * 100u)];
+    last_two[0] = pair[0];
+    last_two[1] = pair[1];
+    return last_two + 2;
 }
 
 /*!
@@ -38528,14 +38533,18 @@ inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcep
     first[1] = '.';
     char* const end = first + (len == 1 ? 1 : len + 1);
     const int e = n - 1;
+    const int negative = static_cast<int>(e < 0);
     const auto ea = e < 0 ? 0u - static_cast<unsigned>(e) : static_cast<unsigned>(e); // (unsigned: no signed overflow to assume)
-    const bool three = ea >= 100;
+    const unsigned hundreds = (ea * 41u) >> 12u; // ea / 100 (ea is below 1024)
     end[0] = 'e';
-    end[1] = e < 0 ? '-' : '+';
-    end[2] = static_cast<char>('0' + (three ? ea / 100 : (ea / 10) % 10));
-    end[3] = static_cast<char>('0' + (three ? (ea / 10) % 10 : ea % 10));
-    end[4] = static_cast<char>('0' + (ea % 10));
-    return end + (three ? 5 : 4);
+    end[1] = static_cast<char>('+' + negative * ('-' - '+'));
+    // the hundreds, and the other two digits after them: over them if there are none
+    end[2] = static_cast<char>('0' + hundreds);
+    char* const last_two = end + 2 + static_cast<int>(hundreds != 0);
+    const auto& pair = digits_to_99()[ea - (hundreds * 100u)];
+    last_two[0] = pair[0];
+    last_two[1] = pair[1];
+    return last_two + 2;
 }
 
 /// the powers of ten up to 10^19 (all that fit in std::uint64_t)
@@ -40802,22 +40811,6 @@ class serializer
                    int > = 0 >
     void dump_integer(NumberType x)
     {
-        static constexpr std::array<std::array<char, 2>, 100> digits_to_99
-        {
-            {
-                {{'0', '0'}}, {{'0', '1'}}, {{'0', '2'}}, {{'0', '3'}}, {{'0', '4'}}, {{'0', '5'}}, {{'0', '6'}}, {{'0', '7'}}, {{'0', '8'}}, {{'0', '9'}},
-                {{'1', '0'}}, {{'1', '1'}}, {{'1', '2'}}, {{'1', '3'}}, {{'1', '4'}}, {{'1', '5'}}, {{'1', '6'}}, {{'1', '7'}}, {{'1', '8'}}, {{'1', '9'}},
-                {{'2', '0'}}, {{'2', '1'}}, {{'2', '2'}}, {{'2', '3'}}, {{'2', '4'}}, {{'2', '5'}}, {{'2', '6'}}, {{'2', '7'}}, {{'2', '8'}}, {{'2', '9'}},
-                {{'3', '0'}}, {{'3', '1'}}, {{'3', '2'}}, {{'3', '3'}}, {{'3', '4'}}, {{'3', '5'}}, {{'3', '6'}}, {{'3', '7'}}, {{'3', '8'}}, {{'3', '9'}},
-                {{'4', '0'}}, {{'4', '1'}}, {{'4', '2'}}, {{'4', '3'}}, {{'4', '4'}}, {{'4', '5'}}, {{'4', '6'}}, {{'4', '7'}}, {{'4', '8'}}, {{'4', '9'}},
-                {{'5', '0'}}, {{'5', '1'}}, {{'5', '2'}}, {{'5', '3'}}, {{'5', '4'}}, {{'5', '5'}}, {{'5', '6'}}, {{'5', '7'}}, {{'5', '8'}}, {{'5', '9'}},
-                {{'6', '0'}}, {{'6', '1'}}, {{'6', '2'}}, {{'6', '3'}}, {{'6', '4'}}, {{'6', '5'}}, {{'6', '6'}}, {{'6', '7'}}, {{'6', '8'}}, {{'6', '9'}},
-                {{'7', '0'}}, {{'7', '1'}}, {{'7', '2'}}, {{'7', '3'}}, {{'7', '4'}}, {{'7', '5'}}, {{'7', '6'}}, {{'7', '7'}}, {{'7', '8'}}, {{'7', '9'}},
-                {{'8', '0'}}, {{'8', '1'}}, {{'8', '2'}}, {{'8', '3'}}, {{'8', '4'}}, {{'8', '5'}}, {{'8', '6'}}, {{'8', '7'}}, {{'8', '8'}}, {{'8', '9'}},
-                {{'9', '0'}}, {{'9', '1'}}, {{'9', '2'}}, {{'9', '3'}}, {{'9', '4'}}, {{'9', '5'}}, {{'9', '6'}}, {{'9', '7'}}, {{'9', '8'}}, {{'9', '9'}},
-            }
-        };
-
         // special case for "0"
         if (x == 0)
         {
@@ -40900,15 +40893,15 @@ class serializer
         {
             const auto digits_index = static_cast<unsigned>((abs_value % 100));
             abs_value /= 100;
-            *(--buffer_ptr) = digits_to_99[digits_index][1];
-            *(--buffer_ptr) = digits_to_99[digits_index][0];
+            *(--buffer_ptr) = digits_to_99()[digits_index][1];
+            *(--buffer_ptr) = digits_to_99()[digits_index][0];
         }
 
         if (abs_value >= 10)
         {
             const auto digits_index = static_cast<unsigned>(abs_value);
-            *(--buffer_ptr) = digits_to_99[digits_index][1];
-            *(--buffer_ptr) = digits_to_99[digits_index][0];
+            *(--buffer_ptr) = digits_to_99()[digits_index][1];
+            *(--buffer_ptr) = digits_to_99()[digits_index][0];
         }
         else
         {
