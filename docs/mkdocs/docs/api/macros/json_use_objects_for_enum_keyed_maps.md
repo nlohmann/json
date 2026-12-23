@@ -6,7 +6,8 @@
 
 When defined to `1`, maps whose keys are enums (such as `std::map<E, T>` or `std::unordered_map<E, T>`) are stored as
 JSON objects, using the enum's own conversion for the keys. By default, they are stored as arrays of `[key, value]`
-pairs.
+pairs. The enum's conversion must map every key in the map to a string; otherwise, serializing the map throws
+[`type_error.302`](../../home/exceptions.md#jsonexceptiontype_error302).
 
 ## Default definition
 
@@ -21,7 +22,7 @@ The default value is `0` (disabled — existing behavior is preserved).
 !!! note "Background"
 
     JSON object keys are strings, so a map is only stored as an object if its keys can be converted to a string type.
-    Enums are not, even if [`NLOHMANN_JSON_SERIALIZE_ENUM`](nlohmann_json_serialize_enum.md) maps them to strings, so a
+    Enums are not, even if [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md) maps them to strings, so a
     map with enum keys becomes an array of `[key, value]` pairs:
 
     ```json
@@ -44,16 +45,16 @@ The default value is `0` (disabled — existing behavior is preserved).
 
     Reading is not affected by the macro: a map with enum keys can always be read from both an array of pairs and an
     object. For the latter, each key is converted to the enum with its `from_json` function, e.g., the one defined by
-    [`NLOHMANN_JSON_SERIALIZE_ENUM`](nlohmann_json_serialize_enum.md). Data written without the macro can therefore
+    [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md). Data written without the macro can therefore
     still be read after enabling it.
 
 !!! warning "Keys must serialize to distinct strings"
 
     Each key is converted with the enum's `to_json` function. If a key is not converted to a string (for instance, an
-    enum without [`NLOHMANN_JSON_SERIALIZE_ENUM`](nlohmann_json_serialize_enum.md), which is stored as an integer, or an
+    enum without [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md), which is stored as an integer, or an
     enumerator mapped to `nullptr`), [`type_error.302`](../../home/exceptions.md#jsonexceptiontype_error302) is thrown.
     If two keys are converted to the same string (for instance, because
-    [`NLOHMANN_JSON_SERIALIZE_ENUM`](nlohmann_json_serialize_enum.md) maps an unlisted enumerator to the first entry),
+    [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md) maps an unlisted enumerator to the first entry),
     [`type_error.318`](../../home/exceptions.md#jsonexceptiontype_error318) is thrown. In both cases, the target value
     is not changed.
 
@@ -81,11 +82,10 @@ The default value is `0` (disabled — existing behavior is preserved).
 
     enum TaskState { TS_STOPPED, TS_RUNNING, TS_COMPLETED };
 
-    NLOHMANN_JSON_SERIALIZE_ENUM(TaskState, {
-        {TS_STOPPED, "stopped"},
-        {TS_RUNNING, "running"},
-        {TS_COMPLETED, "completed"},
-    })
+    NLOHMANN_JSON_ENUM(TaskState,
+                       (TS_STOPPED, "stopped"),
+                       (TS_RUNNING, "running"),
+                       (TS_COMPLETED, "completed"))
 
     int main()
     {
@@ -109,11 +109,10 @@ The default value is `0` (disabled — existing behavior is preserved).
 
     enum TaskState { TS_STOPPED, TS_RUNNING, TS_COMPLETED };
 
-    NLOHMANN_JSON_SERIALIZE_ENUM(TaskState, {
-        {TS_STOPPED, "stopped"},
-        {TS_RUNNING, "running"},
-        {TS_COMPLETED, "completed"},
-    })
+    NLOHMANN_JSON_ENUM(TaskState,
+                       (TS_STOPPED, "stopped"),
+                       (TS_RUNNING, "running"),
+                       (TS_COMPLETED, "completed"))
 
     int main()
     {
@@ -130,9 +129,7 @@ The default value is `0` (disabled — existing behavior is preserved).
 ## See also
 
 - [Specializing enum conversion](../../features/enum_conversion.md) - serializing enums as JSON strings
-- [`NLOHMANN_JSON_SERIALIZE_ENUM`](nlohmann_json_serialize_enum.md) - serialize/deserialize an enum
-- [`NLOHMANN_JSON_SERIALIZE_ENUM_STRICT`](nlohmann_json_serialize_enum_strict.md) - serialize/deserialize an enum with
-  exceptions
+- [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md) - serialize/deserialize an enum
 
 ## Version history
 

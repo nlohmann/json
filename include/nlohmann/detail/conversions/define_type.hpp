@@ -1,0 +1,155 @@
+//     __ _____ _____ _____
+//  __|  |   __|     |   | |  JSON for Modern C++
+// |  |  |__   |  |  | | | |  version 3.12.0
+// |_____|_____|_____|_|___|  https://github.com/nlohmann/json
+//
+// SPDX-FileCopyrightText: 2013-2026 Niels Lohmann <https://nlohmann.me>
+// SPDX-License-Identifier: MIT
+
+#pragma once
+
+#include <type_traits> // false_type, integral_constant, is_void, true_type
+
+#include <nlohmann/detail/conversions/from_json.hpp> // from_json_base, from_json_dump
+#include <nlohmann/detail/conversions/to_json.hpp> // to_json
+#include <nlohmann/detail/exceptions.hpp> // exception_context, exception_prefix, out_of_range, templated_json_throw
+#include <nlohmann/detail/macro_scope.hpp>
+#include <nlohmann/detail/string_concat.hpp> // concat
+
+// Helpers of NLOHMANN_JSON_TYPE and NLOHMANN_JSON_ENUM (see macro_scope.hpp). The macros
+// only name them, so they must be declared before a macro is used, not before the macros
+// are defined; json.hpp includes this header.
+
+NLOHMANN_JSON_NAMESPACE_BEGIN
+namespace detail
+{
+// ---- options -------------------------------------------------------------
+struct define_type_opt_none {};
+struct define_type_opt_defaults {};
+struct define_type_opt_only_serialize {};
+struct define_type_opt_strict {};
+struct define_type_opt_intrusive {};  // read by the preprocessor (friend or inline), no flag
+// named by a using-declaration in the non-intrusive forms: fine at namespace scope, an error
+// inside a class, so a forgotten options(intrusive) fails at the macro. Without it, an enum
+// would silently be written as its underlying integer, and a type would fail only at its
+// first conversion.
+// The hint is a namespace so that Clang, GCC and MSVC all print it; the struct's name is what
+// the using-declaration brings into the user's namespace, so it must not be a common word,
+// and differs between the two so that a type and an enum in one namespace don't clash.
+namespace NLOHMANN_JSON_TYPE_inside_a_class_needs_options_intrusive
+{
+struct nlohmann_json_type_scope_check {};
+}  // namespace NLOHMANN_JSON_TYPE_inside_a_class_needs_options_intrusive
+namespace NLOHMANN_JSON_ENUM_inside_a_class_needs_options_intrusive
+{
+struct nlohmann_json_enum_scope_check {};
+}  // namespace NLOHMANN_JSON_ENUM_inside_a_class_needs_options_intrusive
+template<typename Base> struct define_type_opt_base
+{
+    using type = Base;
+};
+
+// the flags are named opt_*, not after the option words: the generated code names them in
+// the user's translation unit, where a user macro named defaults, strict or base would
+// otherwise break every use of the macros, with or without options
+template<typename... Opts> struct define_type_options;
+template<> struct define_type_options<>
+{
+    static constexpr bool opt_defaults = false;
+    static constexpr bool opt_only_serialize = false;
+    static constexpr bool opt_strict = false;
+    using opt_base = void;
+};
+template<typename Opt, typename... Rest> struct define_type_options<Opt, Rest...> : define_type_options<Rest...> {};
+template<typename... Rest> struct define_type_options<define_type_opt_defaults, Rest...> : define_type_options<Rest...>
+{
+    static constexpr bool opt_defaults = true;
+};
+template<typename... Rest> struct define_type_options<define_type_opt_only_serialize, Rest...> : define_type_options<Rest...>
+{
+    static constexpr bool opt_only_serialize = true;
+};
+template<typename... Rest> struct define_type_options<define_type_opt_strict, Rest...> : define_type_options<Rest...>
+{
+    static constexpr bool opt_strict = true;
+};
+template<typename Base, typename... Rest> struct define_type_options<define_type_opt_base<Base>, Rest...> : define_type_options<Rest...>
+{
+    static_assert(std::is_void<typename define_type_options<Rest...>::opt_base>::value, "base() given twice");
+    using opt_base = Base;
+};
+// the first parameter absorbs the leading comma of the expanded option list
+template<typename Ignored, typename... Opts> struct define_type_options_of
+{
+    using type = define_type_options<Opts...>;
+};
+
+// ---- base class ------------------------------------------------------------
+// with members: today's derived macros call the base's to_json(), plain ones do nothing
+template<typename Base, typename BasicJsonType, typename T>
+void define_type_to_base(std::true_type /*has base*/, BasicJsonType& j, const T& t)
+{
+    nlohmann::to_json(j, static_cast<const Base&>(t));
+}
+template<typename Base, typename BasicJsonType, typename T>
+void define_type_to_base(std::false_type /*no base*/, BasicJsonType& /*unused*/, const T& /*unused*/) noexcept {}
+
+// without members: plain macros set an empty object
+template<typename Base, typename BasicJsonType, typename T>
+void define_type_to_base_empty(std::true_type /*has base*/, BasicJsonType& j, const T& t)
+{
+    nlohmann::to_json(j, static_cast<const Base&>(t));
+}
+template<typename Base, typename BasicJsonType, typename T>
+void define_type_to_base_empty(std::false_type /*no base*/, BasicJsonType& j, const T& /*unused*/)
+{
+    j = BasicJsonType::object();
+}
+
+template<typename Base, typename BasicJsonType, typename T>
+void define_type_from_base(std::true_type /*has base*/, const BasicJsonType& j, T& t)
+{
+    ::nlohmann::detail::from_json_base(j, static_cast<Base&>(t));
+}
+template<typename Base, typename BasicJsonType, typename T>
+void define_type_from_base(std::false_type /*no base*/, const BasicJsonType& /*unused*/, T& /*unused*/) noexcept {}
+
+template<typename Options>
+using define_type_has_base = std::integral_constant < bool, !std::is_void<typename Options::opt_base>::value >;
+
+// ---- enums ----------------------------------------------------------------------
+// a value without a mapping: today's NLOHMANN_JSON_SERIALIZE_ENUM takes the first pair,
+// NLOHMANN_JSON_SERIALIZE_ENUM_STRICT throws (same exceptions, same messages)
+template<typename BasicJsonType>
+void define_enum_to_unknown(std::false_type /*strict*/, BasicJsonType& j, const BasicJsonType& first, const char* /*unused*/)
+{
+    j = first;
+}
+template<typename BasicJsonType>
+void define_enum_to_unknown(std::true_type /*strict*/, BasicJsonType& /*unused*/, const BasicJsonType& /*unused*/, const char* name)
+{
+    templated_json_throw<out_of_range>(out_of_range::create(exception_id::value_out_of_range, concat("enum value out of range for ", name), nullptr));
+}
+template<typename BasicJsonType, typename Enum>
+void define_enum_from_unknown(std::false_type /*strict*/, const BasicJsonType& /*unused*/, Enum& e, const Enum& first, const char* /*unused*/)
+{
+    e = first;
+}
+template<typename BasicJsonType, typename Enum>
+void define_enum_from_unknown(std::true_type /*strict*/, const BasicJsonType& j, Enum& /*unused*/, const Enum& /*unused*/, const char* name)
+{
+    templated_json_throw<out_of_range>(out_of_range::create(exception_id::value_out_of_range, concat(exception_prefix(j), "enum value out of range for ", name, ": ", from_json_dump(j)), exception_context(j)));
+}
+template<typename Options>
+struct define_enum_check_options
+{
+    static_assert(!Options::opt_defaults && !Options::opt_only_serialize && std::is_void<typename Options::opt_base>::value,
+                  "NLOHMANN_JSON_ENUM takes only the options strict and intrusive");
+};
+template<typename Options>
+struct define_type_check_options
+{
+    static_assert(!Options::opt_strict, "strict is reserved for types (rejecting unknown keys) and not implemented yet; for now it is an option of NLOHMANN_JSON_ENUM only");
+};
+}  // namespace detail
+NLOHMANN_JSON_NAMESPACE_END
