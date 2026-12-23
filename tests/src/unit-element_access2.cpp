@@ -2112,3 +2112,24 @@ TEST_CASE("keys convertible to std::string_view work with all lookup functions (
     }
 }
 #endif
+
+TEST_CASE("look-up of a key of type object_t::key_type")
+{
+    using nlohmann::json;
+
+    const json::object_t::key_type key = "a";
+
+    json object = {{"a", 1}};
+    const json& const_object = object;
+    CHECK(object.find(key) != object.end());
+    CHECK(const_object.find(key) != const_object.end());
+    CHECK(object.count(key) == 1);
+    CHECK(object.contains(key));
+
+    json array = {1, 2};
+    const json& const_array = array;
+    CHECK(array.find(key) == array.end());
+    CHECK(const_array.find(key) == const_array.end());
+    CHECK(array.count(key) == 0);
+    CHECK_FALSE(array.contains(key));
+}

@@ -2567,6 +2567,35 @@ TEST_CASE("JSON patch - diff of leaf values below the bound of the recursive des
     const json object_patch = json::diff(object_source, object_target);
     CHECK(object_patch.size() == 2);
     CHECK(object_source.patch(object_patch) == object_target);
+
+    // containers of different types and objects with different keys
+    const std::vector<std::pair<json, json>> pairs =
+    {
+        {{{"a", json::object()}}, {{"a", 1}}}, {{{"a", 1}}, {{"a", json::array()}}}, {{{"a", json::array()}}, {{"a", json::object()}}},
+        {{{"a", 1}, {"b", 2}}, {{"b", 2}, {"c", 3}}}, {json::array({json::array()}), json::array({1})}, {json::array({1}), json::array({json::object()})}
+    };
+    for (const auto& pair : pairs)
+    {
+        json s = pair.first;
+        json t = pair.second;
+        for (std::size_t i = 0; i < depth; ++i)
+        {
+            s = json::array({std::move(s)});
+            t = json::array({std::move(t)});
+        }
+        CHECK(s.patch(json::diff(s, t)) == t);
+
+        // members in a different order
+        using nlohmann::ordered_json;
+        ordered_json ordered_s = {{"a", 1}, {"b", 2}, {"c", 3}};
+        ordered_json ordered_t = {{"c", 3}, {"a", 1}, {"b", 4}};
+        for (std::size_t i = 0; i < depth; ++i)
+        {
+            ordered_s = ordered_json::array({std::move(ordered_s)});
+            ordered_t = ordered_json::array({std::move(ordered_t)});
+        }
+        CHECK(ordered_s.patch(ordered_json::diff(ordered_s, ordered_t)) == ordered_t);
+    }
 }
 
 namespace
@@ -3015,3 +3044,100 @@ TEST_CASE("JSON patch - long object keys in the resolve_plain fast path")
                          "[json.exception.out_of_range.403] key 'kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk' not found",
                          json::out_of_range&);
 }
+
+TEST_CASE("JSON patch - unknown members of an operation are ignored")
+{
+    // the names have the same lengths as "op", "path", "from", and "value"
+    const json patch = json::parse(R"([{"op": "add", "path": "/a", "value": 1, "po": 2, "htap": 3, "eulav": 4}])");
+    CHECK(json::object().patch(patch) == json({{"a", 1}}));
+
+    const json missing_op = json::parse(R"([{"po": "add", "path": "/a", "value": 1}])");
+    CHECK_THROWS_AS(json::object().patch(missing_op), json::parse_error&);
+    const json missing_path = json::parse(R"([{"op": "add", "htap": "/a", "value": 1}])");
+    CHECK_THROWS_AS(json::object().patch(missing_path), json::parse_error&);
+}
+
+TEST_CASE("JSON patch - add to every kind of primitive parent")
+{
+    const json patch = json::parse(R"([{"op": "add", "path": "/a/b", "value": 1}])");
+    for (const auto& parent : std::vector<json> {nullptr, "s", true, -1, 1u, 1.5, json::binary({1, 2})})
+    {
+        CAPTURE(parent)
+        const json document = {{"a", parent}};
+        CHECK_THROWS_AS(document.patch(patch), json::out_of_range&);
+    }
+}
+
+TEST_CASE("JSON patch - deep paths that share a part of the previous path")
+{
+    // the values along the previous path are reused
+    std::string deep;
+    json document = {{"x", 1}, {"xy", 2}};
+    for (int i = 0; i < 30; ++i)
+    {
+        deep += "/a";
+        document = {{"a", std::move(document)}, {"ab", {{"c", i}}}, {"b", i}};
+    }
+
+    const std::vector<std::string> paths =
+    {
+        deep + "/x", deep + "/xy", deep + "/x", deep, deep + "/x", "/b", deep + "/xy", deep.substr(0, 40) + "/b", deep.substr(0, 40) + "/ab/c",
+        deep + "/x", deep.substr(0, 40) + "b/c", deep + "/x", deep.substr(0, 40), deep + "/x", "/ab/c", deep + "/xy", ""
+    };
+    json patch = json::array();
+    for (const auto& path : paths)
+    {
+        patch.push_back({{"op", "test"}, {"path", path}, {"value", document.at(json::json_pointer(path))}});
+    }
+    CHECK(document.patch(patch) == document);
+
+    for (const auto& path : paths)
+    {
+        CAPTURE(path)
+        json wrong = patch;
+        wrong.push_back({{"op", "test"}, {"path", path}, {"value", "other"}});
+        CHECK_THROWS_AS(document.patch(wrong), json::other_error&);
+    }
+}
+
+TEST_CASE("JSON patch - test compares objects regardless of the order of their members")
+{
+    using nlohmann::ordered_json;
+    const ordered_json document = {{"o", {{"a", 1}, {"m", 2}, {"b", 3}}}};
+    const auto test = [&document](const ordered_json & value)
+    {
+        return document.patch(ordered_json::array({{{"op", "test"}, {"path", "/o"}, {"value", value}}}));
+    };
+    CHECK(test({{"b", 3}, {"a", 1}, {"m", 2}}) == document);
+    // the keys that are not found are before, between, and after the others
+    CHECK_THROWS_AS(test({{"b", 3}, {"a", 1}, {"0", 2}}), ordered_json::other_error&);
+    CHECK_THROWS_AS(test({{"b", 3}, {"a", 1}, {"c", 2}}), ordered_json::other_error&);
+    CHECK_THROWS_AS(test({{"b", 3}, {"a", 1}, {"z", 2}}), ordered_json::other_error&);
+    CHECK_THROWS_AS(test({{"0", 3}, {"1", 1}, {"2", 2}}), ordered_json::other_error&);
+}
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("JSON patch - paths that are no plain look-up fail like the JSON pointer")
+{
+    json document = {{"list", {1, 2, 3}}};
+    for (const std::string path :
+            {
+                "list", "/list/", "/list/1a", "/list/a", "/list/:", "/list/-1", "/list/1 ", "/list/01", "/list/3", "/list/1234567890123456789", "/list/99999999999999999999"
+            })
+    {
+        CAPTURE(path)
+        std::string expected;
+        try
+        {
+            static_cast<void>(document.at(json::json_pointer(path)));
+        }
+        catch (const json::exception& e)
+        {
+            expected = e.what();
+        }
+        REQUIRE(!expected.empty());
+        const json patch = {{{"op", "replace"}, {"path", path}, {"value", 1}}};
+        CHECK_THROWS_WITH(document.patch(patch), expected.c_str());
+    }
+}
+#endif
