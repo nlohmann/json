@@ -5,6 +5,9 @@ GCC counts the branches of the generated code, that is, once per inlined copy an
 for exceptions. This script counts the conditions in the source code instead: each condition must have been true and
 false at least once, in any test and any template instance.
 
+Clang assigns a condition in the argument of a macro to the definition of the macro. The tests must therefore be built
+with an overlay of the headers without JSON_HEDLEY_LIKELY and similar macros.
+
 An outcome is not counted if
 
 - the compiler folded it in all template instances, e.g., the exit of `while (true)`,
@@ -14,6 +17,8 @@ An outcome is not counted if
 
 Usage:
 
+    branch_coverage.py overlay <directory>
+        Write the overlay for Clang's option -ivfsoverlay to <directory>/overlay.json.
     branch_coverage.py run <directory> <test> [<argument>...]
         Run a test and write its profile to the directory. To be used as CMAKE_TEST_LAUNCHER.
     branch_coverage.py report --output <tracefile> <directory>...
@@ -25,6 +30,7 @@ Usage:
 import argparse
 import collections
 import concurrent.futures
+import json
 import os
 import pathlib
 import re
@@ -37,9 +43,28 @@ INCLUDE_DIR = pathlib.Path(__file__).resolve().parents[2] / 'include'
 IGNORED_FILES = {'nlohmann/thirdparty/hedley/hedley.hpp', 'nlohmann/thirdparty/hedley/hedley_undef.hpp'}
 
 BRANCH = re.compile(r'Branch \((\d+):(\d+)\): \[(Folded|True: [^,\]]+), (Folded|False: [^\]]+)\]')
+PREDICTION = re.compile(r'\b(JSON_HEDLEY|NLOHMANN_VIEW)_(UN)?LIKELY(?=\s*\()')
+PREDICTION_DEFINITION = re.compile(r'\s*#\s*define\s+(JSON_HEDLEY|NLOHMANN_VIEW)_(UN)?LIKELY\b')
 EXCLUDED_LINE = re.compile(r'LCOV_EXCL_(BR_)?LINE|\b(JSON|NLOHMANN_VIEW)_ASSERT\s*\(')
 EXCLUDED_START = re.compile(r'LCOV_EXCL_(BR_)?START')
 EXCLUDED_STOP = re.compile(r'LCOV_EXCL_(BR_)?STOP')
+
+
+def overlay(args):
+    """Write copies of the headers with spaces in place of the macros for branch prediction, which keeps all columns."""
+    directory = pathlib.Path(args.directory).resolve()
+    for header in INCLUDE_DIR.rglob('*.hpp'):
+        copy = directory / 'include' / header.relative_to(INCLUDE_DIR)
+        lines = header.read_text(encoding='utf-8').splitlines(keepends=True)
+        if header.relative_to(INCLUDE_DIR).as_posix() not in IGNORED_FILES:
+            lines = [line if PREDICTION_DEFINITION.match(line) else PREDICTION.sub(lambda m: ' ' * len(m.group()), line)
+                     for line in lines]
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_text(''.join(lines), encoding='utf-8')
+    # Clang reads the copies, but writes the names of the original files to the coverage mapping
+    content = {'version': 0, 'use-external-names': False, 'roots': [
+        {'type': 'directory-remap', 'name': str(INCLUDE_DIR), 'external-contents': str(directory / 'include')}]}
+    (directory / 'overlay.json').write_text(json.dumps(content), encoding='utf-8')
 
 
 def run(directory, command):
@@ -138,6 +163,8 @@ def report(args):
             found = hit = 0
             out.write(f'SF:{INCLUDE_DIR / file}\n')
             for block, (line, column, states) in enumerate(branches):
+                if PREDICTION_DEFINITION.match(source[line - 1]):
+                    sys.exit(f'error: the tests were built without the overlay: found a branch in {file}:{line}')
                 if line in excluded:
                     continue
                 for index, state in enumerate(states):
@@ -179,8 +206,9 @@ def combine(args):
         for record in records(args.lines):
             lines = [x for x in record if not x.startswith('BR')]
             out.write('\n'.join(lines + branches.pop(name(record), []) + ['end_of_record']) + '\n')
-    if branches:
-        sys.exit(f'error: no line coverage for {", ".join(sorted(branches))}')
+        # GCC assigns no lines to a file with only macros
+        for file, file_branches in sorted(branches.items()):
+            out.write('\n'.join([f'SF:{INCLUDE_DIR / file}'] + file_branches + ['end_of_record']) + '\n')
 
 
 def main():
@@ -190,6 +218,9 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(required=True)
+    parser_overlay = commands.add_parser('overlay')
+    parser_overlay.add_argument('directory')
+    parser_overlay.set_defaults(function=overlay)
     parser_report = commands.add_parser('report')
     parser_report.add_argument('--llvm-cov', default='llvm-cov')
     parser_report.add_argument('--llvm-profdata', default='llvm-profdata')

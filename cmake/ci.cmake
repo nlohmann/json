@@ -433,9 +433,11 @@ execute_process(COMMAND ${CLANG_TOOL} --print-prog-name=llvm-profdata OUTPUT_VAR
 
 # CMAKE_TEST_LAUNCHER requires CMake 3.29; VERBATIM is needed to pass it as list
 add_custom_target(ci_test_branch_coverage
+    COMMAND ${Python3_EXECUTABLE} ${BRANCH_COVERAGE_TOOL} overlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay
+
     COMMAND ${CMAKE_COMMAND}
         -DCMAKE_BUILD_TYPE=Debug -GNinja -DCMAKE_CXX_COMPILER=${CLANG_TOOL}
-        "-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping"
+        "-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping -ivfsoverlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay/overlay.json"
         "-DCMAKE_TEST_LAUNCHER=${Python3_EXECUTABLE}$<SEMICOLON>${BRANCH_COVERAGE_TOOL}$<SEMICOLON>run$<SEMICOLON>${PROJECT_BINARY_DIR}/profiles"
         -DJSON_BuildTests=ON
         -S${PROJECT_SOURCE_DIR} -B${PROJECT_BINARY_DIR}/build_branch_coverage
@@ -444,7 +446,7 @@ add_custom_target(ci_test_branch_coverage
 
     COMMAND ${CMAKE_COMMAND}
         -DCMAKE_BUILD_TYPE=Debug -GNinja -DCMAKE_CXX_COMPILER=${CLANG_TOOL}
-        "-DCMAKE_CXX_FLAGS=-m32 -fprofile-instr-generate -fcoverage-mapping"
+        "-DCMAKE_CXX_FLAGS=-m32 -fprofile-instr-generate -fcoverage-mapping -ivfsoverlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay/overlay.json"
         "-DCMAKE_TEST_LAUNCHER=${Python3_EXECUTABLE}$<SEMICOLON>${BRANCH_COVERAGE_TOOL}$<SEMICOLON>run$<SEMICOLON>${PROJECT_BINARY_DIR}/profiles32"
         -DJSON_BuildTests=ON -DJSON_32bitTest=ONLY
         -S${PROJECT_SOURCE_DIR} -B${PROJECT_BINARY_DIR}/build_branch_coverage32
