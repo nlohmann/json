@@ -2920,3 +2920,36 @@ TEST_CASE("lexer: first and last code points of each range of UTF-8 lead bytes, 
         CHECK(!accepts(invalid));
     }
 }
+
+TEST_CASE("lexer: valid UTF-8 prefix of short texts")
+{
+    // the lexer checks these a byte at a time, so call the functions for a block directly
+    const auto prefix = [](const std::string & bytes)
+    {
+        const auto* const data = reinterpret_cast<const unsigned char*>(bytes.data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        const std::size_t length = nlohmann::detail::valid_utf8_prefix(data, bytes.size());
+        CHECK(nlohmann::detail::valid_utf8_prefix_ascii_long(data, bytes.size(), 0) == length);
+        return length;
+    };
+    CHECK(prefix("") == 0);
+    CHECK(prefix("abc") == 3);
+    CHECK(prefix("abc\xC3\xA4") == 5);
+    CHECK(prefix("abc\xFF") == 3);
+    CHECK(prefix("abcdefghijklmnopqrstuvwxyz") == 26);
+    CHECK(prefix("abcdefghijklmnopqrstuvwxyz\xC3") == 26);
+}
+
+TEST_CASE("serializer: dump_escaped() from a position in the string")
+{
+    // the beginning of the string was written before
+    std::string result;
+    nlohmann::detail::output_string_adapter<char, std::string> adapter(result);
+    nlohmann::detail::serializer<json> serializer(adapter, ' ');
+    serializer.dump_escaped("abcdef\n", 0);
+    serializer.flush();
+    CHECK(result == "abcdef\\n");
+    result.clear();
+    serializer.dump_escaped("abc\ndef\n", 4);
+    serializer.flush();
+    CHECK(result == "def\\n");
+}

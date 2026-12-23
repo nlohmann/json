@@ -3553,3 +3553,50 @@ TEST_CASE("callback that rejects a single event")
         }
     }
 }
+
+TEST_CASE("parser: contiguous_parser without input")
+{
+    // sax_parse_contiguous() does not use it for empty input
+    nlohmann::detail::json_sax_acceptor<json> sax;
+    const unsigned char byte = 0;
+    nlohmann::detail::contiguous_parser<json, nlohmann::detail::json_sax_acceptor<json>, true> parser(&byte, &byte, &sax);
+    CHECK_FALSE(parser.parse());
+    CHECK_FALSE(parser.aborted());
+}
+
+namespace
+{
+class reserve_state_access : public nlohmann::detail::json_sax_dom_error_state
+{
+  public:
+    reserve_state_access() noexcept
+        : json_sax_dom_error_state(true)
+    {}
+
+    using json_sax_dom_error_state::reserve_count;
+};
+} // namespace
+
+TEST_CASE("parser: elements to reserve for the position of the input")
+{
+    reserve_state_access state;
+
+    // no position: not bounded by the input
+    state.set_input_position(nullptr);
+    CHECK(state.reserve_count(5) == 5);
+
+    // the credit is used up as long as no input is read
+    std::size_t position = 0;
+    state.set_input_position(&position);
+    std::size_t reserved = 0;
+    for (int i = 0; i < 2000; ++i)
+    {
+        reserved += state.reserve_count(100000);
+    }
+    CHECK(reserved < 200000000);
+    CHECK(state.reserve_count(1000) == 0);
+
+    // it saturates instead of overflowing
+    position = (std::numeric_limits<std::size_t>::max)();
+    CHECK(state.reserve_count(1000) == 1000);
+}

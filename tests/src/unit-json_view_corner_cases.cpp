@@ -20,6 +20,7 @@ using nlohmann::json_editable_view;
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <streambuf>
 #include <string>
@@ -607,4 +608,51 @@ TEST_CASE("json_view dump of numbers with 16 and 17 digits")
         check_as_json(token);
         check_as_json(array);
     }
+}
+
+TEST_CASE("json_view: scanning empty tokens")
+{
+    // the callers check the length before
+    const std::array<unsigned char, 4> text = {{'1', '.', '5', 0}};
+    nlohmann::detail::view::number_token token{};
+    CHECK_FALSE(nlohmann::detail::view::scan_number_token(text.data(), 0, token));
+    CHECK_FALSE(nlohmann::detail::view::plain_float_token(text.data(), 0, 0x0101));
+    CHECK(nlohmann::detail::view::plain_float_token(text.data(), 3, 0x0101));
+
+    const char* const empty = "";
+    std::size_t int_digits = 0;
+    std::size_t frac_digits = 0;
+    CHECK_FALSE(nlohmann::detail::view::float_token_layout(empty, empty, int_digits, frac_digits));
+
+    const std::array<unsigned char, 2> other = {{'2', 0}};
+    CHECK(nlohmann::detail::view::same_short_bytes(text.data(), other.data(), 0));
+    CHECK(nlohmann::detail::view::same_short_bytes(text.data(), text.data(), 1));
+    CHECK_FALSE(nlohmann::detail::view::same_short_bytes(text.data(), other.data(), 1));
+}
+
+TEST_CASE("json_view: number of object indexes")
+{
+    using nlohmann::detail::view::document_data;
+    const std::unique_ptr<document_data, document_data::deleter> data(document_data::create(0));
+    nlohmann::detail::view::node object{};
+    object.kind = nlohmann::detail::view::node_kind::object;
+
+    // the number of an index has 16 bits: no index beyond that
+    data->indexes.resize(0xFFFFu);
+    nlohmann::detail::view::build_object_index(*data, &object);
+    CHECK(data->indexes.size() == 0xFFFFu);
+    CHECK(data->index_slots.empty());
+}
+
+TEST_CASE("json_view: file without a position")
+{
+    // ungetc() at the beginning of a file: ftell() can fail
+    std::FILE* const file = std::tmpfile(); // NOLINT(cppcoreguidelines-owning-memory)
+    REQUIRE(file != nullptr);
+    CHECK(std::fputs("1,2]", file) >= 0);
+    std::rewind(file); // NOLINT(bugprone-unsafe-functions,cert-err33-c,cert-msc24-c,cert-msc33-c)
+    CHECK(std::ungetc('[', file) == '[');
+    const json_document document = json_document::parse(file);
+    CHECK(document.root().dump() == "[1,2]");
+    static_cast<void>(std::fclose(file)); // NOLINT(cppcoreguidelines-owning-memory)
 }

@@ -16,6 +16,8 @@
 
 using nlohmann::json;
 
+#include <string>
+
 TEST_CASE("Better diagnostics with positions")
 {
     SECTION("invalid type")
@@ -281,4 +283,20 @@ TEST_CASE("comparing a value-initialized iterator throws invalid_iterator.212")
     CHECK_THROWS_WITH_AS(it == j.begin(), "[json.exception.invalid_iterator.212] cannot compare iterators of different containers", json::invalid_iterator);
     CHECK_THROWS_WITH_AS(it < j.begin(), "[json.exception.invalid_iterator.212] cannot compare iterators of different containers", json::invalid_iterator);
     CHECK_THROWS_WITH_AS(j.begin() == it, "[json.exception.invalid_iterator.212] cannot compare iterators of different containers", json::invalid_iterator);
+}
+
+TEST_CASE("Position of a binary value")
+{
+    // JSON text has no binary values, but the event can be sent while a lexer is set
+    const std::string text = "12";
+    using adapter_type = decltype(nlohmann::detail::input_adapter(text));
+    nlohmann::detail::lexer<json, adapter_type> lexer(nlohmann::detail::input_adapter(text));
+    CHECK(lexer.scan() == nlohmann::detail::lexer_base<json>::token_type::value_unsigned);
+
+    json result;
+    nlohmann::detail::json_sax_dom_parser<json, adapter_type> sax(result, true, &lexer);
+    json::binary_t binary({1, 2, 3});
+    CHECK(sax.binary(binary));
+    CHECK(result == json::binary({1, 2, 3}));
+    CHECK(result.end_pos() == 2);
 }
