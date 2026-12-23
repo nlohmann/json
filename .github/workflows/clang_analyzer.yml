@@ -33,7 +33,7 @@ jobs:
       - name: Build
         run: cmake --build build --target ci_clang_analyze
       - name: Upload the reports
-        if: failure()
+        if: failure() || cancelled()  # a job that exceeds its timeout is cancelled
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clang-analyzer-report
@@ -44,7 +44,8 @@ jobs:
   # job, so that the job that runs third-party code has no write permissions.
   report:
     needs: [ci_clang_analyze]
-    if: failure() && github.event_name == 'schedule'
+    # a job that exceeds its timeout counts as cancelled, not as failed
+    if: (failure() || contains(needs.*.result, 'cancelled')) && github.event_name == 'schedule'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
