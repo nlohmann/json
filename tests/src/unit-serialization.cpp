@@ -251,8 +251,9 @@ TEST_CASE_TEMPLATE("serialization for extreme integer values", T, int32_t, uint3
 
 TEST_CASE("integers of every digit count are written like std::to_string")
 {
-    // dump_integer() writes up to 16 digits in two groups of eight and 17 to
-    // 20 digits as one to four digits and two groups of eight
+    // dump_integer() writes 9 and 10 digits as one or two digits from a table
+    // and a group of eight, other counts up to 16 digits in two groups of
+    // eight, and 17 to 20 digits as one to four digits and two groups of eight
     std::vector<std::uint64_t> values;
     std::uint64_t power = 1;
     for (int digits = 1; digits <= 20; ++digits)
@@ -292,6 +293,7 @@ TEST_CASE("integers of every digit count are written like std::to_string")
 
     // in a container, so the digits are followed by other output
     CHECK(json::array({std::uint64_t{18446744073709551615u}, std::int64_t{-1234567890123456789}, 1}).dump() == "[18446744073709551615,-1234567890123456789,1]");
+    CHECK(json::array({std::int64_t{100000000}, std::int64_t{-1234567890}, std::uint64_t{9999999999u}, std::int64_t{-987654321}, 7}).dump() == "[100000000,-1234567890,9999999999,-987654321,7]");
 }
 
 TEST_CASE("dump with binary values")
