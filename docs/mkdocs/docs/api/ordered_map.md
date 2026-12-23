@@ -78,6 +78,11 @@ std::equal_to<>     // since C++14
 exception is thrown (for instance, because copying a key or allocating memory fails), the contents of the container are
 unchanged.
 
+**erase** has the strong exception guarantee if `Key` and `T` are nothrow move-constructible, as the key and the
+values of an [`ordered_json`](ordered_json.md) object are: the keys of the elements behind the erased ones are copied
+before any element is changed. For other types, an exception from the copy or move constructor of an element leaves the
+container in an unspecified state.
+
 ## Complexity
 
 Because the elements are stored in a `std::vector` in insertion order, there is no index to look a key up by. Every

@@ -41138,7 +41138,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <functional> // equal_to, less
 #include <initializer_list> // initializer_list
 #include <iterator> // input_iterator_tag, iterator_traits
-#include <memory> // allocator // IWYU pragma: keep
+#include <memory> // allocator, allocator_traits // IWYU pragma: keep
 #include <new> // for operator new (placement new)
 #include <stdexcept> // for out_of_range
 #include <tuple> // forward_as_tuple
@@ -41243,15 +41243,76 @@ private:
         return it->second;
     }
 
+    /*!
+    @brief move the elements behind [first, first + count) down by count positions
+
+    The last count elements keep their place and are left for the caller to
+    remove. The key of an element is const, so an element can neither be
+    assigned nor moved: it is destroyed and constructed again in place, from
+    the element that takes its position.
+
+    Copying a key can throw (a std::string allocates), and an exception between
+    the destruction of an element and its construction would leave a destroyed
+    element in the container. Where keys and values can be moved without an
+    exception, all keys are therefore copied before the first element is
+    destroyed: erase() then has the strong exception guarantee.
+    */
+    void shift_down(iterator first, typename Container::difference_type count)
+    {
+        // evaluated here rather than at class scope, because T is still
+        // incomplete when basic_json instantiates its object_t
+        using copy_keys_first = std::integral_constant<bool, detail::conjunction<
+                                std::is_nothrow_move_constructible<key_type>,
+                                std::is_nothrow_move_constructible<mapped_type>>::value>;
+        shift_down_impl(copy_keys_first{}, first, count);
+    }
+
+    void shift_down_impl(std::true_type /*unused*/, iterator first, typename Container::difference_type count)
+    {
+        // 1. May throw, but changes nothing: copy the keys of the elements
+        //    that move down.
+        using key_allocator = typename std::allocator_traits<Allocator>::template rebind_alloc<key_type>;
+        using key_vector = std::vector<key_type, key_allocator>;
+        const key_allocator alloc(this->get_allocator());
+        key_vector keys(alloc);
+        keys.reserve(static_cast<typename key_vector::size_type>(std::distance(std::next(first, count), Container::end())));
+        for (auto it = std::next(first, count); it != Container::end(); ++it)
+        {
+            keys.push_back(it->first);
+        }
+
+        // 2. Cannot throw: construct each element again from the copy of its
+        //    new key and the value moved down.
+        auto key = keys.begin();
+        for (auto it = first; std::next(it, count) != Container::end(); ++it, ++key)
+        {
+            // false positive: Infer's model of std::string keeps the buffer of a
+            // moved-from string, so it assumes a buffer is destroyed twice
+            // @infer-ignore USE_AFTER_DELETE
+            it->~value_type(); // destroy but keep allocation
+            new (&*it) value_type(std::move(*key), std::move(std::next(it, count)->second));
+        }
+    }
+
+    /// @note a key or a value whose move constructor can throw: the elements
+    ///       are constructed from each other without a copy of the keys, and
+    ///       an exception leaves the container in an unspecified state
+    void shift_down_impl(std::false_type /*unused*/, iterator first, typename Container::difference_type count)
+    {
+        for (auto it = first; std::next(it, count) != Container::end(); ++it)
+        {
+            // false positive: Infer's model of std::string keeps the buffer of a
+            // moved-from string, so it assumes a buffer is destroyed twice
+            // @infer-ignore USE_AFTER_DELETE
+            it->~value_type(); // destroy but keep allocation
+            new (&*it) value_type{std::move(*std::next(it, count))}; // "move" next element to it
+        }
+    }
+
     /// @brief remove the entry @a it points to, preserving order
-    /// @note keys are not movable, so the tail is destroyed and re-constructed in place
     void erase_at(iterator it)
     {
-        for (auto next = it; ++next != this->end(); ++it)
-        {
-            it->~value_type(); // Destroy but keep allocation
-            new (&*it) value_type{std::move(*next)};
-        }
+        shift_down(it, 1);
         Container::pop_back();
     }
 
@@ -41400,9 +41461,10 @@ public:
         // condition (P1971R0, NB comment US 041). Compilers have always treated
         // this pattern as intended, so it is kept deliberately.
 
-        // Since we cannot move const Keys, we re-construct them in place.
-        // We start at first and re-construct (viz. copy) the elements from
-        // the back of the vector. Example for the first iteration:
+        // Since we cannot move const Keys, we re-construct them in place
+        // (see shift_down()). We start at first and re-construct (viz. copy)
+        // the elements from the back of the vector. Example for the first
+        // iteration:
 
         //               ,--------.
         //               v        |   destroy e and re-construct with h
@@ -41410,14 +41472,7 @@ public:
         //               ^        ^
         //               it       it + elements_affected
 
-        for (auto it = first; std::next(it, elements_affected) != Container::end(); ++it)
-        {
-            // false positive: Infer's model of std::string keeps the buffer of a
-            // moved-from string, so it assumes a buffer is destroyed twice
-            // @infer-ignore USE_AFTER_DELETE
-            it->~value_type(); // destroy but keep allocation
-            new (&*it) value_type{std::move(*std::next(it, elements_affected))}; // "move" next element to it
-        }
+        shift_down(first, elements_affected);
 
         // [ a, b, c, d, h, i, j, h, i, j ]
         //               ^        ^

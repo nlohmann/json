@@ -83,6 +83,32 @@ struct throwing_key // NOLINT(cppcoreguidelines-special-member-functions,hicpp-s
         return lhs.id == rhs.id;
     }
 };
+
+// a throwing_key that is moved without an exception, as a std::string is: its
+// copy constructor can still be made to throw
+struct nothrow_movable_key : throwing_key // NOLINT(cppcoreguidelines-special-member-functions,hicpp-special-member-functions)
+{
+    nothrow_movable_key() noexcept : throwing_key(0) {}
+    explicit nothrow_movable_key(int i) noexcept : throwing_key(i) {}
+    nothrow_movable_key(const nothrow_movable_key&) = default;
+    nothrow_movable_key(nothrow_movable_key&& other) noexcept : throwing_key(other.id) {}
+    nothrow_movable_key& operator=(const nothrow_movable_key&) = delete;
+};
+
+// erase() copies the keys first for such elements
+static_assert(std::is_nothrow_move_constructible<nothrow_movable_key>::value, "the key must be nothrow move-constructible");
+static_assert(std::is_nothrow_move_constructible<counted>::value, "the value must be nothrow move-constructible");
+
+// a throwing_key with the default constructor that erase(first, last) needs;
+// like throwing_key, it is "moved" by its copy constructor, which can throw
+struct copy_only_key : throwing_key
+{
+    copy_only_key() noexcept : throwing_key(0) {}
+    explicit copy_only_key(int i) noexcept : throwing_key(i) {}
+};
+
+// erase() moves such elements down one by one
+static_assert(!std::is_nothrow_move_constructible<copy_only_key>::value, "the key must not be nothrow move-constructible");
 #endif
 
 // a mapped type that cannot be default-constructed
@@ -708,6 +734,127 @@ TEST_CASE("ordered_map growth")
             check_unchanged();
             CHECK(value_copies == 0);
         }
+    }
+#endif
+
+#if !defined(JSON_NOEXCEPTION) && !defined(JSON_TEST_PAIR_MOVE_IS_NOEXCEPT)
+    SECTION("the container is unchanged if erasing from it throws")
+    {
+        // The elements behind the erased ones move down. Their keys are const,
+        // so they are copied, and each of these copies can throw.
+        const int size = 6;
+        ordered_map<nothrow_movable_key, counted> om;
+        for (int i = 0; i < size; ++i)
+        {
+            om.emplace(nothrow_movable_key(i), counted(i));
+        }
+
+        // checks that the elements are the given ones, with their values
+        const auto check_elements = [&om](const std::vector<int>& expected)
+        {
+            REQUIRE(om.size() == expected.size());
+            std::size_t i = 0;
+            for (const auto& element : om)
+            {
+                CHECK(element.first.id == expected[i]);
+                CHECK(element.second.payload == expected[i]);
+                ++i;
+            }
+        };
+        const std::vector<int> unchanged = {0, 1, 2, 3, 4, 5};
+
+        SECTION("erase(key)")
+        {
+            // five elements move down; let the copy of each of their keys throw
+            for (int k = 0; k < 5; ++k)
+            {
+                CAPTURE(k)
+                key_copies_until_throw = k;
+                CHECK_THROWS_AS(om.erase(nothrow_movable_key(0)), std::runtime_error);
+                key_copies_until_throw = -1;
+                check_elements(unchanged);
+            }
+
+            CHECK(om.erase(nothrow_movable_key(0)) == 1);
+            check_elements({1, 2, 3, 4, 5});
+        }
+
+        SECTION("erase(iterator)")
+        {
+            // three elements move down
+            for (int k = 0; k < 3; ++k)
+            {
+                CAPTURE(k)
+                key_copies_until_throw = k;
+                CHECK_THROWS_AS(om.erase(om.begin() + 2), std::runtime_error);
+                key_copies_until_throw = -1;
+                check_elements(unchanged);
+            }
+
+            const auto it = om.erase(om.begin() + 2);
+            CHECK(it == om.begin() + 2);
+            check_elements({0, 1, 3, 4, 5});
+        }
+
+        SECTION("erase(iterator, iterator)")
+        {
+            // three elements move down by two positions
+            for (int k = 0; k < 3; ++k)
+            {
+                CAPTURE(k)
+                key_copies_until_throw = k;
+                CHECK_THROWS_AS(om.erase(om.begin() + 1, om.begin() + 3), std::runtime_error);
+                key_copies_until_throw = -1;
+                check_elements(unchanged);
+            }
+
+            const auto it = om.erase(om.begin() + 1, om.begin() + 3);
+            CHECK(it == om.begin() + 1);
+            check_elements({0, 3, 4, 5});
+        }
+
+        SECTION("nothing is copied if no element moves down")
+        {
+            key_copies_until_throw = 0;
+            CHECK(om.erase(nothrow_movable_key(5)) == 1);
+            const auto it = om.erase(om.begin() + 3, om.end());
+            key_copies_until_throw = -1;
+            CHECK(it == om.end());
+            check_elements({0, 1, 2});
+        }
+    }
+
+    SECTION("erasing elements whose move constructor can throw")
+    {
+        // such elements are moved down one by one, without a copy of the keys
+        ordered_map<copy_only_key, counted> om;
+        for (int i = 0; i < 6; ++i)
+        {
+            om.emplace(copy_only_key(i), counted(i));
+        }
+
+        const auto check_elements = [&om](const std::vector<int>& expected)
+        {
+            REQUIRE(om.size() == expected.size());
+            std::size_t i = 0;
+            for (const auto& element : om)
+            {
+                CHECK(element.first.id == expected[i]);
+                CHECK(element.second.payload == expected[i]);
+                ++i;
+            }
+        };
+
+        CHECK(om.erase(copy_only_key(0)) == 1);
+        check_elements({1, 2, 3, 4, 5});
+
+        auto it = om.erase(om.begin() + 1);
+        CHECK(it == om.begin() + 1);
+        check_elements({1, 3, 4, 5});
+
+        it = om.erase(om.begin() + 1, om.begin() + 3);
+        CHECK(it == om.begin() + 1);
+        check_elements({1, 5});
     }
 #endif
 
