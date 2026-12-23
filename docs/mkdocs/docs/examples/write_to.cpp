@@ -23,7 +23,7 @@ int main()
     std::string out;
     for (const auto& p : points)
     {
-        json::write_to(p, out);
+        json::write_to(out, p);
         out += '\n';
     }
 

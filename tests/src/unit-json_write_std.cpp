@@ -141,7 +141,7 @@ TEST_CASE_TEMPLATE("write() writes standard types as dump() does", Json, nlohman
         CHECK(Json::write(words) == Json(words).dump());
         const std::vector<std::vector<std::array<double, 2>>> big(50, std::vector<std::array<double, 2>>(200, std::array<double, 2> {{0.123456789, -987.654321}}));
         std::string out = "x";
-        Json::write_to(big, out);
+        Json::write_to(out, big);
         CHECK(out == "x" + Json(big).dump());
     }
 

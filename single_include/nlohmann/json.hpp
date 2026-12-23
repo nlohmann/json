@@ -46490,14 +46490,14 @@ public:
     static string_t write(const T& value)
     {
         string_t result;
-        write_to(value, result);
+        write_to(result, value);
         return result;
     }
 
     /// @brief append @a value as JSON text to @a out (unchanged if writing throws)
     /// @sa https://json.nlohmann.me/api/basic_json/write_to/
     template<typename T>
-    static void write_to(const T& value, string_t& out)
+    static void write_to(string_t& out, const T& value)
     {
         detail::write_value<basic_json>(value, out, detail::writer_supported<basic_json>());
     }
@@ -46506,7 +46506,7 @@ public:
     /// @brief write @a value as JSON text to the stream @a o, in chunks
     /// @sa https://json.nlohmann.me/api/basic_json/write_to/
     template<typename T>
-    static void write_to(const T& value, std::ostream& o)
+    static void write_to(std::ostream& o, const T& value)
     {
         detail::write_value<basic_json>(value, o, detail::writer_supported<basic_json>());
     }

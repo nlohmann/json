@@ -19,6 +19,6 @@ int main()
     const std::vector<ns::point> points = {{1, 2}, {3, 4}};
 
     // write the values to the stream, without a string that holds all of the text
-    json::write_to(points, std::cout);
+    json::write_to(std::cout, points);
     std::cout << '\n';
 }

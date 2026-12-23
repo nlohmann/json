@@ -3,11 +3,11 @@
 ```cpp
 // (1)
 template<typename T>
-static void write_to(const T& value, string_t& out);
+static void write_to(string_t& out, const T& value);
 
 // (2)
 template<typename T>
-static void write_to(const T& value, std::ostream& o);
+static void write_to(std::ostream& o, const T& value);
 ```
 
 1. Appends a value of any type that converts to `basic_json` as JSON text to `out`, without building a `basic_json` value
@@ -24,14 +24,14 @@ order of the members.
 
 ## Parameters
 
-`value` (in)
-:   the value to write
-
 `out` (in, out)
 :   the string to append the text to; its current content is kept
 
 `o` (in, out)
 :   the stream to write the text to
+
+`value` (in)
+:   the value to write
 
 ## Exception safety
 

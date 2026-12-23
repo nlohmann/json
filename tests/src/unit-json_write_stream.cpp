@@ -150,12 +150,12 @@ TEST_CASE_TEMPLATE("write_to() a stream", Json, nlohmann::json, nlohmann::ordere
     {
         std::ostringstream o;
         o << "x";
-        Json::write_to(All(), o);
+        Json::write_to(o, All());
         CHECK(o.str() == "x" + Json::write(All()));
 
         o.str("");
-        Json::write_to(42, o);
-        Json::write_to(std::string("a\n"), o);
+        Json::write_to(o, 42);
+        Json::write_to(o, std::string("a\n"));
         CHECK(o.str() == "42\"a\\n\"");
     }
 
@@ -164,7 +164,7 @@ TEST_CASE_TEMPLATE("write_to() a stream", Json, nlohmann::json, nlohmann::ordere
         const std::vector<OnItem> many(5000);
         counting_buffer b;
         std::ostream o(&b);
-        Json::write_to(many, o);
+        Json::write_to(o, many);
         CHECK(b.total == Json::write(many).size());
         CHECK(b.largest <= nlohmann::detail::write_buffer_size);
     }
@@ -175,7 +175,7 @@ TEST_CASE_TEMPLATE("write_to() a stream", Json, nlohmann::json, nlohmann::ordere
         std::vector<std::string> v(10000, "some text");
         v.emplace_back("ok \xff");
         std::ostringstream o;
-        CHECK_THROWS_WITH_AS(Json::write_to(v, o), "[json.exception.type_error.316] invalid UTF-8 byte at index 3: 0xFF", typename Json::type_error&);
+        CHECK_THROWS_WITH_AS(Json::write_to(o, v), "[json.exception.type_error.316] invalid UTF-8 byte at index 3: 0xFF", typename Json::type_error&);
         // what was passed on before stays in the stream
         CHECK(!o.str().empty());
         v.pop_back();

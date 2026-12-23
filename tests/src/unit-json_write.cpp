@@ -403,7 +403,7 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
         std::string out = "prefix";
         Inner bad;
         bad.s = "ok \xff";
-        CHECK_THROWS_WITH_AS(Json::write_to(std::vector<Inner> {Inner{}, bad}, out), "[json.exception.type_error.316] invalid UTF-8 byte at index 3: 0xFF", typename Json::type_error&);
+        CHECK_THROWS_WITH_AS(Json::write_to(out, std::vector<Inner> {Inner{}, bad}), "[json.exception.type_error.316] invalid UTF-8 byte at index 3: 0xFF", typename Json::type_error&);
         CHECK(out == "prefix");
     }
 #endif
@@ -411,11 +411,11 @@ TEST_CASE_TEMPLATE("write() writes what dump() writes", Json, nlohmann::json, nl
     SECTION("appends, and grows the string")
     {
         std::string out = "x";
-        Json::write_to(1, out);
+        Json::write_to(out, 1);
         CHECK(out == "x1");
         const std::vector<Inner> many(2000);
         out.clear();
-        Json::write_to(many, out);
+        Json::write_to(out, many);
         CHECK(nlohmann::json::parse(out) == nlohmann::json(many));
         CHECK(written<Json>(many) == Json(many).dump());
     }
