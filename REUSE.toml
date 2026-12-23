@@ -34,12 +34,6 @@ SPDX-FileCopyrightText = "2015-2017 Niels Lohmann"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
-path = "tests/thirdparty/imapdl/**"
-precedence = "aggregate"
-SPDX-FileCopyrightText = "2017 Georg Sauthoff <mail@gms.tf>"
-SPDX-License-Identifier = "GPL-3.0-only"
-
-[[annotations]]
 path = "tools/amalgamate/**"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2012 Erik Edlund <erik.edlund@32767.se>"

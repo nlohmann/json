@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Measure the branch coverage of the library with Clang's source-based code coverage.
+
+GCC counts the branches of the generated code, that is, once per inlined copy and per template instance, and adds edges
+for exceptions. This script counts the conditions in the source code instead: each condition must have been true and
+false at least once, in any test and any template instance.
+
+An outcome is not counted if
+
+- the compiler folded it in all template instances, e.g., the exit of `while (true)`,
+- it belongs to an assertion, as a failing assertion ends the program, or
+- its line is excluded with an LCOV_EXCL_LINE, LCOV_EXCL_BR_LINE, LCOV_EXCL_START/STOP, or LCOV_EXCL_BR_START/STOP
+  comment.
+
+Usage:
+
+    branch_coverage.py run <directory> <test> [<argument>...]
+        Run a test and write its profile to the directory. To be used as CMAKE_TEST_LAUNCHER.
+    branch_coverage.py report --output <tracefile> <directory>...
+        Merge the profiles in the directories, print the missed outcomes, and write an lcov tracefile.
+    branch_coverage.py combine --output <tracefile> <lines> <branches>
+        Write a tracefile with the lines of the first and the branches of the second tracefile.
+"""
+
+import argparse
+import collections
+import concurrent.futures
+import os
+import pathlib
+import re
+import subprocess  # nosec B404
+import sys
+
+INCLUDE_DIR = pathlib.Path(__file__).resolve().parents[2] / 'include'
+
+# third-party code
+IGNORED_FILES = {'nlohmann/thirdparty/hedley/hedley.hpp', 'nlohmann/thirdparty/hedley/hedley_undef.hpp'}
+
+BRANCH = re.compile(r'Branch \((\d+):(\d+)\): \[(Folded|True: [^,\]]+), (Folded|False: [^\]]+)\]')
+EXCLUDED_LINE = re.compile(r'LCOV_EXCL_(BR_)?LINE|\b(JSON|NLOHMANN_VIEW)_ASSERT\s*\(')
+EXCLUDED_START = re.compile(r'LCOV_EXCL_(BR_)?START')
+EXCLUDED_STOP = re.compile(r'LCOV_EXCL_(BR_)?STOP')
+
+
+def run(directory, command):
+    """Replace this process by the test, with the name of its profile derived from the name of the test."""
+    directory = pathlib.Path(directory).resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    binary = pathlib.Path(command[0]).resolve()
+    (directory / f'{binary.name}.path').write_text(str(binary), encoding='utf-8')
+    os.environ['LLVM_PROFILE_FILE'] = str(directory / f'{binary.name}.%p.profraw')
+    os.execv(command[0], command)  # nosec B606
+
+
+def parse_show(lines):
+    """Collect the outcomes in the output of `llvm-cov show`.
+
+    Returns a dictionary from (file, line, column) to a list with the state of the true and the false outcome: None if
+    it is folded in all template instances, otherwise whether it was taken.
+    """
+    outcomes = {}
+    file = None
+    for line in lines:
+        if line.startswith('/') and line.rstrip().endswith(':'):
+            file = pathlib.Path(line.rstrip()[:-1]).resolve().relative_to(INCLUDE_DIR).as_posix()
+            continue
+        match = BRANCH.search(line)
+        if match is None:
+            continue
+        if file is None:
+            sys.exit('error: llvm-cov did not name the file; the test must cover more than one header')
+        states = [None if m == 'Folded' else m.split(': ')[1] != '0' for m in match.group(3, 4)]
+        merge(outcomes, {(file, int(match.group(1)), int(match.group(2))): states})
+    return outcomes
+
+
+def merge(target, source):
+    """Add the outcomes of source to target."""
+    for key, states in source.items():
+        known = target.setdefault(key, [None, None])
+        for i, state in enumerate(states):
+            if state is not None:
+                known[i] = bool(known[i]) or state
+
+
+def read_profiles(args, path_file):
+    """Return the outcomes of one test."""
+    binary = path_file.read_text(encoding='utf-8')
+    name = path_file.name[:-len('.path')]
+    raw = [str(p) for p in path_file.parent.glob(f'{name}.*.profraw')]
+    if not raw:
+        sys.exit(f'error: {binary} did not write a profile')
+    data = path_file.with_name(f'{name}.profdata')
+    subprocess.run([args.llvm_profdata, 'merge', '-sparse', *raw, '-o', data], check=True)  # nosec B603
+    show = subprocess.run(  # nosec B603
+        [args.llvm_cov, 'show', binary, f'-instr-profile={data}', '--show-branches=count', '--show-line-counts=false',
+         '--show-instantiations=false', '--use-color=false', str(INCLUDE_DIR)],
+        check=True, stdout=subprocess.PIPE, encoding='utf-8', errors='replace')
+    return parse_show(show.stdout.splitlines())
+
+
+def excluded_lines(source):
+    """Return the numbers of the lines whose branches are not counted."""
+    result = set()
+    in_block = False
+    for number, line in enumerate(source, 1):
+        if EXCLUDED_START.search(line):
+            in_block = True
+        if in_block or EXCLUDED_LINE.search(line):
+            result.add(number)
+        if EXCLUDED_STOP.search(line):
+            in_block = False
+    return result
+
+
+def report(args):
+    """Merge the profiles, print the missed outcomes, and write a tracefile."""
+    path_files = sorted(p for d in args.directories for p in pathlib.Path(d).glob('*.path'))
+    if not path_files:
+        sys.exit('error: no profiles found')
+
+    outcomes = {}
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as executor:
+        for result in executor.map(lambda p: read_profiles(args, p), path_files):
+            merge(outcomes, result)
+
+    files = collections.defaultdict(list)
+    for (file, line, column), states in sorted(outcomes.items()):
+        files[file].append((line, column, states))
+
+    total = missed = 0
+    with open(args.output, 'w', encoding='utf-8') as out:
+        for file, branches in files.items():
+            if file in IGNORED_FILES:
+                continue
+            source = (INCLUDE_DIR / file).read_text(encoding='utf-8').splitlines()
+            excluded = excluded_lines(source)
+            found = hit = 0
+            out.write(f'SF:{INCLUDE_DIR / file}\n')
+            for block, (line, column, states) in enumerate(branches):
+                if line in excluded:
+                    continue
+                for index, state in enumerate(states):
+                    if state is None:
+                        continue
+                    found += 1
+                    hit += state
+                    out.write(f'BRDA:{line},{block},{index},{int(state)}\n')
+                    if not state:
+                        print(f'include/{file}:{line}:{column}: never {"false" if index else "true"}: '
+                              f'{source[line - 1].strip()}')
+            out.write(f'BRF:{found}\nBRH:{hit}\nend_of_record\n')
+            total += found
+            missed += found - hit
+    if total == 0:
+        sys.exit('error: no branches found')
+    print(f'{len(path_files)} tests, {total - missed} of {total} branches covered '
+          f'({100 * (total - missed) / total:.2f} %), {missed} missed')
+
+
+def records(tracefile):
+    """Yield the lines of each file in a tracefile, starting with the SF line."""
+    record = []
+    for line in pathlib.Path(tracefile).read_text(encoding='utf-8').splitlines():
+        if line == 'end_of_record':
+            yield record
+            record = []
+        elif not line.startswith('TN:'):
+            record.append(line)
+
+
+def combine(args):
+    """Write a tracefile with the lines of one and the branches of another tracefile."""
+    def name(record):
+        return record[0].split('/include/', 1)[1]
+
+    branches = {name(r): [x for x in r if x.startswith('BR')] for r in records(args.branches)}
+    with open(args.output, 'w', encoding='utf-8') as out:
+        for record in records(args.lines):
+            lines = [x for x in record if not x.startswith('BR')]
+            out.write('\n'.join(lines + branches.pop(name(record), []) + ['end_of_record']) + '\n')
+    if branches:
+        sys.exit(f'error: no line coverage for {", ".join(sorted(branches))}')
+
+
+def main():
+    """Parse the command line."""
+    if len(sys.argv) > 3 and sys.argv[1] == 'run':
+        run(sys.argv[2], sys.argv[3:])
+
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(required=True)
+    parser_report = commands.add_parser('report')
+    parser_report.add_argument('--llvm-cov', default='llvm-cov')
+    parser_report.add_argument('--llvm-profdata', default='llvm-profdata')
+    parser_report.add_argument('--jobs', type=int, default=os.cpu_count())
+    parser_report.add_argument('--output', required=True)
+    parser_report.add_argument('directories', nargs='+')
+    parser_report.set_defaults(function=report)
+    parser_combine = commands.add_parser('combine')
+    parser_combine.add_argument('--output', required=True)
+    parser_combine.add_argument('lines')
+    parser_combine.add_argument('branches')
+    parser_combine.set_defaults(function=combine)
+    args = parser.parse_args()
+    args.function(args)
+
+
+if __name__ == '__main__':
+    main()
