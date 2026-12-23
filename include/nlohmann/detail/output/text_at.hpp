@@ -18,10 +18,10 @@
 #include <nlohmann/detail/input/string_scan.hpp>
 #include <nlohmann/detail/macro_scope.hpp>
 
-// Writers of JSON text at a char pointer, shared by serializer (dump()) and
-// json_view's serializer. The caller checks the room: several of them store
-// whole words or vectors and may write a few bytes past the end they return,
-// so each states the room it needs.
+// Writers of JSON text at a char pointer, shared by serializer (dump()), the
+// struct writer (basic_json::write()) and json_view's serializer. The caller
+// checks the room: several of them store whole words or vectors and may write
+// a few bytes past the end they return, so each states the room it needs.
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
 namespace detail
@@ -53,10 +53,11 @@ inline const std::array<std::array<char, 2>, 100>& decimal_digit_pairs() noexcep
 /*!
 @brief write the digits of @a value (not zero) at @a p, as dump() writes them
 
-9 and 10 digits (ids and timestamps): the first one or two from a table, then
-eight at a time. Up to 16 digits: eight at a time (as the digits of floats),
-without leading zeros. 17 to 20 digits: the first one to four, then twice
-eight. Needs room for 24 bytes (whole eight-byte words are stored).
+Up to eight digits (most numbers): one word, without leading zeros. 9 and 10
+digits (ids and timestamps): the first one or two from a table, then eight.
+Up to 16 digits: eight at a time (as the digits of floats), without leading
+zeros. 17 to 20 digits: the first one to four, then twice eight. Needs room
+for 24 bytes (whole eight-byte words are stored).
 
 @return the number of digits (a length rather than the end: it is what
 dump_integer() adds to its position)
@@ -64,7 +65,15 @@ dump_integer() adds to its position)
 JSON_HEDLEY_ALWAYS_INLINE unsigned int write_digits_at(char* p, const std::uint64_t value) noexcept
 {
     JSON_ASSERT(value != 0);
-    if (value >= 100000000u && value < 10000000000u)
+    if (value < 100000000u)
+    {
+        // up to eight digits: one word, without leading zeros
+        const std::uint64_t first = dtoa_impl::eight_digit_bytes(value);
+        const auto leading = static_cast<unsigned>(count_leading_zeros(first) / 8); // (first is not 0)
+        dtoa_impl::store_msb_first(p, (first << (8 * leading)) + 0x3030303030303030u);
+        return 8 - leading;
+    }
+    if (value < 10000000000u)
     {
         const std::uint64_t top = value / 100000000u; // 1 to 99
         const auto index = static_cast<std::size_t>(top); // (size_t has 32 bits on 32-bit targets)
@@ -119,7 +128,7 @@ inline char* write_double_at(char* w, const double x) noexcept
     auto bits = bit_cast<std::uint64_t>(x);
     if (JSON_HEDLEY_UNLIKELY((bits & 0x7FF0000000000000u) == 0x7FF0000000000000u))
     {
-        std::memcpy(w, "null", 4);
+        std::memcpy(w, "null", 4); // NOLINT(bugprone-not-null-terminated-result)
         return w + 4;
     }
     *w = '-';
@@ -127,10 +136,10 @@ inline char* write_double_at(char* w, const double x) noexcept
     bits &= ~(std::uint64_t{1} << 63u);
     if (bits == 0)
     {
-        std::memcpy(w, "0.0", 3);
+        std::memcpy(w, "0.0", 3); // NOLINT(bugprone-not-null-terminated-result)
         return w + 3;
     }
-    return dtoa_impl::write_shortest(w, zmij::to_shortest(bits));
+    return dtoa_impl::write_shortest_inline<true>(w, zmij::to_shortest(bits));
 }
 
 // ---- strings ------------------------------------------------------------------------
@@ -476,6 +485,78 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t copy_plain_prefix(char* d, const char* p, 
 }
 #endif
 #endif
+
+/// write_escaped_at() for the strings that are not short and plain: @a w is
+/// after the opening quote (out of line, so that its registers, stack frame
+/// and vector constants cost nothing where a short plain string ends)
+JSON_HEDLEY_NEVER_INLINE inline char* write_escaped_rest(char* w, const char* s, const std::size_t n) noexcept
+{
+    std::size_t i = 0;
+#if JSON_LITTLE_ENDIAN_TARGET && JSON_SCAN_VECTOR
+    if (n > plain_short_max)
+    {
+        i = copy_plain_prefix(w, s, n);
+        if (i == n)
+        {
+            w[n] = '"';
+            return w + n + 1;
+        }
+        w += i;
+    }
+#endif
+    const auto* const u = reinterpret_cast<const unsigned char*>(s);
+    while (i < n)
+    {
+        const std::size_t run = string_bulk_run(u + i, n - i);
+        std::memcpy(w, s + i, run);
+        w += run;
+        i += run;
+        if (i == n)
+        {
+            break;
+        }
+        // the scan stops at a quote, a backslash, a control character, or
+        // the first byte of an ill-formed sequence (i < n, but the analyzer does
+        // not know the length of a string literal key)
+        if (JSON_HEDLEY_UNLIKELY(u[i] >= 0x80)) // NOLINT(clang-analyzer-security.ArrayBound)
+        {
+            return nullptr;
+        }
+        const auto& escape = ascii_escapes()[u[i]];
+        std::memcpy(w, escape.data(), escape.size());
+        w += static_cast<std::size_t>(escape[7]);
+        ++i;
+    }
+    *w = '"';
+    return w + 1;
+}
+
+/*!
+@brief write @a s (@a n bytes) in quotes as dump() writes a string with its
+defaults (ensure_ascii false, error_handler_t::strict), at @a w
+
+Short plain strings (most keys and values) are copied here; the others go to
+write_escaped_rest(): plain strings are copied in one pass
+(copy_plain_prefix()), and from the first byte to escape or check on, runs
+come from the one-pass scan string_bulk_run() of dump() and json_view, and
+escapes from ascii_escapes(). Needs room for 6 * @a n + 8 bytes (escapes are
+stored as whole table entries).
+
+@return the end of the text, or nullptr if @a s is not valid UTF-8; the caller
+then lets dump() throw, so that the exception and its message are the same
+*/
+JSON_HEDLEY_NEVER_INLINE inline char* write_escaped_at(char* w, const char* s, const std::size_t n) noexcept
+{
+    *w++ = '"';
+#if JSON_LITTLE_ENDIAN_TARGET
+    if (n <= plain_short_max && copy_plain_short(w, s, n))
+    {
+        w[n] = '"';
+        return w + n + 1;
+    }
+#endif
+    return write_escaped_rest(w, s, n);
+}
 
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END

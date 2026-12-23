@@ -82,6 +82,7 @@
 #include <nlohmann/detail/output/binary_writer.hpp>
 #include <nlohmann/detail/output/output_adapters.hpp>
 #include <nlohmann/detail/output/serializer.hpp>
+#include <nlohmann/detail/output/struct_writer.hpp>
 #include <nlohmann/detail/recursion_depth_limit.hpp>
 #include <nlohmann/detail/value_t.hpp>
 #include <nlohmann/json_fwd.hpp> // IWYU pragma: export
@@ -2784,6 +2785,35 @@ public:
 
         return result;
     }
+
+    /// @brief write a value of any type as JSON text, without building a basic_json first
+    /// @sa https://json.nlohmann.me/api/basic_json/write/
+    template<typename T>
+    JSON_HEDLEY_WARN_UNUSED_RESULT
+    static string_t write(const T& value)
+    {
+        string_t result;
+        write_to(result, value);
+        return result;
+    }
+
+    /// @brief append @a value as JSON text to @a out (unchanged if writing throws)
+    /// @sa https://json.nlohmann.me/api/basic_json/write_to/
+    template<typename T>
+    static void write_to(string_t& out, const T& value)
+    {
+        detail::write_value<basic_json>(value, out, detail::writer_supported<basic_json>());
+    }
+
+#ifndef JSON_NO_IO
+    /// @brief write @a value as JSON text to the stream @a o, in chunks
+    /// @sa https://json.nlohmann.me/api/basic_json/write_to/
+    template<typename T>
+    static void write_to(std::ostream& o, const T& value)
+    {
+        detail::write_value<basic_json>(value, o, detail::writer_supported<basic_json>());
+    }
+#endif
 
     /// @brief return the type of the JSON value (explicit)
     /// @sa https://json.nlohmann.me/api/basic_json/type/

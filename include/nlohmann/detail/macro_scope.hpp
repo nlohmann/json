@@ -1023,6 +1023,19 @@
 #define NLOHMANN_JSON_DT_TO_NAMED(m, key) nlohmann_json_j[key] = nlohmann_json_t.m;
 #define NLOHMANN_JSON_DT_TO(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_TO_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 
+// write_json, one member (struct writer, see detail/output/struct_writer.hpp): an identifier
+// key with its comma, quotes and colon as one literal; a (member, "key") key is escaped
+#define NLOHMANN_JSON_DT_WR_0(m) nlohmann_json_c.member(",\"" #m "\":", nlohmann_json_t.m);
+#define NLOHMANN_JSON_DT_WR_1(km) NLOHMANN_JSON_DT_WR_NAMED km
+#define NLOHMANN_JSON_DT_WR_NAMED(m, key) nlohmann_json_c.member_named(key, nlohmann_json_t.m);
+#define NLOHMANN_JSON_DT_WR(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_WR_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
+// write_json, the names for the check of repeated names: ", name" per member
+#define NLOHMANN_JSON_DT_NAME_0(m) , ::nlohmann::detail::define_type_name(#m)
+#define NLOHMANN_JSON_DT_NAME_1(km) NLOHMANN_JSON_DT_NAME_NAMED km
+#define NLOHMANN_JSON_DT_NAME_NAMED(m, key) , ::nlohmann::detail::define_type_name(key)
+#define NLOHMANN_JSON_DT_NAME(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_NAME_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
+#define NLOHMANN_JSON_DT_WR_TEMPLATE template<typename Writer, ::nlohmann::detail::enable_if_t<::nlohmann::detail::is_json_writer<Writer>::value, int> = 0>
+
 // from_json, one member: today's NLOHMANN_JSON_FROM(_WITH_NAME), or with defaults
 // NLOHMANN_JSON_FROM_WITH_DEFAULT(_WITH_NAME), token for token. The member is assigned
 // or passed to get_to() directly, never bound to a helper's reference, so bit-fields
@@ -1110,6 +1123,27 @@
         ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
         NLOHMANN_JSON_DT_DEFAULT_OBJ(Type, Options) \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_FROM_ALL(NLOHMANN_JSON_DT_FROM_SEL(Options), __VA_ARGS__)) \
+    } \
+    template<typename nlohmann_json_tag, ::nlohmann::detail::enable_if_t<std::is_same<nlohmann_json_tag, ::nlohmann::detail::define_type_tag<Type> >::value, int> = 0> \
+    Friend constexpr bool nlohmann_json_has_name(nlohmann_json_tag /*unused*/, const char* nlohmann_json_s) noexcept \
+    { \
+        return ::nlohmann::detail::define_type_has_name<typename NLOHMANN_JSON_DT_OPTS(Options)::opt_base, nlohmann_json_tag>(nlohmann_json_s, 0 NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_NAME, __VA_ARGS__))); \
+    } \
+    NLOHMANN_JSON_DT_WR_TEMPLATE Friend void write_json(Writer& nlohmann_json_w, const Type& nlohmann_json_t) \
+    { \
+        using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
+        constexpr bool nlohmann_json_repeats = ::nlohmann::detail::define_type_names_repeat<typename nlohmann_json_options::opt_base, Writer>(0 NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_NAME, __VA_ARGS__))); \
+        if (::nlohmann::detail::define_type_write_whole(std::integral_constant<bool, nlohmann_json_repeats> {}, nlohmann_json_w, nlohmann_json_t)) \
+        { \
+            return; \
+        } \
+        typename Writer::cursor nlohmann_json_c(nlohmann_json_w); \
+        if (!::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_t)) \
+        { \
+            NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_WR, __VA_ARGS__)) \
+            nlohmann_json_c.object_end(); \
+        } \
+        nlohmann_json_c.done(); \
     }
 
 // no members: today's *_EMPTY forms (an empty object, or the base alone; a no-op
@@ -1128,6 +1162,22 @@
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
         ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
+    } \
+    template<typename nlohmann_json_tag, ::nlohmann::detail::enable_if_t<std::is_same<nlohmann_json_tag, ::nlohmann::detail::define_type_tag<Type> >::value, int> = 0> \
+    /* NOLINTNEXTLINE(bugprone-macro-parentheses) Friend is a specifier, not an expression */ \
+    Friend constexpr bool nlohmann_json_has_name(nlohmann_json_tag /*unused*/, const char* nlohmann_json_s) noexcept \
+    { \
+        return ::nlohmann::detail::define_type_has_name<typename NLOHMANN_JSON_DT_OPTS(Options)::opt_base, nlohmann_json_tag>(nlohmann_json_s, 0); \
+    } \
+    NLOHMANN_JSON_DT_WR_TEMPLATE Friend void write_json(Writer& nlohmann_json_w, const Type& nlohmann_json_t) \
+    { \
+        using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
+        typename Writer::cursor nlohmann_json_c(nlohmann_json_w); \
+        if (!::nlohmann::detail::define_type_write_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_c, nlohmann_json_t)) \
+        { \
+            nlohmann_json_c.object_end(); \
+        } \
+        nlohmann_json_c.done(); \
     }
 
 // (Friend, Type, Options, members...) -> NLOHMANN_JSON_DT_MEMBERS or NLOHMANN_JSON_DT_EMPTY;
@@ -1201,6 +1251,13 @@
         static const std::pair<ENUM_TYPE, nlohmann_json_value_t> m[] = NLOHMANN_JSON_EN_TABLE(__VA_ARGS__); \
         for (const auto& ej_pair : m) { if (ej_pair.second == j) { e = ej_pair.first; return; } } \
         { ::nlohmann::detail::define_enum_from_unknown(std::integral_constant<bool, nlohmann_json_options::opt_strict> {}, j, e, std::begin(m)->first, #ENUM_TYPE); } \
+    } \
+    NLOHMANN_JSON_DT_WR_TEMPLATE Friend void write_json(Writer& w, const ENUM_TYPE& e) \
+    { \
+        using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
+        /* NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays) we don't want to depend on <array> */ \
+        static const std::pair<ENUM_TYPE, typename Writer::basic_json_type> m[] = NLOHMANN_JSON_EN_TABLE(__VA_ARGS__); \
+        ::nlohmann::detail::define_enum_write(w, e, m, std::integral_constant<bool, nlohmann_json_options::opt_strict> {}, #ENUM_TYPE); \
     }
 
 #define NLOHMANN_JSON_EN_ENTRY_0(ENUM_TYPE, ...) NLOHMANN_JSON_EN_BODY(inline, ENUM_TYPE, (nlohmann_json_no_options), __VA_ARGS__)
