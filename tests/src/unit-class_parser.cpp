@@ -1896,6 +1896,22 @@ TEST_CASE("parser class")
             CHECK(j == json({{"keep", 1}}));
         }
 
+        SECTION("value rejected inside a container whose key was rejected")
+        {
+            for (const char* const text :
+                    {
+                        R"({"skip": [1, 2], "keep": 2})", R"({"skip": {"a": 1}, "keep": 2})", R"({"skip": [[1], {"a": 1}], "keep": 2})"
+                    })
+            {
+                CAPTURE(text)
+                const json j_rejected = json::parse(text, [](int /*depth*/, json::parse_event_t event, const json & parsed)
+                {
+                    return !(event == json::parse_event_t::key && parsed == json("skip")) && !(event == json::parse_event_t::value && parsed == json(1));
+                });
+                CHECK(j_rejected == json({{"keep", 2}}));
+            }
+        }
+
         SECTION("callback still called inside a container whose key was rejected (#5643)")
         {
             // rejecting a key does not discard its value's container at the
@@ -3497,3 +3513,43 @@ TEST_CASE("parse error message of a long token")
     }
 }
 #endif
+
+TEST_CASE("callback that rejects a single event")
+{
+    // reject every event of every document once; reading from contiguous
+    // memory and from a list must give the same result
+    const std::vector<std::string> documents =
+    {
+        "1", "[]", "{}", "[1]", "[[1,2],3]", R"({"a":1})", R"({"a":{"b":[1,{"c":2}]},"d":[]})", R"([{"a":1,"a":[2],"a":{"b":3}},"x"])", R"({"a":[1],"a":2,"a":[[3]]})"
+    };
+
+    for (const auto& document : documents)
+    {
+        CAPTURE(document)
+        const std::list<char> list(document.begin(), document.end());
+
+        for (int rejected = 0; rejected < 40; ++rejected)
+        {
+            CAPTURE(rejected)
+            int events = 0;
+            const json::parser_callback_t callback = [&events, rejected](int /*depth*/, json::parse_event_t /*event*/, json& /*parsed*/) noexcept
+            {
+                return events++ != rejected;
+            };
+
+            const json from_memory = json::parse(document, callback);
+            const int number_of_events = events;
+            events = 0;
+            const json from_list = json::parse(list.begin(), list.end(), callback);
+            CHECK(events == number_of_events);
+            CHECK(from_memory.dump() == from_list.dump());
+
+            // a rejected value is removed from its parent
+            CHECK((from_memory.is_discarded() || from_memory.dump().find("discarded") == std::string::npos)); // NOLINT(abseil-string-find-str-contains)
+            if (rejected >= number_of_events)
+            {
+                CHECK(from_memory == json::parse(document));
+            }
+        }
+    }
+}

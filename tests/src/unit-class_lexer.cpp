@@ -20,6 +20,7 @@ using nlohmann::json;
 #include <cmath> // isfinite
 #include <cstdlib> // strtod
 #include <cstring> // memcpy
+#include <functional> // function
 #include <limits> // numeric_limits
 #include <initializer_list> // initializer_list
 #include <list> // list
@@ -2751,5 +2752,171 @@ TEST_CASE("token_text_buffer keeps the beginning and the end of a long token")
         std::vector<char> out;
         buffer.copy_to(out);
         CHECK(out == std::vector<char> {'a'});
+    }
+}
+
+TEST_CASE("input without random access")
+{
+    // a list has no contiguous memory, so that the lexer reads character by character
+    const auto parse = [](const std::string & s)
+    {
+        const std::list<char> input(s.begin(), s.end());
+        return json::parse(input.begin(), input.end(), nullptr, true, /*ignore_comments*/true);
+    };
+
+    SECTION("every ASCII character in a string")
+    {
+        for (int c = 0x20; c < 0x80; ++c)
+        {
+            CAPTURE(c)
+            if (c == '"' || c == '\\')
+            {
+                continue;
+            }
+            const std::string s(1, static_cast<char>(c));
+            CHECK(parse("\"" + s + "\"") == json(s));
+        }
+    }
+
+    SECTION("line endings after comments")
+    {
+        for (const char* eol :
+                {"\n", "\r", "\r\n"
+                })
+        {
+            CAPTURE(eol)
+            CHECK(parse(std::string("[1, // comment") + eol + "2]") == json({1, 2}));
+        }
+        CHECK(parse("1 // comment") == json(1));
+    }
+
+    SECTION("error message after a newline")
+    {
+        CHECK_THROWS_WITH_AS(parse("\n1\n2"), "[json.exception.parse_error.101] parse error at line 3, column 1: syntax error while parsing value - unexpected number literal; expected end of input", json::parse_error&);
+    }
+}
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("error messages do not depend on the kind of input")
+{
+    // contiguous memory, a list, a stream, and a file are read in different ways
+    const std::string many(40, '1');
+    const std::string continuation(5000, '\x80');
+    const std::vector<std::string> texts =
+    {
+        "", " ", "\n", "1 2", "1 2]", "[1 2]", "[1\n2]", "[1\n\n 12\n]", "1\n2\n", "[1x", "[-", "[-\n1]", "[1.\n]", "[1.x]", "[1e\n]", "[1e+x", "[0\n1]", "1 " + many, "1 " + many + "]", "1 " + many + "\n]",
+        "tru", "truex", "nul\n", "[true false]", "\"abc", "\"a\nb\"", R"("\x")", "1 \"abc\"", "\xEF\xBB", "\xEF", "x", "[1,]", R"({"a" 1})", R"({"a":1,})", "/", "//", "/* x", "/*\n\n*/ x", "// a\nx", "/* " + continuation, "/* " + continuation + continuation,
+        "1 " + std::string(300, '2') + "\n", "1 \"" + std::string(300, 'a') + "\"", "1 \"" + std::string(5000, 'a'), "[\"" + std::string(5000, 'a') + "\n"
+    };
+
+    const auto message = [](const std::function<json()>& parse) -> std::string
+    {
+        try
+        {
+            return parse().dump();
+        }
+        catch (const json::parse_error& e)
+        {
+            return e.what();
+        }
+    };
+
+    for (const auto& text : texts)
+    {
+        for (const bool comments :
+                {
+                    false, true
+                })
+        {
+            CAPTURE(text)
+            CAPTURE(comments)
+            const std::string expected = message([&] { return json::parse(text, nullptr, true, comments); });
+
+            const std::list<char> list(text.begin(), text.end());
+            CHECK(message([&] { return json::parse(list.begin(), list.end(), nullptr, true, comments); }) == expected);
+
+            std::istringstream stream(text);
+            CHECK(message([&] { return json::parse(stream, nullptr, true, comments); }) == expected);
+
+            std::FILE* const file = std::tmpfile(); // NOLINT(cppcoreguidelines-owning-memory)
+            REQUIRE(file != nullptr);
+            CHECK(std::fwrite(text.data(), 1, text.size(), file) == text.size());
+            CHECK(std::fseek(file, 0, SEEK_SET) == 0);
+            CHECK(message([&] { return json::parse(file, nullptr, true, comments); }) == expected);
+            CHECK(std::fclose(file) == 0); // NOLINT(cppcoreguidelines-owning-memory)
+        }
+    }
+}
+#endif
+
+TEST_CASE("float conversion without an exponent")
+{
+    // the token ends right after digits that decide how to round
+    for (const char* token :
+            {"9007199254740992.99999999999999999999999999", "9007199254740993.00000000000000000000000000", "9007199254740993.00000000000000000000000001", "0.500000000000000166533453693773481063544750213623046875", "1.00000000000000011102230246251565404236316680908203125"
+            })
+    {
+        CAPTURE(token)
+        const std::string s = token;
+        CHECK(nlohmann::detail::convert_float<double>(s.data(), s.data() + s.size(), s.find('.'), s.size()) == std::strtod(token, nullptr));
+        CHECK(json::parse(s).get<double>() == std::strtod(token, nullptr));
+    }
+}
+
+TEST_CASE("valid_utf8_prefix of short texts")
+{
+    for (std::size_t n = 0; n < 40; ++n)
+    {
+        const std::string ascii(n, 'x');
+        const auto* const data = reinterpret_cast<const unsigned char*>(ascii.data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        CHECK(nlohmann::detail::valid_utf8_prefix(data, n) == n);
+        if (n <= 16)
+        {
+            CHECK(nlohmann::detail::is_short_ascii(data, n));
+        }
+    }
+}
+
+TEST_CASE("is_primitive and owns_memory for every type")
+{
+    using nlohmann::detail::value_t;
+    for (const auto type :
+            {
+                value_t::null, value_t::object, value_t::array, value_t::string, value_t::boolean, value_t::number_integer, value_t::number_unsigned, value_t::number_float, value_t::binary, value_t::discarded
+            })
+    {
+        const bool structured = type == value_t::object || type == value_t::array;
+        CHECK(nlohmann::detail::is_primitive(type) == !structured);
+        CHECK(nlohmann::detail::owns_memory(type) == (structured || type == value_t::string || type == value_t::binary));
+    }
+}
+
+TEST_CASE("lexer: first and last code points of each range of UTF-8 lead bytes, byte by byte")
+{
+    // a list has no contiguous storage, so the lexer checks one byte at a time
+    const auto accepts = [](const std::string & bytes)
+    {
+        const std::string text = '"' + bytes + '"';
+        const std::list<char> list(text.begin(), text.end());
+        CHECK(json::accept(text) == json::accept(list.begin(), list.end()));
+        return json::accept(list.begin(), list.end());
+    };
+    for (const char* const valid :
+            {
+                "\x7F", "\xC2\x80", "\xDF\xBF", "\xE0\xA0\x80", "\xE0\xBF\xBF", "\xE1\x80\x80", "\xEC\xBF\xBF", "\xED\x80\x80", "\xED\x9F\xBF",
+                "\xEE\x80\x80", "\xEF\xBF\xBF", "\xF0\x90\x80\x80", "\xF0\xBF\xBF\xBF", "\xF1\x80\x80\x80", "\xF3\xBF\xBF\xBF", "\xF4\x80\x80\x80", "\xF4\x8F\xBF\xBF"
+            })
+    {
+        CAPTURE(valid)
+        CHECK(accepts(valid));
+    }
+    for (const char* const invalid :
+            {
+                "\x80", "\xC1\xBF", "\xC2\x7F", "\xE0\x9F\xBF", "\xE1\x80\x7F", "\xED\xA0\x80", "\xEE\x7F\x80", "\xF0\x8F\xBF\xBF",
+                "\xF1\x80\x80\x7F", "\xF3\xC0\x80\x80", "\xF4\x90\x80\x80", "\xF5\x80\x80\x80", "\xFF"
+            })
+    {
+        CAPTURE(invalid)
+        CHECK(!accepts(invalid));
     }
 }
