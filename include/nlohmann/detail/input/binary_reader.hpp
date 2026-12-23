@@ -4117,6 +4117,13 @@ class binary_reader
                 return sax->parse_error(chars_read, "00", parse_error::create(exception_id::invalid_high_precision_number, chars_read,
                                         exception_message("invalid number text; last byte: 0x00", "high-precision number"), nullptr));
             }
+            // the lexer would skip a UTF-8 byte order mark (0xEF 0xBB 0xBF) at
+            // the start and accept the digits after it; no number starts with 0xEF
+            if (JSON_HEDLEY_UNLIKELY(i == 0 && current == 0xEF))
+            {
+                return sax->parse_error(chars_read, "EF", parse_error::create(exception_id::invalid_high_precision_number, chars_read,
+                                        exception_message("invalid number text; last byte: 0xEF", "high-precision number"), nullptr));
+            }
             number_vector.push_back(static_cast<char>(current));
         }
 
