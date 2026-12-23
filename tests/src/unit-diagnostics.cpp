@@ -109,6 +109,29 @@ TEST_CASE("Regression tests for extended diagnostics")
         CHECK_THROWS_WITH_AS(j.unflatten(), "[json.exception.type_error.315] (/~1foo) values in object must be primitive", json::type_error);
     }
 
+    SECTION("Regression test for issue #6107 - diagnostics path of a deeply nested value is built in linear time")
+    {
+        // The full path of a deeply nested value is reported exactly.
+        const std::size_t depth = 10000;
+        std::string input(depth, '[');
+        input += "1";
+        input += std::string(depth, ']');
+        const json j = json::parse(input);
+        const json* leaf = &j;
+        for (std::size_t i = 0; i < depth; ++i)
+        {
+            leaf = &(*leaf)[0];
+        }
+        std::string expected = "[json.exception.type_error.302] (";
+        for (std::size_t i = 0; i < depth; ++i)
+        {
+            expected += "/0";
+        }
+        expected += ") type must be string, but is number";
+        std::string s;
+        CHECK_THROWS_WITH_AS(s = leaf->get<std::string>(), expected.c_str(), json::type_error);
+    }
+
     SECTION("Regression test for issue #5675 - to_bson: out_of_range.415 has no diagnostics context")
     {
         json const j = {{"a", {{"b", json::binary({1, 2}, 300)}}}};
