@@ -45,6 +45,9 @@ Strong exception safety: if an exception occurs, the original value stays intact
 
 Logarithmic in the size of the JSON object.
 
+For [`ordered_json`](../ordered_json.md), looking up a key is linear in the size of the object, because
+[`ordered_map`](../ordered_map.md#complexity) searches all members.
+
 ## Notes
 
 - This method always returns `0` when executed on a JSON type that is not an object.

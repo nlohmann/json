@@ -121,14 +121,15 @@ behavior and yields a runtime assertion.
 
 ### Reading from a null `FILE` or `char` pointer
 
-Reading from a null `#!cpp FILE` or `#!cpp char` pointer in C++ is undefined behavior.  Until version 3.12.0, this
+Reading from a null `#!cpp FILE` or `#!cpp char` pointer in C++ is undefined behavior.  Before version 3.12.0, this
 library asserted that the pointer was not `nullptr` using a runtime assertion. If assertions were disabled, this would
 result in undefined behavior. Since version 3.12.0, this library checks for `nullptr` and throws a
 [`parse_error.101`](../home/exceptions.md#jsonexceptionparse_error101) to prevent the undefined behavior.
 
 ??? example "Example: reading from null pointer"
 
-    The following code will trigger an assertion at runtime:
+    The following code will throw a [`parse_error.101`](../home/exceptions.md#jsonexceptionparse_error101) if the file
+    does not exist:
 
     ```cpp
     #include <iostream>

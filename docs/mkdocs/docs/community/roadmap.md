@@ -17,10 +17,11 @@ work items are tracked in the [GitHub milestones](https://github.com/nlohmann/js
   major release, see [Version 4.0](#version-40).
 - **Support a broad range of compilers and platforms.** The [CI](quality_assurance.md) keeps testing old and new
   versions of GCC, Clang, MSVC, and other compilers on Linux, macOS, and Windows.
-- **Keep the quality assurance up.** Every change keeps the test coverage at 100%, passes the static and dynamic
-  analysis, and is fuzz-tested by OSS-Fuzz, see [Quality assurance](quality_assurance.md).
-- **Harden the library against hostile input.** Handling deeply nested values without exhausting the call stack is
-  ongoing work.
+- **Keep the quality assurance up.** Every change comes with tests for the code it adds (the goal is 100% test
+  coverage), passes the static and dynamic analysis, and is fuzz-tested by OSS-Fuzz, see [Quality assurance](quality_assurance.md).
+- **Keep the library hardened against hostile input.** Input that is nested deeply or announces excessive sizes must
+  neither exhaust the call stack nor trigger excessive allocations, see
+  [Parsing untrusted input](../features/parsing/untrusted_input.md).
 - **Fix bugs and security issues** reported through the issue tracker and the [security policy](security_policy.md).
 
 ## What the project will not do

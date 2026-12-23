@@ -176,9 +176,10 @@ instead of crashing an application that forgot to catch it. See
 
 ## Duplicate object keys
 
-The JSON specification leaves the handling of repeated keys in an object up to the implementation, and this library
-does too: as described in [`object_t`](../../api/basic_json/object_t.md#behavior), it is unspecified which of the
-values for a repeated key ends up in the parsed object. If your application must reject duplicate keys instead of
+The JSON specification leaves the handling of repeated keys in an object up to the implementation. As described in
+[`object_t`](../../api/basic_json/object_t.md#behavior), this library currently keeps the last value for a repeated key.
+Another program that reads the same text may choose a different value, which an attacker can exploit if one program
+validates the input and another one uses it. If your application must reject duplicate keys instead of
 silently resolving them one way or another, see the
 [parser callback recipe for rejecting duplicate keys](parser_callbacks.md#recipe-rejecting-duplicate-object-keys).
 
