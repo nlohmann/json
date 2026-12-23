@@ -3733,3 +3733,16 @@ TEST_CASE("UBJSON optimized arrays from contiguous and non-contiguous input")
               == json::sax_parse(bytewise.begin(), bytewise.end(), &from_bytewise, json::input_format_t::ubjson));
     }
 }
+
+TEST_CASE("UBJSON NaN keeps its sign and payload when read")
+{
+    // see "CBOR NaN keeps its sign and payload when read"
+    const auto read_bits = [](const std::vector<std::uint8_t>& v)
+    {
+        return utils::bits_of(json::from_ubjson(v).get_ref<const json::number_float_t&>());
+    };
+    CHECK(read_bits({'d', 0xff, 0xc0, 0x00, 0x01}) == 0xFFF8000020000000u);
+#if JSON_TEST_SIGNALING_NAN_KEPT
+    CHECK(read_bits({'d', 0x7f, 0x80, 0x00, 0x01}) == 0x7FF0000020000000u);
+#endif
+}

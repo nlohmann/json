@@ -2381,3 +2381,16 @@ TEST_CASE("MessagePack arrays of one element from contiguous and non-contiguous 
         CHECK(from_contiguous.events == from_bytewise.events);
     }
 }
+
+TEST_CASE("MessagePack NaN keeps its sign and payload when read")
+{
+    // see "CBOR NaN keeps its sign and payload when read"
+    const auto read_bits = [](const std::vector<std::uint8_t>& v)
+    {
+        return utils::bits_of(json::from_msgpack(v).get_ref<const json::number_float_t&>());
+    };
+    CHECK(read_bits({0xca, 0x7f, 0xc0, 0x00, 0x01}) == 0x7FF8000020000000u);
+#if JSON_TEST_SIGNALING_NAN_KEPT
+    CHECK(read_bits({0xca, 0xff, 0x80, 0x00, 0x01}) == 0xFFF0000020000000u);
+#endif
+}

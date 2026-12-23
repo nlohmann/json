@@ -91,7 +91,9 @@ The library uses the following mapping from JSON values types to CBOR types acco
 | binary          | *size*: 4294967296..18446744073709551615   | byte string (8 bytes follow)      | 0x5B       |
 
 Binary values with subtype are mapped to tagged values (0xD8..0xDB) depending on the subtype, followed by a byte string,
-see "binary" cells in the table above.
+see "binary" cells in the table above. With
+[`cbor_serialization_t::deterministic`](../../api/basic_json/cbor_serialization_t.md), a subtype 0..23 is written as
+the one-byte tag 0xC0..0xD7 instead.
 
 !!! success "Complete mapping"
 
@@ -99,9 +101,9 @@ see "binary" cells in the table above.
     exception: an integer outside the range of CBOR integers (only possible with a number type wider than 64 bits)
     throws [`out_of_range.407`](../../home/exceptions.md#jsonexceptionout_of_range407).
 
-!!! info "Not a deterministic encoding"
+!!! info "Deterministic encoding"
 
-    `to_cbor` does not produce the deterministic encoding of
+    By default, `to_cbor` does not produce the deterministic encoding of
     [RFC 8949, Section 4.2.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2.1), and not always the preferred
     serialization of Section 4.1:
 
@@ -113,6 +115,10 @@ see "binary" cells in the table above.
 
     Integers and lengths use the shortest form, and indefinite-length items are never written. Decoders must accept all
     of this; the RFC does not require the preferred serialization.
+
+    With [`cbor_serialization_t::deterministic`](../../api/basic_json/cbor_serialization_t.md), `to_cbor` writes
+    floating-point numbers in the shortest exact precision (`1.0` is `f9 3c 00`), object members sorted by their encoded
+    keys, and a binary subtype 0..23 as a one-byte tag (`c1 41 01`), and requires valid UTF-8.
 
 !!! info "NaN/infinity handling"
 
@@ -274,7 +280,7 @@ string of the same major type, as required by [RFC 8949, Section 3.2.3](https://
 
 !!! warning "Tagged items"
 
-    Tagged items (0xC0..0xDB) will throw a parse error by default. They can be ignored by passing `cbor_tag_handler_t::ignore` to function `from_cbor`, in which case the tag is skipped and the enclosed data item is parsed on its own. Passing `cbor_tag_handler_t::store` to function `from_cbor` stores tagged byte strings (for bytes 0xd8..0xdb) as binary values with the tag as subtype; other tagged values are read as if the tag were ignored. If several tags precede a byte string, only the tag directly in front of it is stored, and only when it has the form 0xD8..0xDB (a tag 0..23 written as 0xC0..0xD7 is skipped); for example, `D8 05 C1 41 AA` yields subtype `null`, whereas `C1 D8 05 41 AA` yields 5. Tags in front of a text string map key are skipped as well. Note that no tag is ever interpreted: for instance, a text string tagged with tag 0 (date/time) stays a string.
+    Tagged items (0xC0..0xDB) will throw a parse error by default. They can be ignored by passing `cbor_tag_handler_t::ignore` to function `from_cbor`, in which case the tag is skipped and the enclosed data item is parsed on its own. Passing `cbor_tag_handler_t::store` to function `from_cbor` stores tagged byte strings as binary values with the tag as subtype, whether the tag number is in the head (0xC0..0xD7) or follows it (0xD8..0xDB); other tagged values are read as if the tag were ignored. If several tags precede a byte string, only the tag directly in front of it is stored; for example, `D8 05 C1 41 AA` yields subtype 1, and `C1 D8 05 41 AA` yields 5. Before version 3.13.0, a tag 0..23 written as 0xC0..0xD7 was skipped. Tags in front of a text string map key are skipped as well. Note that no tag is ever interpreted: for instance, a text string tagged with tag 0 (date/time) stays a string.
 
 ??? example "Example: deserialize a JSON value from CBOR"
 
