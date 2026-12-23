@@ -12,6 +12,7 @@
 using nlohmann::json;
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -981,4 +982,59 @@ TEST_CASE("binary writers: values that do not take the common path")
         CHECK(json::to_bjdata(large, true, true)[0] == '[');
         CHECK(round_trip(large) == large);
     }
+}
+
+namespace
+{
+// a string that only counts, to write more than fits into memory
+class counting_string
+{
+  public:
+    void push_back(char /*unused*/) noexcept
+    {
+        ++length;
+    }
+
+    void append(const char* /*unused*/, std::size_t count) noexcept
+    {
+        length += count;
+    }
+
+    std::size_t size() const noexcept
+    {
+        return length;
+    }
+
+    void reserve(std::size_t count) noexcept
+    {
+        reserved = count;
+    }
+
+    std::size_t last_reserve() const noexcept
+    {
+        return reserved;
+    }
+
+  private:
+    std::size_t length = 0;
+    std::size_t reserved = 0;
+};
+} // namespace
+
+TEST_CASE("string sink reserves up to 64 MiB ahead")
+{
+    counting_string sink;
+    nlohmann::detail::output_dump_string_adapter<char, counting_string> adapter(sink);
+    const char c = 'x';
+    constexpr std::size_t mebibyte = 1048576;
+
+    adapter.write_characters(&c, 1000);
+    CHECK(sink.last_reserve() == mebibyte);
+    adapter.write_characters(&c, 70 * mebibyte);
+    CHECK(sink.last_reserve() == (70 * mebibyte) + 1000);
+
+    // from here on, the string grows on its own
+    adapter.write_characters(&c, mebibyte);
+    CHECK(sink.last_reserve() == (70 * mebibyte) + 1000);
+    CHECK(sink.size() == (71 * mebibyte) + 1000);
 }
