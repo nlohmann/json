@@ -2411,6 +2411,30 @@ public:
 #endif
     }
 
+    /// @brief calls set_parents_after_object_erase() at the end of the scope
+    /// This includes the case that erasing throws: ordered_json copies the keys
+    /// of the members it moves, and some of them may have moved by then.
+    class object_erase_guard
+    {
+      public:
+        explicit object_erase_guard(basic_json& j) noexcept
+            : m_value(j)
+        {}
+
+        ~object_erase_guard()
+        {
+            m_value.set_parents_after_object_erase();
+        }
+
+        object_erase_guard(const object_erase_guard&) = delete;
+        object_erase_guard& operator=(const object_erase_guard&) = delete;
+        object_erase_guard(object_erase_guard&&) = delete;
+        object_erase_guard& operator=(object_erase_guard&&) = delete;
+
+      private:
+        basic_json& m_value;
+    };
+
   public:
     //////////////////////////
     // JSON parser callback //
@@ -4339,8 +4363,8 @@ public:
 
             case value_t::object:
             {
+                const object_erase_guard guard(*this);
                 result.m_it.object_iterator = erase_from_object(pos.m_it.object_iterator);
-                set_parents_after_object_erase();
                 break;
             }
 
@@ -4394,9 +4418,9 @@ public:
 
             case value_t::object:
             {
+                const object_erase_guard guard(*this);
                 result.m_it.object_iterator = m_data.m_value.object->erase(first.m_it.object_iterator,
                                               last.m_it.object_iterator);
-                set_parents_after_object_erase();
                 break;
             }
 
@@ -4427,9 +4451,8 @@ public:
             detail::throw_cannot_use_with(detail::exception_id::erase_wrong_type, "erase()", *this);
         }
 
-        const auto erased = m_data.m_value.object->erase(std::forward<KeyType>(key));
-        set_parents_after_object_erase();
-        return erased;
+        const object_erase_guard guard(*this);
+        return m_data.m_value.object->erase(std::forward<KeyType>(key));
     }
 
     template < typename KeyType, detail::enable_if_t <
@@ -4445,8 +4468,8 @@ public:
         const auto it = object_lookup(*this, std::forward<KeyType>(key));
         if (it != m_data.m_value.object->end())
         {
+            const object_erase_guard guard(*this);
             m_data.m_value.object->erase(it);
-            set_parents_after_object_erase();
             return 1;
         }
         return 0;
