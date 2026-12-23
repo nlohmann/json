@@ -98,7 +98,7 @@ TEST_CASE("std::formatter<nlohmann::json>")
         CHECK(std::format("{:#}>", j) == j.dump(4) + ">");
         CHECK(std::format("{}>{}", j, j) == j.dump() + ">" + j.dump());
 
-        // an opening brace is no fill character either
+        // an opening brace is not a fill character either
         CHECK_THROWS_AS(std::vformat("{:{>3}", std::make_format_args(j)), std::format_error);
     }
 

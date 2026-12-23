@@ -26,7 +26,7 @@ struct fmt::formatter<nlohmann::json>
         };
 
         // [[fill] align] - repurposed here to pick a custom indent character. A
-        // brace is no fill character: with an empty spec, *it is the '}' that
+        // brace is not a fill character: with an empty spec, *it is the '}' that
         // ends the replacement field, and what follows it is literal text of
         // the format string ("<{}>"), not an alignment.
         if (it != end && *it != '{' && *it != '}' && it + 1 != end && is_align(it[1]))

@@ -50232,7 +50232,7 @@ struct formatter<nlohmann::NLOHMANN_BASIC_JSON_TPL, char> // NOLINT(cert-dcl58-c
 
         // [[fill] align] - repurposed here to pick a custom indent character,
         // e.g. "{:.>#4}" pretty-prints with '.' as the indent character. A
-        // brace is no fill character: with an empty spec, *it is the '}' that
+        // brace is not a fill character: with an empty spec, *it is the '}' that
         // ends the replacement field, and what follows it is literal text of
         // the format string ("<{}>"), not an alignment.
         if (it != end && *it != '{' && *it != '}' && it + 1 != end && is_align(it[1]))
