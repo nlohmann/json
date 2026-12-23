@@ -51,7 +51,7 @@ Create a [pull request](https://github.com/nlohmann/json/pulls?q=sort%3Aupdated-
 
 - describe the changes in detail, both the what and why,
 - reference existing issues where applicable,
-- add tests to maintain 100% test coverage,
+- add tests for every new line of code (the goal is 100% test coverage),
 - update the documentation as needed, and
 - ensure the source code is amalgamated.
 
@@ -79,7 +79,7 @@ do not require prior discussions.
 
 ### Write tests
 
-The library has an extensive test suite that currently covers [100 %](https://coveralls.io/github/nlohmann/json) of the
+The library has an extensive test suite with the goal to cover [100 %](https://coveralls.io/github/nlohmann/json) of the
 library's code. These tests are crucial to maintain API stability and give future contributors confidence that they do
 not accidentally break things. As Titus Winters aptly put it:
 
