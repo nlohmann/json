@@ -1,0 +1,8 @@
+{
+  "name": "check-markdown-links",
+  "private": true,
+  "description": "Check the links in the Markdown files outside docs/mkdocs (see link_check_markdowns in the Makefile)",
+  "dependencies": {
+    "markdown-link-check": "3.15.0"
+  }
+}

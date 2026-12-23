@@ -29,6 +29,7 @@
 /docs/mkdocs/.cache/
 /docs/mkdocs/hooks/__pycache__/
 /docs/mkdocs/scripts/mermaid/node_modules/
+/docs/mkdocs/scripts/markdown_links/node_modules/
 /docs/mkdocs/site/
 /docs/mkdocs/venv/
 
