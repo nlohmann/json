@@ -30,8 +30,9 @@ Finally, each driver reads the same input through the other input adapters: a `s
 iterator range (`std::list<std::uint8_t>`), and, on POSIX systems, a `FILE*` from `fmemopen`. The pointer range takes the
 fast paths for contiguous input (bulk string scanning, multi-byte loads, lazy position tracking), while the other
 adapters read byte by byte. Every adapter must give the same value, or the same exception with the same id, message,
-and byte position. The JSON driver checks this for `parse` and `accept`, each with and without `ignore_comments`. The
-shared code is `check_input_adapters()` in `tests/src/fuzzer_common.hpp`.
+and byte position. The JSON driver checks this for `parse` and `accept`, each with and without `ignore_comments`;
+`ignore_trailing_commas` is set for inputs of odd length. The shared code is `check_input_adapters()` in
+`tests/src/fuzzer_common.hpp`.
 
 The drivers check all of this with `assert`, so they refuse to build with `NDEBUG`.
 

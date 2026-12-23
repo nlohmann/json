@@ -42,7 +42,10 @@ report two structurally-identical trees as different whenever a NaN is
 involved -- not a round-trip bug, just NaN's ordinary (non-)reflexivity.
 dump() serializes any non-finite double the same deterministic way (as JSON
 `null`, since JSON itself cannot represent NaN/Infinity), so comparing
-dumps is stable under exactly the same values that break operator==.
+dumps is stable under exactly the same values that break operator==. The dumps
+are made with error_handler_t::keep (see same_value()): from_bjdata() accepts
+ill-formed UTF-8, for which the default error handler throws a type_error that
+would end the checks early.
 
 The unit tests run the same checks on a fixed corpus (see the "BJData round-trip
 invariants" test case), so keep both in sync.
@@ -70,13 +73,6 @@ struct read_bjdata
     }
 };
 } // namespace
-
-// value-stable comparison for the round-trip checks below; see the note
-// above on why this compares dump()s rather than the json values directly
-static bool is_value_stable(const json& lhs, const json& rhs)
-{
-    return lhs.dump() == rhs.dump();
-}
 
 // see http://llvm.org/docs/LibFuzzer.html
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
@@ -118,9 +114,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
             // re-serializing must be value-stable (see the notes above on
             // why byte-exact stability is not guaranteed in general, and
             // why this compares dump()s rather than the values directly)
-            assert(is_value_stable(json::from_bjdata(json::to_bjdata(j2, false, false)), j2));
-            assert(is_value_stable(json::from_bjdata(json::to_bjdata(j3, true, false)), j3));
-            assert(is_value_stable(json::from_bjdata(json::to_bjdata(j4, true, true)), j4));
+            assert(same_value(json::from_bjdata(json::to_bjdata(j2, false, false)), j2));
+            assert(same_value(json::from_bjdata(json::to_bjdata(j3, true, false)), j3));
+            assert(same_value(json::from_bjdata(json::to_bjdata(j4, true, true)), j4));
         }
         catch (const json::parse_error&)
         {

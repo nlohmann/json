@@ -10,11 +10,14 @@
 This file implements a driver for American Fuzzy Lop (afl-fuzz). It relies on
 an implementation of the `LLVMFuzzerTestOneInput` function which processes a
 passed byte array.
+
+The input is read with `read` rather than from `std::cin`: in persistent mode, a
+stream keeps its end-of-file state, so every input but the first would be empty.
 */
 
 #include <vector>    // for vector
 #include <cstdint>   // for uint8_t
-#include <iostream>  // for cin
+#include <unistd.h>  // for read, ssize_t, STDIN_FILENO
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size);
 
@@ -26,10 +29,11 @@ int main()
 #endif
         // copy stdin to byte vector
         std::vector<uint8_t> vec;
-        char c = 0;
-        while (std::cin.get(c))
+        uint8_t buffer[4096];
+        ssize_t count = 0;
+        while ((count = read(STDIN_FILENO, buffer, sizeof(buffer))) > 0)
         {
-            vec.push_back(static_cast<uint8_t>(c));
+            vec.insert(vec.end(), buffer, buffer + count);
         }
 
         LLVMFuzzerTestOneInput(vec.data(), vec.size());
