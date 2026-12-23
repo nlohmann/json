@@ -68,6 +68,43 @@ bool can_be_unflattened(const Json& j)
     return true;
 }
 
+// whether the array indices in the keys of a value are small: unflatten() is
+// documented to fill arrays with null up to an index, so a short key with a
+// large index allocates gigabytes. The sum is limited rather than each index,
+// as a key can contain many of them. Every run of digits counts as an index.
+template<typename Json>
+bool has_small_indices(const Json& j)
+{
+    constexpr std::size_t limit = 100000;
+    std::size_t sum = 0;
+    for (const auto& element : j.items())
+    {
+        std::size_t index = 0;
+        for (const char c : element.key())
+        {
+            if (c >= '0' && c <= '9')
+            {
+                index = (index * 10) + static_cast<std::size_t>(c - '0');
+                if (index > limit)
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                sum += index;
+                index = 0;
+            }
+        }
+        sum += index;
+        if (sum > limit)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 template<typename Json>
 void check_flatten(const Json& a, const Json& b)
 {
@@ -88,12 +125,15 @@ void check_flatten(const Json& a, const Json& b)
         assert(flat.unflatten() == a);
     }
 
-    try
+    if (!b.is_object() || has_small_indices(b))
     {
-        // most values are not a flattened value and are rejected
-        static_cast<void>(b.unflatten());
+        try
+        {
+            // most values are not a flattened value and are rejected
+            static_cast<void>(b.unflatten());
+        }
+        catch (const typename Json::exception&) {} // NOLINT(bugprone-empty-catch)
     }
-    catch (const typename Json::exception&) {} // NOLINT(bugprone-empty-catch)
 }
 
 template<typename Json>
