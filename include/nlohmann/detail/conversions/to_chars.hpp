@@ -1460,13 +1460,14 @@ char* write_positive_grisu2(char* first, const char* last, FloatType value)
     return format_buffer(first, len, decimal_exponent, kMinExp, kMaxExp);
 }
 
-/// a positive finite binary64 number: the shortest digits (Zmij), laid out by
+/// the magnitude of a finite binary64 number: the shortest digits (Zmij), laid out by
 /// write_shortest() (through a local buffer if [first, last) is shorter than
-/// the 41 bytes it may write)
+/// the 41 bytes it may write). Zmij takes the exponent and the significand
+/// from the bits of the value and does not look at the sign bit.
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive_zmij(char* first, const char* last, FloatType value)
+char* write_magnitude_zmij(char* first, const char* last, FloatType value)
 {
     static_assert(is_binary64<FloatType>::value,
                   "internal error: the conversion of Zmij needs IEEE 754 binary64 numbers");
@@ -1483,14 +1484,14 @@ char* write_positive_zmij(char* first, const char* last, FloatType value)
     return first + len;
 }
 
-/// a positive finite binary32 number: the shortest digits (Zmij), laid out by
+/// the magnitude of a finite binary32 number: the shortest digits (Zmij), laid out by
 /// format_buffer() as the digits of Grisu2 were (only the digits differ: Grisu2
 /// leaves out a decimal on the boundary of the rounding interval and may take
 /// the other one of two equally close decimals)
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive_zmij_binary32(char* first, const char* last, FloatType value)
+char* write_magnitude_zmij_binary32(char* first, const char* last, FloatType value)
 {
     static_assert(has_binary32_format<FloatType>(),
                   "internal error: this conversion of Zmij needs IEEE 754 binary32 numbers");
@@ -1521,41 +1522,41 @@ char* write_positive_zmij_binary32(char* first, const char* last, FloatType valu
     return format_buffer(first, len, decimal_exponent, -4, std::numeric_limits<FloatType>::digits10);
 }
 
-/// a positive finite float of a format without Zmij: Grisu2
+/// the magnitude of a finite float of a format without Zmij: Grisu2
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive(char* first, const char* last, FloatType value, std::integral_constant<int, 0> /*grisu2*/)
+char* write_magnitude(char* first, const char* last, FloatType value, std::integral_constant<int, 0> /*grisu2*/)
 {
-    return write_positive_grisu2(first, last, value);
+    return write_positive_grisu2(first, last, std::fabs(value));
 }
 
-/// a positive finite binary64 number: Zmij (as a long double has the format of
+/// the magnitude of a finite binary64 number: Zmij (as a long double has the format of
 /// a double here, its bits are those of the double of the same value)
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive(char* first, const char* last, FloatType value, std::integral_constant<int, 1> /*binary64*/)
+char* write_magnitude(char* first, const char* last, FloatType value, std::integral_constant<int, 1> /*binary64*/)
 {
-    return write_positive_zmij(first, last, value);
+    return write_magnitude_zmij(first, last, value);
 }
 
-/// a positive finite binary32 number: Zmij
+/// the magnitude of a finite binary32 number: Zmij
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive(char* first, const char* last, FloatType value, std::integral_constant<int, 2> /*binary32*/)
+char* write_magnitude(char* first, const char* last, FloatType value, std::integral_constant<int, 2> /*binary32*/)
 {
-    return write_positive_zmij_binary32(first, last, value);
+    return write_magnitude_zmij_binary32(first, last, value);
 }
 
-/// a positive finite float: Zmij for binary64 and binary32 numbers, Grisu2 otherwise
+/// the magnitude of a finite float: Zmij for binary64 and binary32 numbers, Grisu2 otherwise
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive(char* first, const char* last, FloatType value)
+char* write_magnitude(char* first, const char* last, FloatType value)
 {
-    return write_positive(first, last, value, float_conversion<FloatType> {});
+    return write_magnitude(first, last, value, float_conversion<FloatType> {});
 }
 
 }  // namespace dtoa_impl
@@ -1578,11 +1579,11 @@ char* to_chars(char* first, const char* last, FloatType value)
     JSON_ASSERT(std::isfinite(value));
 
     // Use signbit(value) instead of (value < 0) since signbit works for -0.
-    if (std::signbit(value))
-    {
-        value = -value;
-        *first++ = '-';
-    }
+    // The '-' is written in any case and kept only for a negative value (what
+    // follows overwrites it otherwise), so there is no branch on the sign.
+    // The value keeps its sign: write_magnitude() ignores it.
+    *first = '-';
+    first += static_cast<int>(std::signbit(value));
 
 #ifdef __GNUC__
     JSON_HEDLEY_DIAGNOSTIC_PUSH
@@ -1600,7 +1601,7 @@ char* to_chars(char* first, const char* last, FloatType value)
     JSON_HEDLEY_DIAGNOSTIC_POP
 #endif
 
-    return dtoa_impl::write_positive(first, last, value);
+    return dtoa_impl::write_magnitude(first, last, value);
 }
 
 }  // namespace detail
