@@ -103,10 +103,8 @@ std::string in_chunks(const T& v, const std::size_t size)
 {
     std::string buffer(size, '\0');
     std::string result;
-    nlohmann::detail::basic_json_writer<Json> w(buffer, [](void* context, const char* s, const std::size_t n)
-    {
-        static_cast<std::string*>(context)->append(s, n);
-    }, &result);
+    nlohmann::detail::output_string_adapter<char> sink(result);
+    nlohmann::detail::basic_json_writer<Json> w(buffer, sink);
     w.value(v);
     w.finish_sink();
     return result;

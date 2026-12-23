@@ -42294,6 +42294,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/meta/type_traits.hpp>
 
+// #include <nlohmann/detail/output/output_adapters.hpp>
+
 // #include <nlohmann/detail/output/text_at.hpp>
 
 // #include <nlohmann/detail/value_t.hpp>
@@ -42586,11 +42588,10 @@ class basic_json_writer
         m_pos = &m_out[0] + start;
     }
 
-    /// passes the output on to @a flush in chunks; @a buffer holds what is not
+    /// passes the output on to @a sink in chunks; @a buffer holds what is not
     /// passed on yet (at least the last two bytes, until finish_sink())
-    using flush_t = void (*)(void* context, const char* s, std::size_t n);
-    basic_json_writer(string_t& buffer, const flush_t flush, void* context)
-        : m_out(buffer), m_pos(&buffer[0]), m_flush(flush), m_context(context)
+    basic_json_writer(string_t& buffer, output_adapter_protocol<char>& sink)
+        : m_out(buffer), m_pos(&buffer[0]), m_sink(&sink)
     {}
 
     basic_json_writer(const basic_json_writer&) = delete;
@@ -42608,7 +42609,7 @@ class basic_json_writer
     /// pass on the rest of the output
     void finish_sink()
     {
-        m_flush(m_context, m_out.data(), static_cast<std::size_t>(m_pos - m_out.data()));
+        m_sink->write_characters(m_out.data(), static_cast<std::size_t>(m_pos - m_out.data()));
         m_pos = &m_out[0];
     }
 
@@ -42653,10 +42654,10 @@ private:
     JSON_HEDLEY_NEVER_INLINE char* grow(const char* p, const std::size_t n)
     {
         auto used = static_cast<std::size_t>(p - m_out.data());
-        if (m_flush != nullptr && can_flush(used))
+        if (m_sink != nullptr && can_flush(used))
         {
             const std::size_t k = used - 2;
-            m_flush(m_context, m_out.data(), k);
+            m_sink->write_characters(m_out.data(), k);
             m_out[0] = m_out[k];
             m_out[1] = m_out[k + 1];
             used = 2;
@@ -42709,8 +42710,7 @@ private:
 
     string_t& m_out;
     char* m_pos = nullptr;
-    flush_t m_flush = nullptr;
-    void* m_context = nullptr;
+    output_adapter_protocol<char>* m_sink = nullptr; ///< where full buffers go (none: the buffer is the output)
     base_start* m_base_start = nullptr;
 };
 
@@ -43318,10 +43318,8 @@ template<typename BasicJsonType, typename T>
 void write_value(const T& v, std::ostream& o, std::true_type /*supported*/)
 {
     typename BasicJsonType::string_t buffer(write_buffer_size, '\0');
-    basic_json_writer<BasicJsonType> w(buffer, [](void* context, const char* s, const std::size_t n)
-    {
-        static_cast<std::ostream*>(context)->write(s, static_cast<std::streamsize>(n));
-    }, &o);
+    output_stream_adapter<char> sink(o);
+    basic_json_writer<BasicJsonType> w(buffer, sink);
     w.value(v);
     w.finish_sink();
 }
