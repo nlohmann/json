@@ -1,0 +1,72 @@
+name: Clang Static Analyzer
+
+# analyze the library weekly; with every function of the headers, this takes too long for every pull request
+on:
+  schedule:
+    - cron: '17 2 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  ci_clang_analyze:
+    if: github.repository == 'nlohmann/json'
+    runs-on: ubuntu-26.04
+    container: silkeh/clang:22
+    timeout-minutes: 350
+    steps:
+      # do not install clang-tools: it replaces the image's /usr/bin/clang++; the image already contains scan-build
+      - name: Install git and unzip
+        run: apt-get update ; apt-get install -y git unzip
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get latest CMake and ninja
+        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
+      - name: Run CMake
+        run: cmake -S . -B build -DJSON_CI=On
+      - name: Build
+        run: cmake --build build --target ci_clang_analyze
+      - name: Upload the reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clang-analyzer-report
+          path: build/report
+          if-no-files-found: ignore
+
+  # Failed scheduled runs are easy to miss: open an issue, or point the open one to the latest run. This is a separate
+  # job, so that the job that runs third-party code has no write permissions.
+  report:
+    needs: [ci_clang_analyze]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Clang Static Analyzer reports problems
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          BODY="The weekly run of the Clang Static Analyzer failed. See the [latest failed run]($RUN_URL); if there are warnings, its artifact contains the reports. Please close this issue once the problem is fixed."
+          NUMBER=$(gh issue list --state open --author 'app/github-actions' --label CI --limit 100 --json number,title \
+            --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$NUMBER" ]; then
+            gh issue edit "$NUMBER" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --label CI --body "$BODY"
+          fi
