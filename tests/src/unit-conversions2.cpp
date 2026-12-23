@@ -24,6 +24,7 @@
 #include <nlohmann/json.hpp>
 using nlohmann::json;
 
+#include <cstdint>
 #include <deque>
 #include <forward_list>
 #include <list>
@@ -1008,6 +1009,13 @@ TEST_CASE("std::tuple elements are converted in order")
 #endif
 }
 #endif
+
+TEST_CASE("binary formats: big-endian integers (std::byteswap in C++23)")
+{
+    CHECK(json::from_msgpack(std::vector<std::uint8_t>({0xCD, 0x01, 0x02})) == json(0x0102));
+    CHECK(json::from_msgpack(std::vector<std::uint8_t>({0xCE, 0x01, 0x02, 0x03, 0x04})) == json(0x01020304));
+    CHECK(json::to_msgpack(json(0x0102)) == std::vector<std::uint8_t>({0xCD, 0x01, 0x02}));
+}
 
 #ifdef JSON_HAS_CPP_17
     #undef JSON_HAS_CPP_17
