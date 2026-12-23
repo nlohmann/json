@@ -1191,7 +1191,7 @@ JSON_HEDLEY_RETURNS_NON_NULL
 inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcept
 {
     const std::uint64_t sig = d.integral;
-    if (JSON_HEDLEY_UNLIKELY(sig < 100000000000000u || sig >= 10000000000000000u))
+    if (JSON_HEDLEY_UNLIKELY(sig < 100000000000000u))
     {
         // (subnormals)
         return d.has_digit ? write_decimal(first, (sig * 10) + d.digit, d.exponent) : write_decimal(first, sig, d.exponent + 1);

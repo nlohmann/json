@@ -9735,8 +9735,9 @@ class token_text_buffer
     {
         // nothing is allocated before the first character
         std::size_t size = m_data ? static_cast<std::size_t>(m_end - m_data.get()) : 0;
-        if (size + extra > limit() && size > head() + tail())
+        if (size + extra > limit())
         {
+            // (more than head() + tail() characters, as extra is at most tail())
             std::memmove(m_data.get() + head(), m_end - tail(), tail() * sizeof(CharType));
             m_end = m_data.get() + head() + tail();
             size = head() + tail();
@@ -21414,13 +21415,12 @@ class binary_reader
     read into the same byte array.
 
     @param[out] result  byte array the bytes are appended to
-    @param[in] inside_indefinite  whether the bytes belong to an indefinite-length string
 
     @return whether byte array creation completed
 
     @pre @a current is not EOF
     */
-    bool get_cbor_binary_chunk(binary_t& result, const bool inside_indefinite)
+    bool get_cbor_binary_chunk(binary_t& result)
     {
         switch (current)
         {
@@ -21475,7 +21475,7 @@ class binary_reader
 
             default:
             {
-                return last_byte_error(exception_id::invalid_string_or_size, "expected length specification (0x40-0x5B)", "binary", inside_indefinite ? "" : " or indefinite binary array type (0x5F)");
+                return last_byte_error(exception_id::invalid_string_or_size, "expected length specification (0x40-0x5B)", "binary", "");
             }
         }
     }
@@ -21522,7 +21522,7 @@ class binary_reader
                 return true;
             }
 
-            if (JSON_HEDLEY_UNLIKELY(!get_cbor_binary_chunk(result, indefinite)))
+            if (JSON_HEDLEY_UNLIKELY(!get_cbor_binary_chunk(result)))
             {
                 return false;
             }
@@ -22451,6 +22451,26 @@ class binary_reader
     }
 
     /*!
+    @brief reads the type and the data of a MessagePack extension
+
+    @param[in] len  number of bytes of the data
+    @param[out] result  created byte array, with the type as subtype
+
+    @return whether byte array creation completed
+    */
+    template<typename NumberType>
+    JSON_HEDLEY_ALWAYS_INLINE bool get_msgpack_ext(const NumberType len, binary_t& result)
+    {
+        std::int8_t subtype{};
+        if (!get_number(subtype) || !get_binary(len, result))
+        {
+            return false;
+        }
+        result.set_subtype(static_cast<std::uint8_t>(subtype));
+        return true;
+    }
+
+    /*!
     @brief reads a MessagePack byte array
 
     This function first reads starting bytes to determine the expected
@@ -22462,13 +22482,6 @@ class binary_reader
     */
     bool get_msgpack_binary(binary_t& result)
     {
-        // helper function to set the subtype
-        auto assign_and_return_true = [&result](std::int8_t subtype)
-        {
-            result.set_subtype(static_cast<std::uint8_t>(subtype));
-            return true;
-        };
-
         switch (current)
         {
             case 0xC4: // bin 8
@@ -22495,71 +22508,47 @@ class binary_reader
             case 0xC7: // ext 8
             {
                 std::uint8_t len{};
-                std::int8_t subtype{};
                 return get_number(len) &&
-                       get_number(subtype) &&
-                       get_binary(len, result) &&
-                       assign_and_return_true(subtype);
+                       get_msgpack_ext(len, result);
             }
 
             case 0xC8: // ext 16
             {
                 std::uint16_t len{};
-                std::int8_t subtype{};
                 return get_number(len) &&
-                       get_number(subtype) &&
-                       get_binary(len, result) &&
-                       assign_and_return_true(subtype);
+                       get_msgpack_ext(len, result);
             }
 
             case 0xC9: // ext 32
             {
                 std::uint32_t len{};
-                std::int8_t subtype{};
                 return get_number(len) &&
-                       get_number(subtype) &&
-                       get_binary(len, result) &&
-                       assign_and_return_true(subtype);
+                       get_msgpack_ext(len, result);
             }
 
             case 0xD4: // fixext 1
             {
-                std::int8_t subtype{};
-                return get_number(subtype) &&
-                       get_binary(1, result) &&
-                       assign_and_return_true(subtype);
+                return get_msgpack_ext(1, result);
             }
 
             case 0xD5: // fixext 2
             {
-                std::int8_t subtype{};
-                return get_number(subtype) &&
-                       get_binary(2, result) &&
-                       assign_and_return_true(subtype);
+                return get_msgpack_ext(2, result);
             }
 
             case 0xD6: // fixext 4
             {
-                std::int8_t subtype{};
-                return get_number(subtype) &&
-                       get_binary(4, result) &&
-                       assign_and_return_true(subtype);
+                return get_msgpack_ext(4, result);
             }
 
             case 0xD7: // fixext 8
             {
-                std::int8_t subtype{};
-                return get_number(subtype) &&
-                       get_binary(8, result) &&
-                       assign_and_return_true(subtype);
+                return get_msgpack_ext(8, result);
             }
 
             case 0xD8: // fixext 16
             {
-                std::int8_t subtype{};
-                return get_number(subtype) &&
-                       get_binary(16, result) &&
-                       assign_and_return_true(subtype);
+                return get_msgpack_ext(16, result);
             }
 
             default:           // LCOV_EXCL_LINE
@@ -28919,6 +28908,7 @@ class json_pointer
         /// @brief the index of the node of the prefix that ends at the slash (or the end) at @a prefix_size
         std::size_t walk(const char* data, std::size_t key_size, std::size_t prefix_size)
         {
+            JSON_ASSERT(prefix_size <= key_size);
             if (nodes.empty())
             {
                 nodes.emplace_back();
@@ -28943,7 +28933,7 @@ class json_pointer
             }
 
             // walk the tokens that are not walked yet
-            while (chain.back().end < prefix_size && chain.back().end < key_size)
+            while (chain.back().end < prefix_size)
             {
                 const std::size_t start = chain.back().end + 1;
                 const void* const slash = std::memchr(data + start, '/', key_size - start);
@@ -37161,8 +37151,7 @@ inline uint128_parts pow10(int k) noexcept
     const auto i = 2 * static_cast<std::size_t>(k - pow5_128_smallest_power);
     uint128_parts r{pow5_128()[i + 1], pow5_128()[i]};
     const std::uint64_t adjust = static_cast<unsigned>(k + 27) < 27u ? 1u : 0u;
-    r.high -= r.low < adjust ? 1u : 0u;
-    r.low -= adjust;
+    r.low -= adjust; // (no borrow: the low words of these entries are not 0)
     return r;
 }
 
@@ -38426,7 +38415,7 @@ JSON_HEDLEY_RETURNS_NON_NULL
 inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcept
 {
     const std::uint64_t sig = d.integral;
-    if (JSON_HEDLEY_UNLIKELY(sig < 100000000000000u || sig >= 10000000000000000u))
+    if (JSON_HEDLEY_UNLIKELY(sig < 100000000000000u))
     {
         // (subnormals)
         return d.has_digit ? write_decimal(first, (sig * 10) + d.digit, d.exponent) : write_decimal(first, sig, d.exponent + 1);

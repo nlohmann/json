@@ -1201,8 +1201,8 @@ class basic_json_document
         // unchanged
         // (the decoded strings of a loaded image stay in the image)
         const bool arena_in_use = d.base[1] == d.arena.data();
-        const bool shrink_arena = d.arena.capacity() > d.arena.size();
-        decltype(d.arena) arena(shrink_arena && arena_in_use ? d.arena : decltype(d.arena)());
+        const bool shrink_arena = arena_in_use && d.arena.capacity() > d.arena.size();
+        decltype(d.arena) arena(shrink_arena ? d.arena : decltype(d.arena)());
         // (edits link to the nodes of the index, which then stays in place)
         const bool shrink_nodes = d.nodes != d.inline_nodes && d.node_count != d.node_capacity && d.edits == nullptr;
         const bool into_header = d.node_count <= d.inline_capacity;
@@ -1223,10 +1223,7 @@ class basic_json_document
         if (shrink_arena)
         {
             d.arena.swap(arena);
-            if (arena_in_use)
-            {
-                d.base[1] = d.arena.data();
-            }
+            d.base[1] = d.arena.data();
         }
         if (d.indexes.capacity() > d.indexes.size())
         {
