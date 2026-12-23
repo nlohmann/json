@@ -31,6 +31,7 @@ int main()
         std::vector<uint8_t> vec;
         uint8_t buffer[4096];
         ssize_t count = 0;
+        // flawfinder: ignore (reads at most sizeof(buffer) bytes)
         while ((count = read(STDIN_FILENO, buffer, sizeof(buffer))) > 0)
         {
             vec.insert(vec.end(), buffer, buffer + count);
