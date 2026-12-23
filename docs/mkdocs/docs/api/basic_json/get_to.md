@@ -71,8 +71,10 @@ since `get_to()` is a `#!cpp const` member function.
    throw [`type_error.302`](../../home/exceptions.md#jsonexceptiontype_error302) if the type of the JSON value does not
    match, for instance if a string is converted to a number.
 2. Does not throw exceptions of its own; copying the value can throw `#!cpp std::bad_alloc`.
-3. As (1). In addition, throws [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) if the JSON
-   array has fewer than `N` elements.
+3. As (1) for the elements. In addition, throws
+   [`type_error.304`](../../home/exceptions.md#jsonexceptiontype_error304) if the JSON value is not an array, and
+   [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) if the JSON array has fewer than `N`
+   elements.
 
 ## Complexity
 
