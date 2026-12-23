@@ -27396,8 +27396,8 @@ class iter_impl // NOLINT(cppcoreguidelines-special-member-functions,hicpp-speci
             return &*m_it.array_iterator;
         }
 
-        // neither array nor object: a primitive value
-        if (JSON_HEDLEY_LIKELY(m_it.primitive_iterator.is_begin()))
+        // neither array nor object: a primitive value (null has no value to point to)
+        if (JSON_HEDLEY_LIKELY(m_object->m_data.m_type != value_t::null && m_it.primitive_iterator.is_begin()))
         {
             return m_object;
         }
