@@ -959,18 +959,19 @@ void grisu2(char* buf, int& len, int& decimal_exponent, FloatType value)
 @brief appends a decimal representation of e to buf
 @return a pointer to the element following the exponent.
 @pre -1000 < e < 1000
+@note always inlined: Clang otherwise calls it from write_decimal() and
+      write_shortest()
 */
 JSON_HEDLEY_NON_NULL(1)
 JSON_HEDLEY_RETURNS_NON_NULL
-inline char* append_exponent(char* buf, int e)
+JSON_HEDLEY_ALWAYS_INLINE char* append_exponent(char* buf, int e) noexcept
 {
-    JSON_ASSERT(e > -1000);
-    JSON_ASSERT(e <  1000);
+    JSON_ASSERT(e > -1000 && e < 1000);
 
     const int negative = static_cast<int>(e < 0);
     const auto k = static_cast<std::uint32_t>(e < 0 ? -e : e);
     const std::uint32_t hundreds = (k * 41u) >> 12u; // k / 100 (k is below 1000)
-    buf[0] = static_cast<char>('+' + negative * ('-' - '+'));
+    buf[0] = static_cast<char>('+' + (negative * ('-' - '+')));
     // Always print at least two digits in the exponent.
     // This is for compatibility with printf("%g").
     // The hundreds come first, and the other two digits after them: over
@@ -1163,24 +1164,13 @@ inline char* write_decimal(char* first, std::uint64_t digits, int exp) noexcept
         return first + (point >= len ? point + 2 : len + 1);
     }
 
-    // d.igitse+XX, with at least two exponent digits (as append_exponent())
+    // d.igitse+XX
     std::memcpy(first, s0, 16);
     std::memcpy(first + 2, s0 + 1, 16);
     first[1] = '.';
     char* const end = first + (k == 1 ? 1 : k + 1);
-    const int e = n - 1;
-    const int negative = static_cast<int>(e < 0);
-    const auto ea = e < 0 ? 0u - static_cast<unsigned>(e) : static_cast<unsigned>(e); // (unsigned: no signed overflow to assume)
-    const unsigned hundreds = (ea * 41u) >> 12u; // ea / 100 (ea is below 1024)
-    end[0] = 'e';
-    end[1] = static_cast<char>('+' + negative * ('-' - '+'));
-    // the hundreds, and the other two digits after them: over them if there are none
-    end[2] = static_cast<char>('0' + hundreds);
-    char* const last_two = end + 2 + static_cast<int>(hundreds != 0);
-    const auto& pair = digits_to_99()[ea - (hundreds * 100u)];
-    last_two[0] = pair[0];
-    last_two[1] = pair[1];
-    return last_two + 2;
+    *end = 'e';
+    return append_exponent(end + 1, n - 1);
 }
 
 /*!
@@ -1323,25 +1313,14 @@ inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcep
         first[18 - n] = s16;
         return first + 2 - n + len;
     }
-    // d.igitse+XX, with at least two exponent digits (as append_exponent())
+    // d.igitse+XX
     store_16(first + 1);
     first[17] = s16;
     first[0] = first_digit;
     first[1] = '.';
     char* const end = first + (len == 1 ? 1 : len + 1);
-    const int e = n - 1;
-    const int negative = static_cast<int>(e < 0);
-    const auto ea = e < 0 ? 0u - static_cast<unsigned>(e) : static_cast<unsigned>(e); // (unsigned: no signed overflow to assume)
-    const unsigned hundreds = (ea * 41u) >> 12u; // ea / 100 (ea is below 1024)
-    end[0] = 'e';
-    end[1] = static_cast<char>('+' + negative * ('-' - '+'));
-    // the hundreds, and the other two digits after them: over them if there are none
-    end[2] = static_cast<char>('0' + hundreds);
-    char* const last_two = end + 2 + static_cast<int>(hundreds != 0);
-    const auto& pair = digits_to_99()[ea - (hundreds * 100u)];
-    last_two[0] = pair[0];
-    last_two[1] = pair[1];
-    return last_two + 2;
+    *end = 'e';
+    return append_exponent(end + 1, n - 1);
 }
 
 /// the powers of ten up to 10^19 (all that fit in std::uint64_t)
