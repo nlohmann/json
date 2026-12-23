@@ -1029,6 +1029,7 @@ class json_pointer
         /// @brief the index of the node of the prefix that ends at the slash (or the end) at @a prefix_size
         std::size_t walk(const char* data, std::size_t key_size, std::size_t prefix_size)
         {
+            JSON_ASSERT(prefix_size <= key_size);
             if (nodes.empty())
             {
                 nodes.emplace_back();
@@ -1053,7 +1054,7 @@ class json_pointer
             }
 
             // walk the tokens that are not walked yet
-            while (chain.back().end < prefix_size && chain.back().end < key_size)
+            while (chain.back().end < prefix_size)
             {
                 const std::size_t start = chain.back().end + 1;
                 const void* const slash = std::memchr(data + start, '/', key_size - start);

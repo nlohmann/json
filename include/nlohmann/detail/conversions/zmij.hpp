@@ -128,8 +128,7 @@ inline uint128_parts pow10(int k) noexcept
     const auto i = 2 * static_cast<std::size_t>(k - pow5_128_smallest_power);
     uint128_parts r{pow5_128()[i + 1], pow5_128()[i]};
     const std::uint64_t adjust = static_cast<unsigned>(k + 27) < 27u ? 1u : 0u;
-    r.high -= r.low < adjust ? 1u : 0u;
-    r.low -= adjust;
+    r.low -= adjust; // (no borrow: the low words of these entries are not 0)
     return r;
 }
 

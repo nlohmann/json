@@ -1699,13 +1699,12 @@ class binary_reader
     read into the same byte array.
 
     @param[out] result  byte array the bytes are appended to
-    @param[in] inside_indefinite  whether the bytes belong to an indefinite-length string
 
     @return whether byte array creation completed
 
     @pre @a current is not EOF
     */
-    bool get_cbor_binary_chunk(binary_t& result, const bool inside_indefinite)
+    bool get_cbor_binary_chunk(binary_t& result)
     {
         switch (current)
         {
@@ -1760,7 +1759,7 @@ class binary_reader
 
             default:
             {
-                return last_byte_error(exception_id::invalid_string_or_size, "expected length specification (0x40-0x5B)", "binary", inside_indefinite ? "" : " or indefinite binary array type (0x5F)");
+                return last_byte_error(exception_id::invalid_string_or_size, "expected length specification (0x40-0x5B)", "binary", "");
             }
         }
     }
@@ -1807,7 +1806,7 @@ class binary_reader
                 return true;
             }
 
-            if (JSON_HEDLEY_UNLIKELY(!get_cbor_binary_chunk(result, indefinite)))
+            if (JSON_HEDLEY_UNLIKELY(!get_cbor_binary_chunk(result)))
             {
                 return false;
             }
@@ -2736,6 +2735,26 @@ class binary_reader
     }
 
     /*!
+    @brief reads the type and the data of a MessagePack extension
+
+    @param[in] len  number of bytes of the data
+    @param[out] result  created byte array, with the type as subtype
+
+    @return whether byte array creation completed
+    */
+    template<typename NumberType>
+    JSON_HEDLEY_ALWAYS_INLINE bool get_msgpack_ext(const NumberType len, binary_t& result)
+    {
+        std::int8_t subtype{};
+        if (!get_number(subtype) || !get_binary(len, result))
+        {
+            return false;
+        }
+        result.set_subtype(static_cast<std::uint8_t>(subtype));
+        return true;
+    }
+
+    /*!
     @brief reads a MessagePack byte array
 
     This function first reads starting bytes to determine the expected
@@ -2747,13 +2766,6 @@ class binary_reader
     */
     bool get_msgpack_binary(binary_t& result)
     {
-        // helper function to set the subtype
-        auto assign_and_return_true = [&result](std::int8_t subtype)
-        {
-            result.set_subtype(static_cast<std::uint8_t>(subtype));
-            return true;
-        };
-
         switch (current)
         {
             case 0xC4: // bin 8
@@ -2780,71 +2792,47 @@ class binary_reader
             case 0xC7: // ext 8
             {
                 std::uint8_t len{};
-                std::int8_t subtype{};
                 return get_number(len) &&
-                       get_number(subtype) &&
-                       get_binary(len, result) &&
-                       assign_and_return_true(subtype);
+                       get_msgpack_ext(len, result);
             }
 
             case 0xC8: // ext 16
             {
                 std::uint16_t len{};
-                std::int8_t subtype{};
                 return get_number(len) &&
-                       get_number(subtype) &&
-                       get_binary(len, result) &&
-                       assign_and_return_true(subtype);
+                       get_msgpack_ext(len, result);
             }
 
             case 0xC9: // ext 32
             {
                 std::uint32_t len{};
-                std::int8_t subtype{};
                 return get_number(len) &&
-                       get_number(subtype) &&
-                       get_binary(len, result) &&
-                       assign_and_return_true(subtype);
+                       get_msgpack_ext(len, result);
             }
 
             case 0xD4: // fixext 1
             {
-                std::int8_t subtype{};
-                return get_number(subtype) &&
-                       get_binary(1, result) &&
-                       assign_and_return_true(subtype);
+                return get_msgpack_ext(1, result);
             }
 
             case 0xD5: // fixext 2
             {
-                std::int8_t subtype{};
-                return get_number(subtype) &&
-                       get_binary(2, result) &&
-                       assign_and_return_true(subtype);
+                return get_msgpack_ext(2, result);
             }
 
             case 0xD6: // fixext 4
             {
-                std::int8_t subtype{};
-                return get_number(subtype) &&
-                       get_binary(4, result) &&
-                       assign_and_return_true(subtype);
+                return get_msgpack_ext(4, result);
             }
 
             case 0xD7: // fixext 8
             {
-                std::int8_t subtype{};
-                return get_number(subtype) &&
-                       get_binary(8, result) &&
-                       assign_and_return_true(subtype);
+                return get_msgpack_ext(8, result);
             }
 
             case 0xD8: // fixext 16
             {
-                std::int8_t subtype{};
-                return get_number(subtype) &&
-                       get_binary(16, result) &&
-                       assign_and_return_true(subtype);
+                return get_msgpack_ext(16, result);
             }
 
             default:           // LCOV_EXCL_LINE
