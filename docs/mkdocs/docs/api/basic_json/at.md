@@ -93,6 +93,9 @@ Strong exception safety: if an exception occurs, the original value stays intact
 4. Linear in the number of reference tokens of `ptr`; for each of them, logarithmic in the size of the object, or
    constant for an array.
 
+For [`ordered_json`](../ordered_json.md), looking up a key is linear in the size of the object, because
+[`ordered_map`](../ordered_map.md#complexity) searches all members.
+
 ## Notes
 
 !!! warning "Deprecation"
