@@ -814,10 +814,7 @@ class input_stream_adapter
 #if !JSON_DISABLE_STREAM_BULK_SCAN
         else
         {
-            // the consumed character is at gptr() - 1, unless the streambuf
-            // has no get area and returned it from uflow()
-            const char* const next = streambuf_access::get_ptr(sb);
-            after_refill(res, next != nullptr && next != streambuf_access::get_begin(sb));
+            after_refill(res, consumed_from_get_area(res));
         }
 #endif
         return res;
@@ -877,6 +874,21 @@ class input_stream_adapter
     }
 
 #if !JSON_PRECISE_STREAM_POSITION
+    // Whether character @a c, which the streambuf just returned from an
+    // exhausted get area, is the character before gptr(). It is after a
+    // refill. A streambuf may also return the character from uflow() without
+    // putting it into a get area: it then has no get area at all, or it
+    // leaves an exhausted one in place (e.g., a prefix that was peeked before
+    // the rest is forwarded from another source). The character before
+    // gptr() is then an older one; if it happens to equal @a c, tracking it
+    // there yields the same token.
+    bool consumed_from_get_area(std::char_traits<char>::int_type c) const
+    {
+        const char* const next = streambuf_access::get_ptr(sb);
+        return next != nullptr && next != streambuf_access::get_begin(sb)
+               && std::char_traits<char>::eq_int_type(std::char_traits<char>::to_int_type(*(next - 1)), c);
+    }
+
     // The streambuf has no get area (e.g., std::cin synchronized with stdio):
     // every character comes from uflow(), and the token is kept by value.
     JSON_HEDLEY_NEVER_INLINE std::char_traits<char>::int_type get_character_no_get_area()
@@ -906,8 +918,7 @@ class input_stream_adapter
             is->clear(is->rdstate() | std::ios::eofbit);
             return res;
         }
-        // the consumed character is at gptr() - 1
-        after_refill(res, streambuf_access::get_ptr(sb) != streambuf_access::get_begin(sb));
+        after_refill(res, consumed_from_get_area(res));
         return res;
     }
 #endif

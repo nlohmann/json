@@ -95,6 +95,48 @@ class chunked_streambuf : public std::streambuf
     std::size_t m_unbuffered;
 };
 
+#if !defined(JSON_NOEXCEPTION)
+// A streambuf that serves the first characters from a get area and the rest
+// from uflow() of another streambuf, without a get area: what a wrapper does
+// that peeked at the start of its source and forwards everything else. Once
+// the get area is exhausted, it stays in place, so the character before gptr()
+// is not the one uflow() returned last.
+class forwarding_streambuf : public std::streambuf
+{
+  public:
+    forwarding_streambuf(std::string head, const std::string& rest)
+        : m_head(std::move(head)), m_rest(rest)
+    {
+        if (!m_head.empty())
+        {
+            char* const begin = &m_head.front();
+            setg(begin, begin, begin + m_head.size());
+        }
+    }
+
+  protected:
+    int_type underflow() override
+    {
+        return m_rest.sgetc();
+    }
+
+    int_type uflow() override
+    {
+        if (gptr() < egptr())
+        {
+            const int_type c = traits_type::to_int_type(*gptr());
+            gbump(1);
+            return c;
+        }
+        return m_rest.sbumpc();
+    }
+
+  private:
+    std::string m_head;
+    std::stringbuf m_rest;
+};
+#endif // !defined(JSON_NOEXCEPTION)
+
 #if TEST_STREAM_BULK_SCAN
 // A streambuf that claims a get area of several gigabytes, of which only the
 // first bytes exist. It is only used to move the read position of the adapter,
@@ -131,12 +173,11 @@ enum class read_mode
     parse_lenient,   // json::parse(stream) with comments
 };
 
-// Read @a input from a chunked_streambuf and describe everything observable:
-// the values or the exception, the stream state after each value, and the
-// characters left in the stream.
-std::string observe(const std::string& input, std::size_t chunk_size, read_mode mode, std::size_t unbuffered = 0)
+// Read from @a buf and describe everything observable: the values or the
+// exception, the stream state after each value, and the characters left in the
+// stream.
+std::string observe(std::streambuf& buf, read_mode mode)
 {
-    chunked_streambuf buf(input, chunk_size, unbuffered);
     std::istream is(&buf);
     std::string result;
     for (int i = 0; i < 4; ++i)
@@ -174,6 +215,13 @@ std::string observe(const std::string& input, std::size_t chunk_size, read_mode 
         result += c;
     }
     return result;
+}
+
+// Read @a input from a chunked_streambuf and describe everything observable.
+std::string observe(const std::string& input, std::size_t chunk_size, read_mode mode, std::size_t unbuffered = 0)
+{
+    chunked_streambuf buf(input, chunk_size, unbuffered);
+    return observe(buf, mode);
 }
 
 // get area sizes that put every boundary everywhere in short inputs, plus one
@@ -266,6 +314,30 @@ TEST_CASE("parsing from a std::istream scans the get area in bulk")
                     CAPTURE(unbuffered)
                     CAPTURE(chunk_size)
                     CHECK(observe(input, chunk_size, read_mode::extract, unbuffered) == expected);
+                }
+            }
+        }
+    }
+
+    SECTION("results do not depend on an exhausted get area that stays in place")
+    {
+        // the first characters come from a get area, the rest from uflow()
+        // without one: the exhausted get area must not be taken for the place
+        // of the characters that follow (the "last read" token named the last
+        // character of the get area instead of the token)
+        const std::vector<read_mode> read_modes = {read_mode::extract, read_mode::parse, read_mode::parse_lenient};
+        for (const auto& input : corpus())
+        {
+            for (const read_mode mode : read_modes)
+            {
+                const std::string expected = observe(input, 0, mode);
+                for (std::size_t head = 0; head <= input.size(); ++head)
+                {
+                    CAPTURE(input)
+                    CAPTURE(head)
+                    CAPTURE(static_cast<int>(mode))
+                    forwarding_streambuf buf(input.substr(0, head), input.substr(head));
+                    CHECK(observe(buf, mode) == expected);
                 }
             }
         }
