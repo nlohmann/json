@@ -1471,7 +1471,7 @@ scan_number_done:
         // correctly rounded and independent of the locale; other long double
         // formats use std::from_chars when available, otherwise the
         // locale-aware strtold.
-        if (convert_float_fast(num_begin, num_end, decimal_point_position, mantissa_end, value_float))
+        if (convert_float_fast(num_begin, num_end, decimal_point_position, mantissa_end, value_float, nearest))
         {
             return token_type::value_float;
         }
@@ -1690,7 +1690,7 @@ scan_number_done:
             value_float = 0;
             return true;
         }
-        value_float = decimal_to_float<number_float_t>(s);
+        value_float = decimal_to_float<number_float_t>(s, nearest);
         return true;
     }
 
@@ -2570,6 +2570,9 @@ scan_number_done:
 
     /// whether comments should be ignored (true) or signaled as errors (false)
     const bool ignore_comments = false;
+
+    /// Check once per parse, not once per number.
+    const bool nearest = !DiscardValues && has_native_float_format<number_float_t>::value && rounds_to_nearest();
 
     /// the current character
     char_int_type current = char_traits<char_type>::eof();

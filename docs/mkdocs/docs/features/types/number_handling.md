@@ -88,8 +88,10 @@ flowchart TD
 
     - Numbers with a decimal digit or scientific notation are always stored as `#!c double`.
     - The number types can be changed, see [Template number types](#template-number-types). 
-    - The library converts integers and floating-point numbers itself, independent of the locale. Floating-point
-      numbers are correctly rounded (to nearest, ties to even). Only a `#!c long double` that is not IEEE 754 binary64
+    - The library converts integers and floating-point numbers itself, independent of the locale. It rounds
+      binary32 and binary64 values to nearest, ties to even, regardless of the rounding mode set before parsing.
+      Keep the mode unchanged during a parse. Reading a number from a JSON view uses the same rounding rule.
+      Only a `#!c long double` that is not IEEE 754 binary64
       (e.g., the 80-bit x87 format) is converted with `#!cpp std::from_chars` where available, or else with
       [`std::strtold`](https://en.cppreference.com/w/cpp/string/byte/strtof). For that call, the library temporarily
       replaces the `.` with the decimal point of the current locale (which may be longer than one byte, e.g., in
@@ -97,6 +99,7 @@ flowchart TD
       parsing is undefined behavior of the C library, though. Before version 3.13.0, the conversion was realized by
       [`std::strtoull`](https://en.cppreference.com/w/cpp/string/byte/strtoul),
       [`std::strtoll`](https://en.cppreference.com/w/cpp/string/byte/strtol), and `std::strtod`, respectively.
+      The latter could follow the rounding mode set by the caller.
 
 !!! example "Examples"
 
