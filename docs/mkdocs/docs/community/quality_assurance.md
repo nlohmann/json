@@ -161,7 +161,8 @@ Note: Some modern features (like C++20 ranges or filesystem support) may be disa
 
 - [x] All public API functions are tested with a variety of arguments.
 - [x] The library is compiled and tested with different template arguments for number, string, array, and object types.
-- [x] Unit tests cover all lines of the code base.
+- [x] Every new line of code comes with a unit test. The goal is to cover 100% of the code base; see
+  [Coveralls](https://coveralls.io/github/nlohmann/json) for the current value.
 - [x] Every exception of the library is thrown in the test suite, and the error messages and exception ids are checked.
 
 !!! success "Requirement: Complete documentation"

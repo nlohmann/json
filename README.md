@@ -1236,7 +1236,7 @@ Though it's 2026 already, the support for C++11 is still a bit sparse. Currently
 - Microsoft Visual C++ 2017 / MSVC 19.16 (and possibly later)
 - Microsoft Visual C++ 2019 / MSVC 19.29 (and possibly later)
 - Microsoft Visual C++ 2022 / MSVC 19.44 (and possibly later)
-- Microsoft Visual C++ 2026 / MSVC 19.51 (and possibly later)
+- Microsoft Visual C++ 2026 / MSVC 19.52 (and possibly later)
 
 I would be happy to learn about other compilers/versions.
 
