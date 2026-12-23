@@ -24,94 +24,98 @@ Note: C++20 modules support may hit compiler-specific issues not covered by the 
 Note: Some modern features (like C++20 ranges or filesystem support) may be disabled on specific broken or incomplete toolchains even when standard feature-test macros indicate support. See [`JSON_HAS_RANGES`](../api/macros/json_has_ranges.md), [`JSON_HAS_RANGE_VIEW_CONVERSION`](../api/macros/json_has_range_view_conversion.md), and [`JSON_HAS_FILESYSTEM`](../api/macros/json_has_filesystem.md) for details on known exclusions.
 
 - [x] The library is compiled with 50+ different C++ compilers with different operating systems and platforms,
-  including the oldest versions known to compile the library.
+  including the oldest versions known to compile the library. Many Linux compilers run in containers; for the official
+  GCC and the Clang images, the table lists the system of the GitHub runner. Last updated in December 2026.
 
     ??? abstract "Compilers used in continuous integration"
       
         | Compiler                                     | Architecture | Operating System                  | CI        |
         |----------------------------------------------|--------------|-----------------------------------|-----------|
-        | AppleClang 16.0.0.16000026; Xcode 16         | arm64        | macOS 15.2 (Sequoia)              | GitHub    |
-        | AppleClang 16.0.0.16000026; Xcode 16.1       | arm64        | macOS 15.2 (Sequoia)              | GitHub    |
-        | AppleClang 16.0.0.16000026; Xcode 16.2       | arm64        | macOS 15.2 (Sequoia)              | GitHub    |
-        | AppleClang 17.0.0.17000013; Xcode 16.3       | arm64        | macOS 15.5 (Sequoia)              | GitHub    |
-        | AppleClang 17.0.0.17000013; Xcode 16.4       | arm64        | macOS 15.5 (Sequoia)              | GitHub    |
-        | AppleClang 17.0.0.17000319; Xcode 26.0.1     | arm64        | macOS 15.5 (Sequoia)              | GitHub    |
-        | AppleClang 17.0.0.17000404; Xcode 26.1.1     | arm64        | macOS 15.7.9 (Sequoia)            | GitHub    |
-        | AppleClang 17.0.0.17000603; Xcode 26.2       | arm64        | macOS 15.7.9 (Sequoia)            | GitHub    |
-        | AppleClang 17.0.0.17000604; Xcode 26.3       | arm64        | macOS 15.7.9 (Sequoia)            | GitHub    |
-        | AppleClang 21.0.0.21000099; Xcode 26.4.1     | arm64        | macOS 26.6.2 (Tahoe)              | GitHub    |
-        | AppleClang 21.0.0.21000101; Xcode 26.5       | arm64        | macOS 26.6.2 (Tahoe)              | GitHub    |
-        | AppleClang 21.0.0.21000101; Xcode 26.6       | arm64        | macOS 26.6.2 (Tahoe)              | GitHub    |
-        | Clang 3.4.2                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 3.5.2                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 3.6.2                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 3.7.1                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 3.8.1                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 3.9.1                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 4.0.1                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 5.0.2                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 6.0.1                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 7.1.0                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 8.0.1                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 9.0.1                                  | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 10.0.1                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
+        | AppleClang 16.0.0.16000026; Xcode 16         | arm64        | macOS 15.8.3 (Sequoia)            | GitHub    |
+        | AppleClang 16.0.0.16000026; Xcode 16.1       | arm64        | macOS 15.8.3 (Sequoia)            | GitHub    |
+        | AppleClang 16.0.0.16000026; Xcode 16.2       | arm64        | macOS 15.8.3 (Sequoia)            | GitHub    |
+        | AppleClang 17.0.0.17000013; Xcode 16.3       | arm64        | macOS 15.8.3 (Sequoia)            | GitHub    |
+        | AppleClang 17.0.0.17000013; Xcode 16.4       | arm64        | macOS 15.8.3 (Sequoia)            | GitHub    |
+        | AppleClang 17.0.0.17000319; Xcode 26.0.1     | arm64        | macOS 15.8.3 (Sequoia)            | GitHub    |
+        | AppleClang 17.0.0.17000404; Xcode 26.1.1     | arm64        | macOS 15.8.3 (Sequoia)            | GitHub    |
+        | AppleClang 17.0.0.17000603; Xcode 26.2       | arm64        | macOS 15.8.3 (Sequoia)            | GitHub    |
+        | AppleClang 17.0.0.17000604; Xcode 26.3       | arm64        | macOS 15.8.3 (Sequoia)            | GitHub    |
+        | AppleClang 21.0.0.21000099; Xcode 26.4.1     | arm64        | macOS 26.7.3 (Tahoe)              | GitHub    |
+        | AppleClang 21.0.0.21000101; Xcode 26.5       | arm64        | macOS 26.7.3 (Tahoe)              | GitHub    |
+        | AppleClang 21.0.0.21000101; Xcode 26.6       | arm64        | macOS 26.7.3 (Tahoe)              | GitHub    |
+        | Clang 3.4.2                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 3.5.2                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 3.6.2                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 3.7.1                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 3.8.1                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 3.9.1                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 4.0.1                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 5.0.2                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 6.0.1                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 7.1.0                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 8.0.1                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 9.0.1                                  | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 10.0.1                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
         | Clang 11.0.1 with GNU-like command-line      | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
-        | Clang 11.1.0                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
+        | Clang 11.1.0                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 12.0.1                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
         | Clang 12.0.1 with GNU-like command-line      | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
-        | Clang 12.0.1                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
+        | Clang 13.0.1                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
         | Clang 13.0.1 with GNU-like command-line      | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
-        | Clang 13.0.1                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 14.0.6                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
+        | Clang 14.0.6                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
         | Clang 14.0.6 with GNU-like command-line      | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
-        | Clang 15.0.7                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
+        | Clang 15.0.7                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
         | Clang 15.0.7 with GNU-like command-line      | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
-        | Clang 16.0.6                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
+        | Clang 16.0.6                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
         | Clang 16.0.6 with GNU-like command-line      | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
-        | Clang 17.0.6                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 18.1.8                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
+        | Clang 17.0.6                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 18.1.8                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
         | Clang 18.1.8 with GNU-like command-line      | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
+        | Clang 19.1.5 with MSVC-like command-line     | x86          | Windows Server 2022 (Build 20348) | GitHub    |
         | Clang 19.1.5 with MSVC-like command-line     | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
-        | Clang 19.1.7                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
+        | Clang 19.1.7                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
         | Clang 19.1.7 with GNU-like command-line      | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
-        | Clang 20.1.1                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
+        | Clang 20.1.8                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
         | Clang 20.1.8 with GNU-like command-line      | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
-        | Clang 21.1.8                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | Clang 22.1.8                                 | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
+        | Clang 21.1.8                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | Clang 22.1.8                                 | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
         | CUDA 11.8.0 (nvcc)                           | x86_64       | Ubuntu 22.04 LTS                  | GitHub    |
         | CUDA 12.1.1 (nvcc)                           | x86_64       | Ubuntu 22.04 LTS                  | GitHub    |
         | CUDA 12.6.3 (nvcc)                           | x86_64       | Ubuntu 22.04 LTS                  | GitHub    |
-        | Emscripten 4.0.6                             | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
+        | Emscripten 7.0.5                             | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
         | GNU 4.8.5                                    | x86_64       | Ubuntu 20.04 LTS                  | GitHub    |
         | GNU 4.9.3                                    | x86_64       | Ubuntu 20.04 LTS                  | GitHub    |
         | GNU 5.5.0                                    | x86_64       | Ubuntu 20.04 LTS                  | GitHub    |
         | GNU 6.4.0                                    | x86_64       | Ubuntu 20.04 LTS                  | GitHub    |
-        | GNU 7.5.0                                    | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 8.5.0                                    | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 9.3.0                                    | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 9.4.0                                    | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 9.5.0                                    | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 10.5.0                                   | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 11.4.0                                   | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 11.5.0                                   | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 12.2.0 (MinGW-W64 i686-ucrt-posix-dwarf) | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
+        | GNU 7.5.0                                    | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | GNU 8.5.0                                    | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | GNU 9.5.0                                    | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | GNU 10.5.0                                   | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | GNU 11.5.0                                   | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | GNU 12.2.0 (MinGW-W64 i686-ucrt-posix-dwarf) | x86          | Windows Server 2022 (Build 20348) | GitHub    |
         | GNU 12.2.0 (MinGW-W64 x86_64-ucrt-posix-seh) | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
-        | GNU 12.4.0                                   | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 13.3.0                                   | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 14.2.0                                   | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 15.1.0                                   | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 16.2.0                                   | x86_64       | Ubuntu 22.04.1 LTS                | GitHub    |
-        | GNU 16.1.0                                   | arm64        | Ubuntu 24.04                      | GitHub    |
+        | GNU 12.5.0                                   | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | GNU 13.3.0                                   | x86_64       | Ubuntu 24.04 LTS                  | GitHub    |
+        | GNU 13.5.0                                   | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | GNU 14.2.0 (cross compiler, run in QEMU)     | s390x        | Debian 13 (trixie)                | GitHub    |
+        | GNU 14.4.0                                   | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | GNU 15.2.0                                   | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | GNU 15.3.0                                   | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | GNU 16.2.0                                   | x86_64       | Ubuntu 26.04 LTS                  | GitHub    |
+        | GNU 16.2.0                                   | arm64        | Ubuntu 24.04 LTS                  | GitHub    |
         | icpc (ICC) 2021.10.0 20230609                | x86_64       | Ubuntu 22.04 LTS                  | GitHub    |
         | icpx (Intel oneAPI DPC++/C++) 2025.3.2       | x86_64       | Ubuntu 24.04 LTS                  | GitHub    |
         | nvc++ (NVIDIA HPC SDK) 25.5-0                | x86_64       | Ubuntu 22.04 LTS                  | GitHub    |
         | MSVC 19.0.24241.7                            | x86          | Windows 8.1                       | AppVeyor  |
+        | MSVC 19.0.24241.7                            | x86_64       | Windows 8.1                       | AppVeyor  |
         | MSVC 19.16.27035.0                           | x86          | Windows-10 (Build 14393)          | AppVeyor  |
-        | MSVC 19.29.30157.0                           | x86          | Windows-10 (Build 17763)          | AppVeyor  |
-        | MSVC 19.44.35207.0                           | arm64        | Windows 11 (Build 26200)          | GitHub    |
-        | MSVC 19.44.35214.0                           | x86          | Windows Server 2022 (Build 20348) | GitHub    |
-        | MSVC 19.44.35214.0                           | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
-        | MSVC 19.51.36231.0                           | x86          | Windows Server 2025 (Build 26100) | GitHub    |
-        | MSVC 19.51.36231.0                           | x86_64       | Windows Server 2025 (Build 26100) | GitHub    |
+        | MSVC 19.16.27035.0                           | x86_64       | Windows-10 (Build 14393)          | AppVeyor  |
+        | MSVC 19.29.30159.0                           | x86          | Windows-10 (Build 17763)          | AppVeyor  |
+        | MSVC 19.44.35230.0                           | x86          | Windows Server 2022 (Build 20348) | GitHub    |
+        | MSVC 19.44.35230.0                           | x86_64       | Windows Server 2022 (Build 20348) | GitHub    |
+        | MSVC 19.52.37032.0                           | arm64        | Windows 11 (Build 26200)          | GitHub    |
+        | MSVC 19.52.37032.0                           | x86          | Windows Server 2025 (Build 26100) | GitHub    |
+        | MSVC 19.52.37032.0                           | x86_64       | Windows Server 2025 (Build 26100) | GitHub    |
 
 - [x] The library is compiled with all C++ language revisions (C++11, C++14, C++17, C++20, C++23, and C++26) to detect
   and fix language deprecations early.
