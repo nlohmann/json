@@ -80,6 +80,23 @@ std::size_t sum_of(json_editable_view v)
     }
     return sum;
 }
+
+// a type that converts to a string view, but whose to_json() writes an object
+struct tagged_id
+{
+    std::string id;
+
+    operator json_editable_view::string_view_t() const // NOLINT(google-explicit-constructor,hicpp-explicit-conversions)
+    {
+        return {id.data(), id.size()};
+    }
+};
+
+void to_json(json& j, const tagged_id& value)
+{
+    j = json::object();
+    j["id"] = value.id;
+}
 } // namespace
 
 TEST_CASE("json_view modes")
@@ -284,6 +301,33 @@ TEST_CASE("json_view edits: views and values")
         d = json_editable_document::parse(R"({"a": 1, "b": 2, "a": 3})");
         CHECK(d.erase(d.root(), "a") == 2);
         CHECK(d.root().dump() == R"({"b":2})");
+    }
+
+    SECTION("types that convert to a string view")
+    {
+        json_editable_document d = json_editable_document::parse(R"({"list": []})");
+
+        // strings are stored as strings
+        d.set(d.root(), "literal", "a");
+        d.set(d.root(), "string", std::string("b"));
+        d.set(d.root(), "view", json_editable_view::string_view_t("c"));
+        const char* const pointer = "d";
+        d.set(d.root(), "pointer", pointer);
+
+        // a type with a to_json() becomes what its to_json() writes, as for
+        // json(value), even if it converts to a string view as well
+        const tagged_id id{"x"};
+        const json_editable_view::string_view_t id_view = id;
+        CHECK(std::string(id_view.data(), id_view.size()) == "x");
+        CHECK(json(id).is_object());
+        d.set(d.root(), "id", id);
+        d.push_back(d.root()["list"], id);
+        d.insert(d.root()["list"], 0, tagged_id{"y"});
+        CHECK(d.root()["id"] == json(id));
+        CHECK(d.root()["list"][0] == json(tagged_id{"y"}));
+        CHECK(d.root()["list"][1] == json(id));
+
+        CHECK(d.root().dump() == R"({"list":[{"id":"y"},{"id":"x"}],"literal":"a","string":"b","view":"c","pointer":"d","id":{"id":"x"}})");
     }
 
     SECTION("values from other documents")

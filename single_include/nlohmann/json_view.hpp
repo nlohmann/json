@@ -4505,7 +4505,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <cstring> // memmove
 #include <limits> // numeric_limits
 #include <string> // string, to_string
-#include <type_traits> // decay, enable_if, integral_constant, is_arithmetic, is_convertible, is_floating_point, is_same, is_signed
+#include <type_traits> // decay, enable_if, false_type, integral_constant, is_arithmetic, is_constructible, is_convertible, is_floating_point, is_pointer, is_same, is_signed, true_type
 #include <utility> // forward
 #include <vector> // vector
 
@@ -7088,6 +7088,25 @@ class editor
     template<typename J, view_mode M>
     struct is_view<basic_json_view<J, M>> : std::true_type {};
 
+    template<typename T>
+    struct is_std_string : std::false_type {};
+
+    template<typename Traits, typename Alloc>
+    struct is_std_string<std::basic_string<char, Traits, Alloc>> : std::true_type {};
+
+    /// Whether a value of type D is stored as the string its string view
+    /// shows: D converts to a string view and is a string type itself (a
+    /// std::string, a string view, a character pointer or array), or
+    /// BasicJsonType cannot be constructed from it. Any other type that
+    /// converts to a string view is encoded as BasicJsonType(x) is: its
+    /// to_json() decides what it becomes, and that need not be a string.
+    template<typename D, bool = std::is_convertible<const D&, string_view_t>::value>
+    struct is_string_value : std::false_type {};
+
+    template<typename D>
+    struct is_string_value<D, true> : disjunction<std::is_same<D, string_t>, std::is_same<D, string_view_t>, is_std_string<D>, std::is_pointer<D>,
+        negation<std::is_constructible<BasicJsonType, const D&>>> {};
+
     template<typename V>
     encoded encode(V&& v)
     {
@@ -7097,7 +7116,7 @@ class editor
                            std::is_same<D, std::nullptr_t>::value,
                            std::is_same<D, bool>::value,
                            std::is_arithmetic<D>::value,
-                           std::is_convertible<const D&, string_view_t>::value>::value> {});
+                           is_string_value<D>::value>::value> {});
     }
 
     /// a view of any document (copied; nothing is shared with it)
