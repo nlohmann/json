@@ -11,7 +11,7 @@
 #pragma once
 
 #include <array> // array
-#include <cmath>   // signbit, isfinite
+#include <cmath>   // fabs, signbit, isfinite
 #include <cstddef> // size_t
 #include <cstdint> // intN_t, uintN_t
 #include <cstring> // memcpy, memmove

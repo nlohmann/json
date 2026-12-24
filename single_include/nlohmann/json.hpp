@@ -36964,7 +36964,7 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 #include <array> // array
-#include <cmath>   // signbit, isfinite
+#include <cmath>   // fabs, signbit, isfinite
 #include <cstddef> // size_t
 #include <cstdint> // intN_t, uintN_t
 #include <cstring> // memcpy, memmove
@@ -37173,8 +37173,9 @@ struct binary_format
 using binary64_format = binary_format<52, 11>;
 using binary32_format = binary_format<23, 8>;
 
-/// The shortest decimal in the rounding interval of a positive finite number of
-/// the format Format given by its bits, the closest one if there are several
+/// The shortest decimal in the rounding interval of the magnitude of a finite
+/// number other than zero of the format Format given by its bits (the sign bit
+/// is ignored), the closest one if there are several
 /// (to_decimal of Zmij, which keeps the last digit apart: the 15 or 16 digits
 /// of a normal double before it, 6 or 7 of a float, can be converted without a
 /// multiplication by 10 first). As in Zmij, the same computation serves both
