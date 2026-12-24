@@ -123,8 +123,8 @@ If test coverage decreases, an automatic warning comment will be posted on the p
 coverage report as an artifact to the “Ubuntu” workflow.
 
 The line coverage is measured with GCC. The branch coverage is measured with Clang and counts the conditions in the
-source code; see [`tools/branch_coverage`](../tools/branch_coverage/README.md). The job `ci_test_branch_coverage` lists
-all outcomes that no test covers.
+source code; see [`tools/branch_coverage`](https://github.com/nlohmann/json/blob/develop/tools/branch_coverage/README.md).
+The job `ci_test_branch_coverage` lists all outcomes that no test covers.
 
 ### Update the documentation
 
