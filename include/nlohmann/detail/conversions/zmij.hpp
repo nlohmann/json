@@ -187,7 +187,7 @@ JSON_HEDLEY_ALWAYS_INLINE shortest_decimal to_shortest_of(std::uint64_t bits) no
     const auto raw_exp = static_cast<int>((bits >> Format::sig_bits) & Format::exp_mask);
     std::uint64_t bin_sig = bits & ((std::uint64_t{1} << Format::sig_bits) - 1);
     // a power of two has a narrower interval below (except the smallest normal)
-    const bool regular = bin_sig != 0 || raw_exp <= 1;
+    const bool regular = static_cast<bool>(bin_sig + (raw_exp <= 1));
     const int bin_exp = (raw_exp == 0 ? 1 : raw_exp) - Format::exp_offset;
     if (raw_exp != 0)
     {
