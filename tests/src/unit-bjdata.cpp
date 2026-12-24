@@ -2929,6 +2929,12 @@ TEST_CASE("BJData")
                 CHECK(out_single.at(0) == '{');
                 CHECK(json::from_bjdata(out_single) == j_single);
 
+                // the same below the smallest value of "single"
+                json const j_single_lowest = json({{"_ArrayType_", "single"}, {"_ArraySize_", {2, 1}}, {"_ArrayData_", {1.5, -1e40}}});
+                const auto out_single_lowest = json::to_bjdata(j_single_lowest);
+                CHECK(out_single_lowest.at(0) == '{');
+                CHECK(json::from_bjdata(out_single_lowest) == j_single_lowest);
+
                 // a double element that is finite and within the range of "single"
                 // but is not exactly representable as a float, so narrowing it would
                 // silently round it (0.1 is read back as 0.10000000149011612); this,
