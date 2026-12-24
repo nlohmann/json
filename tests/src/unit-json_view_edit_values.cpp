@@ -88,7 +88,7 @@ struct tagged_id
 
     operator json_editable_view::string_view_t() const // NOLINT(google-explicit-constructor,hicpp-explicit-conversions)
     {
-        return json_editable_view::string_view_t(id);
+        return {id.data(), id.size()};
     }
 };
 
@@ -317,6 +317,8 @@ TEST_CASE("json_view edits: views and values")
         // a type with a to_json() becomes what its to_json() writes, as for
         // json(value), even if it converts to a string view as well
         const tagged_id id{"x"};
+        const json_editable_view::string_view_t id_view = id;
+        CHECK(std::string(id_view.data(), id_view.size()) == "x");
         CHECK(json(id).is_object());
         d.set(d.root(), "id", id);
         d.push_back(d.root()["list"], id);
