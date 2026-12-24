@@ -1891,10 +1891,10 @@ class binary_writer
     @brief Writes the BSON document entry with key @a name for @a j, which is
            neither an object nor an array, with the key and a fixed-size value
            (or the header of a string or binary value) in one reservation
-    @return whether the entry was written; false for a discarded value, a
-            string or binary value whose length does not fit the length
-            field, or a binary value with subtype 0x02, in which case nothing
-            was written
+    @return whether the entry was written; false for a discarded value or a
+            binary value with subtype 0x02, in which case nothing was written
+    @pre    the length of a string or binary value fits the length field:
+            @ref bson_entry_fits or @ref calc_bson_sizes checked it
     @pre    @a name is at most bson_scalar_max_name_size characters long and is
             not changed by the error handler
     */
@@ -1936,10 +1936,7 @@ class binary_writer
         if (j.is_string())
         {
             const string_t& value = *j.m_data.m_value.string;
-            if (JSON_HEDLEY_UNLIKELY(!value_in_range_of<std::int32_t>(value.size() + 1ul)))
-            {
-                return false; // LCOV_EXCL_LINE (a string of 2 GiB or more)
-            }
+            JSON_ASSERT(value_in_range_of<std::int32_t>(value.size() + 1ul));
             out[0] = to_char_type(0x02);
             store_little_endian<std::int32_t>(p, static_cast<std::int32_t>(value.size() + 1ul));
             p += sizeof(std::int32_t);
@@ -1955,9 +1952,10 @@ class binary_writer
         if (j.is_binary())
         {
             const binary_t& value = *j.m_data.m_value.binary;
+            JSON_ASSERT(value_in_range_of<std::int32_t>(value.size()));
             // the old binary subtype 0x02 has an inner length that the single
             // reservation has no room for; write_bson_binary writes it
-            if (JSON_HEDLEY_UNLIKELY(!value_in_range_of<std::int32_t>(value.size()) || is_bson_old_binary(value)))
+            if (JSON_HEDLEY_UNLIKELY(is_bson_old_binary(value)))
             {
                 return false;
             }
