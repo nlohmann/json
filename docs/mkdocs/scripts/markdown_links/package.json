@@ -3,6 +3,10 @@
   "private": true,
   "description": "Check the links in the Markdown files outside docs/mkdocs (see link_check_markdowns in the Makefile)",
   "dependencies": {
+    "html-link-extractor": "file:./html-link-extractor",
     "markdown-link-check": "3.15.0"
+  },
+  "overrides": {
+    "html-link-extractor": "$html-link-extractor"
   }
 }
