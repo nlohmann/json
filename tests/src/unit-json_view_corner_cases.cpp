@@ -104,6 +104,13 @@ class wrong_size_buffer : public unknown_size_buffer
 
 TEST_CASE("json_view parser corner cases")
 {
+    SECTION("an input that ends right after an escape")
+    {
+        // check_as_json() parses a copy without a terminator, so that
+        // AddressSanitizer reports a read behind it
+        check_as_json("\"\\n");
+    }
+
     SECTION("every character after a backslash")
     {
         for (int c = 1; c < 128; ++c)

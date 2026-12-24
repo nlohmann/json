@@ -508,6 +508,9 @@ TEST_CASE("JSON pointers")
             CHECK_THROWS_WITH_AS(json({{"/list/0", 1}, {"/list/x", 2}}).unflatten(),
             "[json.exception.parse_error.109] parse error: array index 'x' is not a number", json::parse_error&);
 
+            // an index that would wrap to 1 in 64 bits
+            CHECK_THROWS_AS(json({{"/list/0", 1}, {"/list/18446744073709551617", 2}}).unflatten(), json::out_of_range&);
+
             // "-" is a valid reference token, so it is still reported as unresolved
             CHECK_THROWS_WITH_AS(json({{"/list/0", 1}, {"/list/-", 2}}).unflatten(),
             "[json.exception.out_of_range.404] unresolved reference token '-'", json::out_of_range&);

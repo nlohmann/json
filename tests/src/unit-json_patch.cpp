@@ -3098,6 +3098,13 @@ TEST_CASE("JSON patch - deep paths that share a part of the previous path")
         wrong.push_back({{"op", "test"}, {"path", path}, {"value", "other"}});
         CHECK_THROWS_AS(document.patch(wrong), json::other_error&);
     }
+
+    // a path without a leading slash after a deep path
+    const json invalid = {{{"op", "test"}, {"path", deep + "/x"}, {"value", 1}},
+        {{"op", "test"}, {"path", "x"}, {"value", 1}}
+    };
+    json _;
+    CHECK_THROWS_AS(_ = document.patch(invalid), json::parse_error&);
 }
 
 TEST_CASE("JSON patch - test compares objects regardless of the order of their members")
@@ -3122,7 +3129,9 @@ TEST_CASE("JSON patch - paths that are no plain look-up fail like the JSON point
     json document = {{"list", {1, 2, 3}}};
     for (const std::string path :
             {
-                "list", "/list/", "/list/1a", "/list/a", "/list/:", "/list/-1", "/list/1 ", "/list/01", "/list/3", "/list/1234567890123456789", "/list/99999999999999999999"
+                "list", "/list/", "/list/1a", "/list/a", "/list/:", "/list/-1", "/list/1 ", "/list/01", "/list/3", "/list/1234567890123456789", "/list/99999999999999999999",
+                // wraps to 1 in 64 bits
+                "/list/18446744073709551617"
             })
     {
         CAPTURE(path)
@@ -3139,5 +3148,14 @@ TEST_CASE("JSON patch - paths that are no plain look-up fail like the JSON point
         const json patch = {{{"op", "replace"}, {"path", path}, {"value", 1}}};
         CHECK_THROWS_WITH(document.patch(patch), expected.c_str());
     }
+}
+
+TEST_CASE("JSON patch - an invalid escape is no object key")
+{
+    // the object has a key that matches the unescaped path
+    const json document = {{"~", 1}};
+    const json patch = {{{"op", "replace"}, {"path", "/~"}, {"value", 2}}};
+    json _;
+    CHECK_THROWS_AS(_ = document.patch(patch), json::parse_error&);
 }
 #endif

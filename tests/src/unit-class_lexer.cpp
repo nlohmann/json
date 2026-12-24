@@ -2953,3 +2953,45 @@ TEST_CASE("serializer: dump_escaped() from a position in the string")
     serializer.flush();
     CHECK(result == "def\\n");
 }
+
+TEST_CASE("lexer: an input range is not read past its end")
+{
+    // the bytes behind the range would complete the value, so reading them
+    // would not be noticed by a sanitizer
+    SECTION("truncated literals and escapes are rejected")
+    {
+        for (const std::string text :
+                {"true", "false", "null", R"("\u1234")"
+                })
+        {
+            CAPTURE(text)
+            for (std::size_t length = 1; length < text.size(); ++length)
+            {
+                CAPTURE(length)
+                const char* const first = text.data();
+                CHECK_FALSE(json::accept(first, first + length));
+                json _;
+                CHECK_THROWS_AS(_ = json::parse(first, first + length), json::parse_error&);
+            }
+        }
+    }
+
+    SECTION("a number ends at the end of the range")
+    {
+        const std::string text = "1.5e+5";
+        const char* const first = text.data();
+        // comments are only skipped by the lexer, not by the contiguous parser
+        CHECK(json::parse(first, first + 1, nullptr, true, true) == json(1));
+        CHECK(json::parse(first, first + 3, nullptr, true, true) == json(1.5));
+        CHECK_FALSE(json::accept(first, first + 2, true));
+        CHECK_FALSE(json::accept(first, first + 4, true));
+        CHECK_FALSE(json::accept(first, first + 5, true));
+    }
+
+    SECTION("a number at the end of the memory")
+    {
+        // AddressSanitizer reports any read behind this buffer
+        const std::vector<char> buffer = {'1', '2'};
+        CHECK(json::parse(buffer.begin(), buffer.end(), nullptr, true, true) == json(12));
+    }
+}
