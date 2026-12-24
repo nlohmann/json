@@ -182,6 +182,17 @@ TEST_CASE("json_view comparison")
         CHECK(same(R"({"a": 1, "b": 2})", R"({"b": 2, "a": 1})"));
         CHECK(!same(R"({"a": 1})", R"({"a": 1, "b": 2})"));
         CHECK(!same("[1, 2]", "[2, 1]"));
+        // a number and a value of another type, not in a container
+        for (const char* other :
+                {"\"1\"", "true", "null", "[1]", "{}"
+                })
+        {
+            CAPTURE(other)
+            CHECK(!same("1", other));
+            CHECK(!same(other, "1"));
+            CHECK(!same("1.0", other));
+        }
+        CHECK(same("1", "1.0"));
         CHECK(!same("\"a\"", "\"b\""));
         CHECK(same("\"\\u00e9\"", "\"\xc3\xa9\""));
         CHECK(!same("null", "false"));
