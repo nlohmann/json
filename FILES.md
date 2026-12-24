@@ -18,6 +18,7 @@ The [GitHub Actions](https://docs.github.com/en/actions) workflows that build, t
 - `check_amalgamation.yml` — verify on pull requests and pushes to `develop` that the generated files (the single-header amalgamation in `single_include`, `BUILD.bazel`, and `nlohmann_json.natvis`) are up to date.
 - `comment_check_amalgamation.yml` — comment on a pull request when the amalgamation check failed.
 - `cifuzz.yml` — run short fuzzing sessions via [OSS-Fuzz CIFuzz](https://google.github.io/oss-fuzz/getting-started/continuous-integration/) on pull requests.
+- `clang_analyzer.yml` — analyze the library with the Clang Static Analyzer weekly, as this takes too long for every pull request. A failed scheduled run opens an issue.
 - `codeql-analysis.yml` — run [CodeQL](https://codeql.github.com) code scanning.
 - `flawfinder.yml` — run the [Flawfinder](https://dwheeler.com/flawfinder/) static analysis.
 - `semgrep.yml` — run [Semgrep](https://semgrep.dev) static analysis.

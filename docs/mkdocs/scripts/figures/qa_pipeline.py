@@ -50,8 +50,8 @@ LANES = [
     ]),
     ("Static analysis", ["push", "sched"], [
         "Clang-Tidy, Cppcheck, Infer",
-        "Clang Static Analyzer (52",
-        "checkers), IWYU, Codacy",
+        "Clang Static Analyzer (weekly),",
+        "IWYU, Codacy",
         "CodeQL, Semgrep, Flawfinder",
         "(also scheduled)",
     ]),
