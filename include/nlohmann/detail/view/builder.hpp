@@ -1247,7 +1247,7 @@ indent_done:
             // parse() rejects floats that overflow; only numbers whose magnitude
             // could reach the largest FloatType (1e308 for double, 1e38 for
             // float) need the conversion
-            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::int64_t>(int_digits) + exponent > std::numeric_limits<FloatType>::max_exponent10 - 8 && kind == node_kind::number_float))
+            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::int64_t>(int_digits) + exponent > std::numeric_limits<FloatType>::max_exponent10 - 8 && NLOHMANN_VIEW_ALWAYS(kind == node_kind::number_float))) // integers have at most 20 digits and no exponent
             {
                 if (builder::float_overflows(s, p))
                 {

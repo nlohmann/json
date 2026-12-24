@@ -2653,6 +2653,29 @@ JSON_HEDLEY_DIAGNOSTIC_POP
     #define JSON_ASSERT(x) assert(x)
 #endif
 
+// conditions that cannot fail unless there is a bug in this library: they are
+// always (never) true, but are still evaluated to be on the safe side; the test
+// suite and the fuzzers check them
+#if defined(JSON_TEST_CHECK_CONDITIONS)
+    // (not std::abort(), as MSVC would warn about unreachable code)
+    #include <csignal> // raise, SIGABRT
+    #include <cstdio> // fflush, puts
+    #define JSON_INTERNAL_ALWAYS(x) ((x) || (static_cast<void>(std::puts("error: not always true: " #x)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)), false))
+    #define JSON_INTERNAL_NEVER(x) ((x) && (static_cast<void>(std::puts("error: not always false: " #x)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)), true))
+#else
+    #define JSON_INTERNAL_ALWAYS(x) (x)
+    #define JSON_INTERNAL_NEVER(x) (x)
+#endif
+
+// case labels that are never reached unless there is a bug in this library: they
+// are listed for -Wswitch-enum and fall through to the next label; the argument
+// is the reason
+#if defined(JSON_TEST_CHECK_CONDITIONS)
+    #define JSON_INTERNAL_NEVER_CASE(reason) static_cast<void>(std::puts("error: reached a case that is never reached: " reason)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)); JSON_HEDLEY_FALL_THROUGH
+#else
+    #define JSON_INTERNAL_NEVER_CASE(reason) JSON_HEDLEY_FALL_THROUGH
+#endif
+
 // allow accessing some private functions (needed by the test suite)
 #if defined(JSON_TESTS_PRIVATE)
     #define JSON_PRIVATE_UNLESS_TESTED public
@@ -5756,7 +5779,7 @@ class exception : public std::exception
             const auto* parent = current->m_parent;
             if (parent->is_array())
             {
-                for (std::size_t i = 0; i < parent->m_data.m_value.array->size(); ++i)
+                for (std::size_t i = 0; JSON_INTERNAL_ALWAYS(i < parent->m_data.m_value.array->size()); ++i) // a parent has the child
                 {
                     if (&parent->m_data.m_value.array->operator[](i) == current)
                     {
@@ -5765,7 +5788,7 @@ class exception : public std::exception
                     }
                 }
             }
-            else if (parent->is_object())
+            else if (JSON_INTERNAL_ALWAYS(parent->is_object())) // a parent is an array or an object
             {
                 for (const auto& element : *parent->m_data.m_value.object)
                 {
@@ -5808,7 +5831,7 @@ class exception : public std::exception
     static std::string get_byte_positions(const BasicJsonType* leaf_element)
     {
         // a value-initialized iterator has no value (invalid_iterator.212)
-        if (leaf_element != nullptr && leaf_element->start_pos() != std::string::npos && leaf_element->end_pos() != std::string::npos)
+        if (leaf_element != nullptr && leaf_element->start_pos() != std::string::npos && JSON_INTERNAL_ALWAYS(leaf_element->end_pos() != std::string::npos)) // both positions are set together
         {
             return concat("(bytes ", std::to_string(leaf_element->start_pos()), "-", std::to_string(leaf_element->end_pos()), ") ");
         }
@@ -12379,7 +12402,7 @@ std::uint64_t digit_comparison(const char* first, const char* last, std::uint64_
     }
     if (p != last && *p == '.')
     {
-        for (++p; p != last && *p >= '0' && *p <= '9'; ++p)
+        for (++p; p != last && JSON_INTERNAL_ALWAYS(*p >= '0') && *p <= '9'; ++p) // only an exponent can follow the digits
         {
             significant = significant || *p != '0';
             if (significant)
@@ -16372,14 +16395,14 @@ scan_number_done:
         // chars_read_current_line == 0 can only mean the last get() read one
         if (position.chars_read_current_line == 0)
         {
-            if (position.lines_read > 0)
+            if (JSON_INTERNAL_ALWAYS(position.lines_read > 0)) // the line that ended was counted
             {
                 --position.lines_read;
             }
 
             // chars_read_before_newline counts the newline itself, which is the
             // character being ungotten, hence the -1
-            position.chars_read_current_line = (chars_read_before_newline > 0)
+            position.chars_read_current_line = JSON_INTERNAL_ALWAYS(chars_read_before_newline > 0) // counts the newline, too
                                                ? chars_read_before_newline - 1
                                                : 0;
         }
@@ -16613,9 +16636,9 @@ scan_number_done:
         // a pending unget of a real (non-EOF) character means that character
         // was consumed from the input but is not part of the token; EOF is
         // never consumed, so it must not be subtracted (mirrors unget())
-        const bool pending_real_unget = next_unget && current != char_traits<char_type>::eof();
-        const std::size_t stop = ia.get_consumed_count() - (pending_real_unget ? 1u : 0u);
-        if (JSON_HEDLEY_LIKELY(stop >= token_string_start))
+        const bool pending_real_unget = next_unget && JSON_INTERNAL_NEVER(current != char_traits<char_type>::eof()); // these adapters do not need unget() after a number
+        const std::size_t stop = ia.get_consumed_count() - (JSON_INTERNAL_NEVER(pending_real_unget) ? 1u : 0u);
+        if (JSON_HEDLEY_LIKELY(JSON_INTERNAL_ALWAYS(stop >= token_string_start))) // a token does not end before it starts
         {
             // only the beginning and the end of a long token are shown (see
             // get_token_string), so copy only these
@@ -19368,7 +19391,7 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
                 array.pop_back();
             }
         }
-        else if (parent.is_object())
+        else if (JSON_INTERNAL_ALWAYS(parent.is_object())) // a parent is an array or an object
         {
             auto& object = *parent.m_data.m_value.object;
             const auto it = object.find(key);
@@ -23864,6 +23887,8 @@ class binary_reader
                 return sax->number_float(parsed_float, number_text);
             }
             case token_type::uninitialized:
+            case token_type::literal_or_value:
+                JSON_INTERNAL_NEVER_CASE("not a result of scan()");
             case token_type::literal_true:
             case token_type::literal_false:
             case token_type::literal_null:
@@ -23876,7 +23901,6 @@ class binary_reader
             case token_type::value_separator:
             case token_type::parse_error:
             case token_type::end_of_input:
-            case token_type::literal_or_value:
             default:
                 return sax->parse_error(chars_read, number_string, parse_error::create(exception_id::invalid_high_precision_number, chars_read,
                                         exception_message(concat("invalid number text: ", number_lexer.get_token_string()), "high-precision number"), nullptr));
@@ -25668,11 +25692,12 @@ class parser
                         return syntax_error(*sax, exception_message(token_type::literal_or_value, "value"));
                     }
                     case token_type::uninitialized:
+                    case token_type::literal_or_value:
+                        JSON_INTERNAL_NEVER_CASE("not a result of scan()");
                     case token_type::end_array:
                     case token_type::end_object:
                     case token_type::name_separator:
                     case token_type::value_separator:
-                    case token_type::literal_or_value:
                     default: // the last token was unexpected
                     {
                         return syntax_error(*sax, exception_message(token_type::literal_or_value, "value"));
@@ -26194,7 +26219,7 @@ done:
     /// the result @a r of an event of the handler: false stops the parse
     bool report(const bool r) noexcept
     {
-        handler_stopped = handler_stopped || !r;
+        handler_stopped = JSON_INTERNAL_NEVER(handler_stopped) || !r; // nothing is reported after a rejected event
         return r;
     }
 
@@ -27983,7 +28008,7 @@ JSON_HEDLEY_ALWAYS_INLINE array_index_status parse_array_index(const StringType&
     if (!s.empty() && s.size() <= max_fast_digits)
     {
         SizeType acc = 0;
-        for (std::size_t i = 0; i < s.size(); ++i)
+        for (std::size_t i = 0; JSON_INTERNAL_ALWAYS(i < s.size()); ++i) // the last digit returns
         {
             const char c = s[i];
             if (JSON_HEDLEY_UNLIKELY(c < '0' || c > '9'))
@@ -28937,7 +28962,7 @@ class json_pointer
             {
                 const std::size_t start = chain.back().end + 1;
                 const void* const slash = std::memchr(data + start, '/', key_size - start);
-                const std::size_t end = slash == nullptr ? key_size : static_cast<std::size_t>(static_cast<const char*>(slash) - data);
+                const std::size_t end = JSON_INTERNAL_NEVER(slash == nullptr) ? key_size : static_cast<std::size_t>(static_cast<const char*>(slash) - data); // a prefix ends at a slash
                 step next;
                 next.node = child(chain.back().node, data + start, end - start);
                 next.end = end;
@@ -29313,7 +29338,7 @@ class json_pointer
 
         // resume from the deepest step that is also a prefix of this path
         std::size_t depth = 1;
-        if (cache.path != nullptr && !steps.empty() && steps[0].second == root)
+        if (cache.path != nullptr && JSON_INTERNAL_ALWAYS(!steps.empty() && steps[0].second == root)) // reset() clears both, and a patch has one root
         {
             const string_t& previous = *cache.path;
             if (JSON_HEDLEY_UNLIKELY(steps.size() > 16))
@@ -30423,13 +30448,14 @@ class json_pointer
                     an error situation, because primitive values may only occur as
                     a single value; that is, with an empty list of reference tokens.
                     */
+                    case detail::value_t::discarded:
+                        JSON_INTERNAL_NEVER_CASE("unflatten() rejects discarded values before");
                     case detail::value_t::string:
                     case detail::value_t::boolean:
                     case detail::value_t::number_integer:
                     case detail::value_t::number_unsigned:
                     case detail::value_t::number_float:
                     case detail::value_t::binary:
-                    case detail::value_t::discarded:
                     default:
                         JSON_THROW(detail::type_error::create(detail::exception_id::unflatten_invalid_value, "invalid value to unflatten", &result));
                 }
@@ -42127,7 +42153,7 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
                 default:
                 {
                     object = nullptr;  // silence warning, see #821
-                    if (JSON_HEDLEY_UNLIKELY(t == value_t::null))
+                    if (JSON_HEDLEY_UNLIKELY(JSON_INTERNAL_NEVER(t == value_t::null))) // null has a case of its own
                     {
                         detail::throw_literal<other_error>(detail::exception_id::internal_error, "961c151d2e87f2686a955a9be24d316f1362bf21 3.12.0", nullptr); // LCOV_EXCL_LINE
                     }
@@ -42944,6 +42970,7 @@ public:
 
             case value_t::object:
             case value_t::array:
+                JSON_INTERNAL_NEVER_CASE("the callers handle containers");
             case value_t::null:
             case value_t::discarded:
             default:
@@ -49051,6 +49078,7 @@ public:
 
                 case patch_operations::move:
                 case patch_operations::copy:
+                    JSON_INTERNAL_NEVER_CASE("the caller handles move and copy");
                 case patch_operations::invalid:
                 default:
                     return false;
@@ -50309,7 +50337,10 @@ struct formatter<nlohmann::NLOHMANN_BASIC_JSON_TPL, char> // NOLINT(cert-dcl58-c
 
 // clean up
 #undef JSON_ASSERT
+#undef JSON_INTERNAL_ALWAYS
 #undef JSON_INTERNAL_CATCH
+#undef JSON_INTERNAL_NEVER
+#undef JSON_INTERNAL_NEVER_CASE
 #undef JSON_INTERNAL_SERIALIZER_INLINE
 #undef JSON_THROW
 #undef JSON_PRIVATE_UNLESS_TESTED

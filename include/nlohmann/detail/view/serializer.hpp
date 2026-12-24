@@ -1408,7 +1408,7 @@ class view_serializer
         const unsigned zeros = last_zeros != 0 ? (static_cast<unsigned>(count_leading_zeros(last_zeros)) / 8) - 4
                                : 4 + (static_cast<unsigned>(count_leading_zeros(before_zeros)) / 8);
         const unsigned frac_digits = n.extra >> 8u;
-        return end - (zeros < frac_digits ? zeros : frac_digits - 1);
+        return end - (NLOHMANN_VIEW_ALWAYS(zeros < frac_digits) ? zeros : frac_digits - 1); // locate_token() leaves integral values to the full conversion
     }
 #endif
 

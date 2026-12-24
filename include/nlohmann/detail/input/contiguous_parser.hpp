@@ -359,7 +359,7 @@ done:
     /// the result @a r of an event of the handler: false stops the parse
     bool report(const bool r) noexcept
     {
-        handler_stopped = handler_stopped || !r;
+        handler_stopped = JSON_INTERNAL_NEVER(handler_stopped) || !r; // nothing is reported after a rejected event
         return r;
     }
 

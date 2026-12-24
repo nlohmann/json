@@ -236,12 +236,13 @@ class basic_json_view
             case value_t::array:
             case value_t::object:
                 return m_node->len;
+            case value_t::binary:
+                NLOHMANN_VIEW_NEVER_CASE("documents have no binary values");
             case value_t::string:
             case value_t::boolean:
             case value_t::number_integer:
             case value_t::number_unsigned:
             case value_t::number_float:
-            case value_t::binary:
             default:
                 return 1;
         }
@@ -258,12 +259,13 @@ class basic_json_view
             case value_t::array:
             case value_t::object:
                 return m_node->len == 0;
+            case value_t::binary:
+                NLOHMANN_VIEW_NEVER_CASE("documents have no binary values");
             case value_t::string:
             case value_t::boolean:
             case value_t::number_integer:
             case value_t::number_unsigned:
             case value_t::number_float:
-            case value_t::binary:
             default:
                 return false;
         }
@@ -1161,7 +1163,7 @@ class basic_json_document
     /// whether the document holds its own copy of the text
     bool owns_source() const noexcept
     {
-        return m_data && ((!m_data->owned.empty() && m_data->src == m_data->owned.data()) || !m_data->owned_image.empty());
+        return m_data && ((!m_data->owned.empty() && NLOHMANN_VIEW_ALWAYS(m_data->src == m_data->owned.data())) || !m_data->owned_image.empty()); // cleared when another text is read
     }
 
     /// number of index nodes (values plus object keys)

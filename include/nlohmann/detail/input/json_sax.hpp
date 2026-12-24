@@ -2293,7 +2293,7 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
                 array.pop_back();
             }
         }
-        else if (parent.is_object())
+        else if (JSON_INTERNAL_ALWAYS(parent.is_object())) // a parent is an array or an object
         {
             auto& object = *parent.m_data.m_value.object;
             const auto it = object.find(key);

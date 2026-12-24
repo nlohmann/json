@@ -725,7 +725,7 @@ std::uint64_t digit_comparison(const char* first, const char* last, std::uint64_
     }
     if (p != last && *p == '.')
     {
-        for (++p; p != last && *p >= '0' && *p <= '9'; ++p)
+        for (++p; p != last && JSON_INTERNAL_ALWAYS(*p >= '0') && *p <= '9'; ++p) // only an exponent can follow the digits
         {
             significant = significant || *p != '0';
             if (significant)

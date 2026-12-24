@@ -280,6 +280,29 @@
     #define JSON_ASSERT(x) assert(x)
 #endif
 
+// conditions that cannot fail unless there is a bug in this library: they are
+// always (never) true, but are still evaluated to be on the safe side; the test
+// suite and the fuzzers check them
+#if defined(JSON_TEST_CHECK_CONDITIONS)
+    // (not std::abort(), as MSVC would warn about unreachable code)
+    #include <csignal> // raise, SIGABRT
+    #include <cstdio> // fflush, puts
+    #define JSON_INTERNAL_ALWAYS(x) ((x) || (static_cast<void>(std::puts("error: not always true: " #x)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)), false))
+    #define JSON_INTERNAL_NEVER(x) ((x) && (static_cast<void>(std::puts("error: not always false: " #x)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)), true))
+#else
+    #define JSON_INTERNAL_ALWAYS(x) (x)
+    #define JSON_INTERNAL_NEVER(x) (x)
+#endif
+
+// case labels that are never reached unless there is a bug in this library: they
+// are listed for -Wswitch-enum and fall through to the next label; the argument
+// is the reason
+#if defined(JSON_TEST_CHECK_CONDITIONS)
+    #define JSON_INTERNAL_NEVER_CASE(reason) static_cast<void>(std::puts("error: reached a case that is never reached: " reason)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)); JSON_HEDLEY_FALL_THROUGH
+#else
+    #define JSON_INTERNAL_NEVER_CASE(reason) JSON_HEDLEY_FALL_THROUGH
+#endif
+
 // allow accessing some private functions (needed by the test suite)
 #if defined(JSON_TESTS_PRIVATE)
     #define JSON_PRIVATE_UNLESS_TESTED public

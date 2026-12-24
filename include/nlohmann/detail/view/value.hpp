@@ -78,12 +78,13 @@ NLOHMANN_VIEW_ALWAYS_INLINE T arithmetic_value(const document_data& d, const nod
             return static_cast<T>(float_value<typename BasicJsonType::number_float_t>(d, n));
         case value_t::boolean:
             return boolean_as<T>(d, n, rejects_boolean<T, BasicJsonType> {});
+        case value_t::binary:
+        case value_t::discarded:
+            NLOHMANN_VIEW_NEVER_CASE("documents have no binary or discarded values");
         case value_t::null:
         case value_t::object:
         case value_t::array:
         case value_t::string:
-        case value_t::binary:
-        case value_t::discarded:
         default:
             throw_type_error(error_site(&d, &n), exception_id::type_mismatch, "type must be number, but is ", value_type_name(static_cast<value_t>(n.kind)));
     }

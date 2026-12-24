@@ -1969,14 +1969,14 @@ scan_number_done:
         // chars_read_current_line == 0 can only mean the last get() read one
         if (position.chars_read_current_line == 0)
         {
-            if (position.lines_read > 0)
+            if (JSON_INTERNAL_ALWAYS(position.lines_read > 0)) // the line that ended was counted
             {
                 --position.lines_read;
             }
 
             // chars_read_before_newline counts the newline itself, which is the
             // character being ungotten, hence the -1
-            position.chars_read_current_line = (chars_read_before_newline > 0)
+            position.chars_read_current_line = JSON_INTERNAL_ALWAYS(chars_read_before_newline > 0) // counts the newline, too
                                                ? chars_read_before_newline - 1
                                                : 0;
         }
@@ -2210,9 +2210,9 @@ scan_number_done:
         // a pending unget of a real (non-EOF) character means that character
         // was consumed from the input but is not part of the token; EOF is
         // never consumed, so it must not be subtracted (mirrors unget())
-        const bool pending_real_unget = next_unget && current != char_traits<char_type>::eof();
-        const std::size_t stop = ia.get_consumed_count() - (pending_real_unget ? 1u : 0u);
-        if (JSON_HEDLEY_LIKELY(stop >= token_string_start))
+        const bool pending_real_unget = next_unget && JSON_INTERNAL_NEVER(current != char_traits<char_type>::eof()); // these adapters do not need unget() after a number
+        const std::size_t stop = ia.get_consumed_count() - (JSON_INTERNAL_NEVER(pending_real_unget) ? 1u : 0u);
+        if (JSON_HEDLEY_LIKELY(JSON_INTERNAL_ALWAYS(stop >= token_string_start))) // a token does not end before it starts
         {
             // only the beginning and the end of a long token are shown (see
             // get_token_string), so copy only these

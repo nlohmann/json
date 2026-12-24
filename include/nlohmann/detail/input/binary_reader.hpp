@@ -4148,6 +4148,8 @@ class binary_reader
                 return sax->number_float(parsed_float, number_text);
             }
             case token_type::uninitialized:
+            case token_type::literal_or_value:
+                JSON_INTERNAL_NEVER_CASE("not a result of scan()");
             case token_type::literal_true:
             case token_type::literal_false:
             case token_type::literal_null:
@@ -4160,7 +4162,6 @@ class binary_reader
             case token_type::value_separator:
             case token_type::parse_error:
             case token_type::end_of_input:
-            case token_type::literal_or_value:
             default:
                 return sax->parse_error(chars_read, number_string, parse_error::create(exception_id::invalid_high_precision_number, chars_read,
                                         exception_message(concat("invalid number text: ", number_lexer.get_token_string()), "high-precision number"), nullptr));

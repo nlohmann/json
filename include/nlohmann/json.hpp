@@ -651,7 +651,7 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
                 default:
                 {
                     object = nullptr;  // silence warning, see #821
-                    if (JSON_HEDLEY_UNLIKELY(t == value_t::null))
+                    if (JSON_HEDLEY_UNLIKELY(JSON_INTERNAL_NEVER(t == value_t::null))) // null has a case of its own
                     {
                         detail::throw_literal<other_error>(detail::exception_id::internal_error, "961c151d2e87f2686a955a9be24d316f1362bf21 3.12.0", nullptr); // LCOV_EXCL_LINE
                     }
@@ -1468,6 +1468,7 @@ public:
 
             case value_t::object:
             case value_t::array:
+                JSON_INTERNAL_NEVER_CASE("the callers handle containers");
             case value_t::null:
             case value_t::discarded:
             default:
@@ -7575,6 +7576,7 @@ public:
 
                 case patch_operations::move:
                 case patch_operations::copy:
+                    JSON_INTERNAL_NEVER_CASE("the caller handles move and copy");
                 case patch_operations::invalid:
                 default:
                     return false;
