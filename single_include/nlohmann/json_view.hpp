@@ -10587,22 +10587,9 @@ class view_serializer
     }
 
     /// a double as dump() writes it, at w (64 bytes of room)
-    static char* write_double_value_at(char* w, double x)
+    static char* write_double_value_at(char* w, double x) noexcept
     {
-        // (from the bits: without the checks of to_chars())
-        auto bits = bit_cast<std::uint64_t>(x);
-        if (NLOHMANN_VIEW_UNLIKELY((bits & 0x7FF0000000000000u) == 0x7FF0000000000000u))
-        {
-            return write_text_at(w, "null", 4);
-        }
-        *w = '-';
-        w += bits >> 63u;
-        bits &= ~(std::uint64_t{1} << 63u);
-        if (bits == 0)
-        {
-            return write_text_at(w, "0.0", 3);
-        }
-        return ::nlohmann::detail::dtoa_impl::write_shortest(w, ::nlohmann::detail::zmij::to_shortest(bits));
+        return ::nlohmann::detail::write_double_at(w, x);
     }
 
     /// as serializer::dump_float()
