@@ -167,6 +167,21 @@ const unsigned char* vector_plain_run_long(const unsigned char* p, const unsigne
 }
 #endif
 
+// The decisions of the CPU checks below are functions of their own, so that
+// the tests can check them with values that no CPU of the CI reports.
+
+/// whether CPUID leaf 1 exists (@a found) and its ECX reports SSSE3 (bit 9)
+constexpr bool ssse3_from(bool found, unsigned ecx1) noexcept
+{
+    return found && (ecx1 & (1u << 9u)) != 0;
+}
+
+/// the value that is kept for the answer of a CPU check (0: not asked yet)
+constexpr int cpu_state_of(bool supported) noexcept
+{
+    return supported ? 2 : 1;
+}
+
 #if JSON_SCAN_SSSE3_DISPATCH
 /// whether the CPU has SSSE3 (CPUID leaf 1, ECX bit 9)
 inline bool cpu_ssse3() noexcept
@@ -177,7 +192,7 @@ inline bool cpu_ssse3() noexcept
 #elif defined(_MSC_VER) && !defined(__clang__)
     std::array<int, 4> regs {{}};
     __cpuid(regs.data(), 1);
-    return (static_cast<unsigned>(regs[2]) & (1u << 9u)) != 0;
+    return ssse3_from(true, static_cast<unsigned>(regs[2])); // every x86-64 CPU has leaf 1
 #elif defined(__MINGW32__)
 #if !defined(__clang__) || __clang_major__ >= 6
     __builtin_cpu_init();
@@ -188,30 +203,70 @@ inline bool cpu_ssse3() noexcept
     unsigned ebx = 0;
     unsigned ecx = 0;
     unsigned edx = 0;
-    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & (1u << 9u)) != 0; // LCOV_EXCL_BR_LINE (depends on the CPU)
+    const bool found = __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0;
+    return ssse3_from(found, ecx);
 #endif
 }
 
-/// whether the CPU has SSSE3, asked once: the answer is kept in an atomic
-/// that is initialized at compile time, so that neither a guard of a local
-/// static nor a global constructor is needed (threads that ask at the same
-/// time all store the same answer)
+/// the answer of cpu_ssse3(), asked once (0: not asked yet, 1: no, 2: yes):
+/// an atomic that is initialized at compile time, so that neither a guard of a
+/// local static nor a global constructor is needed; the tests store 1 to check
+/// the portable UTF-8 check on CPUs with SSSE3, and 0 to ask again
+JSON_HEDLEY_ALWAYS_INLINE std::atomic<int>& cpu_ssse3_state() noexcept
+{
+    static std::atomic<int> known{0};
+    return known;
+}
+
+/// whether the CPU has SSSE3 (threads that ask at the same time all store the
+/// same answer)
 JSON_HEDLEY_ALWAYS_INLINE bool cpu_has_ssse3() noexcept
 {
-    static std::atomic<int> known{0}; // 0: not asked yet, 1: no, 2: yes
-    int state = known.load(std::memory_order_relaxed);
+    int state = cpu_ssse3_state().load(std::memory_order_relaxed);
     if (JSON_HEDLEY_UNLIKELY(state == 0))
     {
-        state = cpu_ssse3() ? 2 : 1; // LCOV_EXCL_BR_LINE (depends on the CPU)
-        known.store(state, std::memory_order_relaxed);
+        state = cpu_state_of(cpu_ssse3());
+        cpu_ssse3_state().store(state, std::memory_order_relaxed);
     }
     return state == 2;
 }
 #endif
 
-/// whether the CPU has AVX2 (CPUID leaf 7, EBX bit 5) and the OS saves the
-/// YMM registers (CPUID leaf 1, ECX bits 27 and 28; XCR0 bits 1 and 2); false
-/// where the library has no AVX2 code
+/*!
+@brief whether the answers of CPUID and XGETBV allow the AVX2 code
+
+The CPU has AVX2 (leaf 7, EBX bit 5) and the OS saves the YMM registers (leaf 1,
+ECX bits 27 and 28; XCR0 bits 1 and 2). Apart from cpu_avx2(), so that the
+tests can check it with any value.
+
+@param[in] max_leaf   the highest CPUID leaf; @a ebx7 is ignored below 7
+@param[in] ecx1       ECX of leaf 1
+@param[in] ebx7       EBX of leaf 7
+@param[in] read_xcr0  returns XCR0; only called if ECX bit 27 (OSXSAVE) is set,
+                      as XGETBV is an invalid instruction otherwise
+*/
+template<typename ReadXcr0>
+inline bool avx2_from(unsigned max_leaf, unsigned ecx1, unsigned ebx7, ReadXcr0 read_xcr0) noexcept
+{
+    return max_leaf >= 7
+           && (ecx1 & (3u << 27u)) == (3u << 27u)
+           && (read_xcr0() & 6u) == 6u
+           && (ebx7 & (1u << 5u)) != 0;
+}
+
+#if JSON_SCAN_AVX2_DISPATCH && !defined(__MINGW32__)
+/// XCR0, the register state that the OS saves
+inline unsigned read_xcr0() noexcept
+{
+    unsigned xcr0 = 0; // NOLINT(misc-const-correctness): written by the assembly
+    unsigned xcr0_high = 0; // NOLINT(misc-const-correctness)
+    __asm__ __volatile__("xgetbv" : "=a"(xcr0), "=d"(xcr0_high) : "c"(0)); // NOLINT(hicpp-no-assembler)
+    return xcr0;
+}
+#endif
+
+/// whether the CPU has AVX2 and the OS saves the YMM registers (see
+/// avx2_from()); false where the library has no AVX2 code
 inline bool cpu_avx2() noexcept
 {
 #if JSON_SCAN_AVX2_DISPATCH && defined(__MINGW32__)
@@ -224,19 +279,11 @@ inline bool cpu_avx2() noexcept
     unsigned ebx = 0;
     unsigned ecx = 0;
     unsigned edx = 0;
-    if (__get_cpuid_max(0, nullptr) < 7 || __get_cpuid(1, &eax, &ebx, &ecx, &edx) == 0 || (ecx & (3u << 27u)) != (3u << 27u)) // LCOV_EXCL_BR_LINE (depends on the CPU)
-    {
-        return false; // LCOV_EXCL_LINE (depends on the CPU)
-    }
-    unsigned xcr0 = 0; // NOLINT(misc-const-correctness): written by the assembly
-    unsigned xcr0_high = 0; // NOLINT(misc-const-correctness)
-    __asm__ __volatile__("xgetbv" : "=a"(xcr0), "=d"(xcr0_high) : "c"(0)); // NOLINT(hicpp-no-assembler)
-    if ((xcr0 & 6u) != 6u) // LCOV_EXCL_BR_LINE (depends on the operating system)
-    {
-        return false; // LCOV_EXCL_LINE (depends on the operating system)
-    }
-    __cpuid_count(7, 0, eax, ebx, ecx, edx);
-    return (ebx & (1u << 5u)) != 0;
+    const unsigned max_leaf = __get_cpuid_max(0, nullptr);
+    __get_cpuid(1, &eax, &ebx, &ecx, &edx);
+    const unsigned ecx1 = ecx;
+    __cpuid_count(7, 0, eax, ebx, ecx, edx); // no leaf 7 below max_leaf 7: ignored
+    return avx2_from(max_leaf, ecx1, ebx, read_xcr0);
 #else
     return false;
 #endif
@@ -257,7 +304,7 @@ JSON_HEDLEY_ALWAYS_INLINE bool cpu_has_avx2() noexcept
     int state = cpu_avx2_state().load(std::memory_order_relaxed);
     if (JSON_HEDLEY_UNLIKELY(state == 0))
     {
-        state = cpu_avx2() ? 2 : 1; // LCOV_EXCL_BR_LINE (depends on the CPU)
+        state = cpu_state_of(cpu_avx2());
         cpu_avx2_state().store(state, std::memory_order_relaxed);
     }
     return state == 2;

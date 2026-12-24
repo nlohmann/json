@@ -772,6 +772,38 @@ TEST_CASE("json_view builder: strings across vector blocks")
     }
 }
 
+TEST_CASE("json_view builder: CPU detection")
+{
+    CHECK(nlohmann::detail::view::ssse3_from(true, 1u << 9u));
+    CHECK_FALSE(nlohmann::detail::view::ssse3_from(true, ~(1u << 9u)));
+    CHECK_FALSE(nlohmann::detail::view::ssse3_from(false, 0xFFFFFFFFu));
+    CHECK(nlohmann::detail::view::cpu_state_of(true) == 2);
+    CHECK(nlohmann::detail::view::cpu_state_of(false) == 1);
+
+#if NLOHMANN_VIEW_SSSE3_DISPATCH
+    // the answer of the CPU check is kept
+    nlohmann::detail::view::cpu_ssse3_state().store(0);
+    CHECK(nlohmann::detail::view::cpu_has_ssse3() == nlohmann::detail::view::cpu_ssse3());
+    CHECK(nlohmann::detail::view::cpu_ssse3_state().load() == (nlohmann::detail::view::cpu_ssse3() ? 2 : 1));
+
+    // the portable UTF-8 check, as on a CPU without SSSE3
+    nlohmann::detail::view::cpu_ssse3_state().store(1);
+    for (const char* piece :
+            {"\xc3\xa9", "\xe3\x81\x82", "\xf0\x9f\x98\x80", "\xc3", "\xed\xa0\x80", "\x80", "\xff"
+            })
+    {
+        for (std::size_t length = 0; length <= 40; ++length)
+        {
+            const std::string run(length, 'x');
+            check_string(run + piece);
+            check_string(run + piece + run);
+            check_string(piece + run + piece);
+        }
+    }
+    nlohmann::detail::view::cpu_ssse3_state().store(0);
+#endif
+}
+
 TEST_CASE("json_view builder: fraction digits")
 {
     // The digits of a fraction are skipped 16 bytes at a time where there are

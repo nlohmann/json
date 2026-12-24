@@ -963,6 +963,21 @@ NLOHMANN_VIEW_ALWAYS_INLINE unsigned copy_plain_run16(const unsigned char* p, ch
 }
 #endif
 
+// The decisions of the CPU checks below are functions of their own, so that
+// the tests can check them with values that no CPU of the CI reports.
+
+/// whether CPUID leaf 1 exists (@a found) and its ECX reports SSSE3 (bit 9)
+constexpr bool ssse3_from(bool found, unsigned ecx1) noexcept
+{
+    return found && (ecx1 & (1u << 9u)) != 0;
+}
+
+/// the value that is kept for the answer of a CPU check (0: not asked yet)
+constexpr int cpu_state_of(bool supported) noexcept
+{
+    return supported ? 2 : 1;
+}
+
 #if NLOHMANN_VIEW_SSSE3_DISPATCH
 /// whether the CPU has SSSE3 (CPUID leaf 1, ECX bit 9)
 inline bool cpu_ssse3() noexcept
@@ -973,7 +988,7 @@ inline bool cpu_ssse3() noexcept
 #elif defined(_MSC_VER) && !defined(__clang__)
     std::array<int, 4> regs {{}};
     __cpuid(regs.data(), 1);
-    return (static_cast<unsigned>(regs[2]) & (1u << 9u)) != 0;
+    return ssse3_from(true, static_cast<unsigned>(regs[2])); // every x86-64 CPU has leaf 1
 #elif defined(__MINGW32__)
 #if !defined(__clang__) || __clang_major__ >= 6
     __builtin_cpu_init();
@@ -984,22 +999,30 @@ inline bool cpu_ssse3() noexcept
     unsigned ebx = 0;
     unsigned ecx = 0;
     unsigned edx = 0;
-    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & (1u << 9u)) != 0; // LCOV_EXCL_BR_LINE (depends on the CPU)
+    const bool found = __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0;
+    return ssse3_from(found, ecx);
 #endif
 }
 
-/// whether the CPU has SSSE3, asked once: the answer is kept in an atomic
-/// that is initialized at compile time, so that neither a guard of a local
-/// static nor a global constructor is needed (threads that ask at the same
-/// time all store the same answer)
+/// the answer of cpu_ssse3(), asked once (0: not asked yet, 1: no, 2: yes):
+/// an atomic that is initialized at compile time, so that neither a guard of a
+/// local static nor a global constructor is needed; the tests store 1 to check
+/// the portable UTF-8 check on CPUs with SSSE3, and 0 to ask again
+NLOHMANN_VIEW_ALWAYS_INLINE std::atomic<int>& cpu_ssse3_state() noexcept
+{
+    static std::atomic<int> known{0};
+    return known;
+}
+
+/// whether the CPU has SSSE3 (threads that ask at the same time all store the
+/// same answer)
 NLOHMANN_VIEW_ALWAYS_INLINE bool cpu_has_ssse3() noexcept
 {
-    static std::atomic<int> known{0}; // 0: not asked yet, 1: no, 2: yes
-    int state = known.load(std::memory_order_relaxed);
+    int state = cpu_ssse3_state().load(std::memory_order_relaxed);
     if (NLOHMANN_VIEW_UNLIKELY(state == 0))
     {
-        state = cpu_ssse3() ? 2 : 1; // LCOV_EXCL_BR_LINE (depends on the CPU)
-        known.store(state, std::memory_order_relaxed);
+        state = cpu_state_of(cpu_ssse3());
+        cpu_ssse3_state().store(state, std::memory_order_relaxed);
     }
     return state == 2;
 }
@@ -1316,7 +1339,7 @@ stop:
         }
 #if NLOHMANN_VIEW_VECTOR_UTF8
 #if NLOHMANN_VIEW_SSSE3_DISPATCH
-        if (NLOHMANN_VIEW_LIKELY(cpu_has_ssse3())) // LCOV_EXCL_BR_LINE (depends on the CPU)
+        if (NLOHMANN_VIEW_LIKELY(cpu_has_ssse3()))
 #endif
         {
             // non-ASCII: the vector check, out of line

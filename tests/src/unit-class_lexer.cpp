@@ -2061,6 +2061,69 @@ TEST_CASE("string scanning kernels")
     CHECK(nlohmann::detail::read_eight_bytes(reinterpret_cast<const char*>(bytes.data()) + 3) == 0x0B0A090807060504u);
 }
 
+TEST_CASE("CPU detection")
+{
+    // the decisions, with values that no CPU of the CI may report
+    using nlohmann::detail::avx2_from;
+    using nlohmann::detail::cpu_state_of;
+    using nlohmann::detail::ssse3_from;
+
+    CHECK(ssse3_from(true, 1u << 9u));
+    CHECK(ssse3_from(true, 0xFFFFFFFFu));
+    CHECK_FALSE(ssse3_from(true, 0u));
+    CHECK_FALSE(ssse3_from(true, ~(1u << 9u)));
+
+    CHECK_FALSE(ssse3_from(false, 0xFFFFFFFFu));
+
+    CHECK(cpu_state_of(true) == 2);
+    CHECK(cpu_state_of(false) == 1);
+
+    const unsigned osxsave = 1u << 27u;
+    const unsigned avx = 1u << 28u;
+    const unsigned avx2 = 1u << 5u;
+
+    // XGETBV must not be executed without OSXSAVE: count the reads of XCR0
+    int reads = 0;
+    const auto decide = [&reads](unsigned max_leaf, unsigned ecx1, unsigned ebx7, unsigned xcr0)
+    {
+        reads = 0;
+        return avx2_from(max_leaf, ecx1, ebx7, [&reads, xcr0]()
+        {
+            ++reads;
+            return xcr0;
+        });
+    };
+
+    CHECK(decide(7, osxsave | avx, avx2, 6));
+    CHECK(reads == 1);
+    CHECK(decide(0x20, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xE7));
+    CHECK(reads == 1);
+
+    // no leaf 7, no OSXSAVE, or no AVX
+    CHECK_FALSE(decide(6, osxsave | avx, avx2, 6));
+    CHECK(reads == 0);
+    CHECK_FALSE(decide(7, avx, avx2, 6));
+    CHECK(reads == 0);
+    CHECK_FALSE(decide(7, osxsave, avx2, 6));
+    CHECK(reads == 0);
+
+    // the OS does not save the XMM or the YMM registers
+    CHECK_FALSE(decide(7, osxsave | avx, avx2, 2));
+    CHECK_FALSE(decide(7, osxsave | avx, avx2, 4));
+    CHECK_FALSE(decide(7, osxsave | avx, avx2, 0));
+
+    // no AVX2
+    CHECK_FALSE(decide(7, osxsave | avx, ~avx2, 6));
+    CHECK(reads == 1);
+
+#if JSON_SCAN_SSSE3_DISPATCH
+    // the answer of the CPU check is kept
+    nlohmann::detail::cpu_ssse3_state().store(0);
+    CHECK(nlohmann::detail::cpu_has_ssse3() == nlohmann::detail::cpu_ssse3());
+    CHECK(nlohmann::detail::cpu_ssse3_state().load() == (nlohmann::detail::cpu_ssse3() ? 2 : 1));
+#endif
+}
+
 TEST_CASE("vector UTF-8 check with and without AVX2")
 {
     // on x86-64 CPUs with AVX2, the UTF-8 check takes 32 bytes per step; it
@@ -2148,6 +2211,16 @@ TEST_CASE("vector UTF-8 check with and without AVX2")
     {
         check_all();
     }
+
+#if JSON_SCAN_SSSE3_DISPATCH
+    SECTION("without SSSE3")
+    {
+        // the portable check, as on a CPU without SSSE3
+        nlohmann::detail::cpu_ssse3_state().store(1);
+        check_all();
+        nlohmann::detail::cpu_ssse3_state().store(0);
+    }
+#endif
 }
 
 TEST_CASE("find_ascii_copyable_run agrees with is_ascii_copyable for every byte")
