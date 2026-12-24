@@ -457,7 +457,7 @@ class file_input_adapter
             token_carry.append(token_segment, buffer_end());
             token_segment = nullptr;
         }
-        const auto res = getc_unlocked(m_file); // LCOV_EXCL_BR_LINE (getc_unlocked() can be a macro with branches)
+        const auto res = getc_unlocked(m_file);
         if (res == EOF)
         {
             current_in_buffer = false;

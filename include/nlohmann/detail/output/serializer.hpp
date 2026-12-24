@@ -2180,11 +2180,11 @@ class serializer
         // A thousands separator needs no handling: %g never groups digits.
         const auto* loc = std::localeconv();
         JSON_ASSERT(loc != nullptr);
-        const char* const decimal_point = (loc->decimal_point == nullptr) ? "" : loc->decimal_point; // LCOV_EXCL_BR_LINE (the C standard requires a decimal point)
+        const char* const decimal_point = decimal_point_or_default(loc->decimal_point);
         const std::size_t decimal_point_len = std::char_traits<char>::length(decimal_point);
 
         // convert decimal point to '.'
-        if ((decimal_point_len > 1) || (decimal_point_len == 1 && decimal_point[0] != '.')) // LCOV_EXCL_BR_LINE (the C standard requires a decimal point)
+        if (decimal_point_len > 1 || decimal_point[0] != '.')
         {
             const auto first = number_buffer.begin();
             const auto last = first + len;

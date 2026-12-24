@@ -1111,3 +1111,12 @@ TEST_CASE("json_view read() of inputs the check must accept")
     e.read(edited);
     CHECK(e.root().size() == 16);
 }
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("json_view builder: the number of nodes")
+{
+    using nlohmann::detail::view::check_node_limit;
+    CHECK_NOTHROW(check_node_limit(4, 5));
+    CHECK_THROWS_AS(check_node_limit(5, 5), std::bad_alloc&);
+}
+#endif

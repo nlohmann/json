@@ -1604,6 +1604,17 @@ TEST_CASE("json_view images: every field of every node damaged")
     }
     CHECK(accepted != 0);
 }
+
+TEST_CASE("json_view image: the size of a document")
+{
+    using nlohmann::detail::view::check_image_sizes;
+    constexpr std::uint64_t limit = nlohmann::detail::view::image_limit;
+    const char* const message = "[json.exception.out_of_range.416] images of 4 GiB or more are not supported by json_document";
+    CHECK_NOTHROW(check_image_sizes(limit - 1, limit - 1, limit - 1));
+    CHECK_THROWS_WITH_AS(check_image_sizes(limit, 0, 0), message, json::out_of_range&);
+    CHECK_THROWS_WITH_AS(check_image_sizes(0, limit, 0), message, json::out_of_range&);
+    CHECK_THROWS_WITH_AS(check_image_sizes(0, 0, limit), message, json::out_of_range&);
+}
 #endif
 
 #else

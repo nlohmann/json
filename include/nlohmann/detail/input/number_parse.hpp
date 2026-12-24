@@ -24,6 +24,7 @@
 #include <nlohmann/detail/bit_ops.hpp>
 #include <nlohmann/detail/input/pow5_table.hpp>
 #include <nlohmann/detail/macro_scope.hpp>
+#include <nlohmann/detail/string_utils.hpp>
 
 // std::from_chars lives in <charconv>, but being in C++17 mode does not
 // guarantee the header exists: GCC 7 sets __cplusplus to C++17 yet ships no
@@ -942,7 +943,7 @@ bool parse_float_from_chars(const char* first, const char* last, FloatType& out)
     // in C++14 mode, where <charconv> is not included.
 #if defined(JSON_HAS_CPP_17) && defined(__cpp_lib_to_chars)
     const auto result = std::from_chars(first, last, out);
-    return result.ec == std::errc() && result.ptr == last; // LCOV_EXCL_BR_LINE (the whole token is a number, so ptr is last)
+    return result.ec == std::errc() && result.ptr == last;
 #else
     static_cast<void>(first);
     static_cast<void>(last);
@@ -1019,7 +1020,7 @@ inline std::string get_decimal_point()
 {
     const auto* loc = localeconv();
     JSON_ASSERT(loc != nullptr);
-    return (loc->decimal_point == nullptr || *loc->decimal_point == '\0') ? "." : loc->decimal_point; // LCOV_EXCL_BR_LINE (the C standard requires a decimal point)
+    return decimal_point_or_default(loc->decimal_point);
 }
 
 /*!

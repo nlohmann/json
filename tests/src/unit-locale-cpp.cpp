@@ -706,3 +706,12 @@ TEST_CASE("convert_float_locale_aware")
 
     CHECK(std::setlocale(LC_NUMERIC, "C") != nullptr);
 }
+
+TEST_CASE("locale without a decimal point")
+{
+    // the C standard does not allow it, so no locale can be used to test it
+    using nlohmann::detail::decimal_point_or_default;
+    CHECK(std::string(decimal_point_or_default(nullptr)) == ".");
+    CHECK(std::string(decimal_point_or_default("")) == ".");
+    CHECK(std::string(decimal_point_or_default(",")) == ",");
+}

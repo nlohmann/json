@@ -61,6 +61,12 @@ inline bool little_endianness(int num = 1) noexcept
     return *reinterpret_cast<char*>(&num) == 1;
 }
 
+/// a + b, or the largest value if the sum is too large
+inline std::size_t saturated_add(const std::size_t a, const std::size_t b) noexcept
+{
+    return b > (std::numeric_limits<std::size_t>::max)() - a ? (std::numeric_limits<std::size_t>::max)() : a + b;
+}
+
 /*!
 @brief largest element count accepted for a UBJSON container of a valueless type
 
@@ -573,9 +579,7 @@ class binary_reader
         // the declared size bounds where the document ends: an embedded
         // document must end before the terminator of the document that contains it
         const auto unsigned_size = static_cast<std::size_t>(document_size);
-        const std::size_t document_end = unsigned_size > (std::numeric_limits<std::size_t>::max)() - document_start // LCOV_EXCL_BR_LINE (32-bit targets with more than 2 GiB of input only)
-                                         ? (std::numeric_limits<std::size_t>::max)()
-                                         : document_start + unsigned_size;
+        const std::size_t document_end = saturated_add(document_start, unsigned_size);
         if (JSON_HEDLEY_UNLIKELY(!container_stack.empty() && document_end >= container_stack.back().end_position))
         {
             return bson_document_size_error("document size ", document_size, " exceeds the size of the enclosing document");

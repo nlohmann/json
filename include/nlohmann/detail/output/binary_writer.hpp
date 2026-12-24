@@ -833,7 +833,7 @@ class binary_writer
         while (n != 0);
         std::reverse(result.begin(), result.end());
         return result;
-    } // LCOV_EXCL_LINE (exception cleanup only)
+    }
 
     /*!
     @brief the decimal digits of the integer @a n, with a leading '-' if it
@@ -860,7 +860,7 @@ class binary_writer
         }
         std::reverse(result.begin(), result.end());
         return result;
-    } // LCOV_EXCL_LINE (exception cleanup only)
+    }
 
     /*!
     @brief throws because the integer @a j is too large for @a format
@@ -2391,9 +2391,9 @@ class binary_writer
     {
         oa.write_character(to_char_type(0x00));
         const std::size_t size = oa.written() - pos;
-        if (JSON_HEDLEY_UNLIKELY(!value_in_range_of<std::int32_t>(size))) // LCOV_EXCL_BR_LINE (a document of 2 GiB or more)
+        if (JSON_HEDLEY_UNLIKELY(!value_in_range_of<std::int32_t>(size)))
         {
-            return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
+            return false;
         }
         const auto le_size = static_cast<std::uint32_t>(size);
         oa.overwrite(pos, is_little_endian ? le_size : byteswap(le_size)); // LCOV_EXCL_BR_LINE (big-endian targets only)
@@ -2420,9 +2420,9 @@ class binary_writer
     {
         const auto limit = static_cast<std::size_t>((std::numeric_limits<std::int32_t>::max)());
         const std::size_t written = oa.written() - start;
-        return written <= limit // LCOV_EXCL_BR_LINE (false only for documents of 2 GiB or more)
+        return written <= limit
                && entry_size <= limit - written
-               && open_containers <= limit - written - entry_size; // LCOV_EXCL_BR_LINE (see above)
+               && open_containers <= limit - written - entry_size;
     }
 
     /*!
@@ -2521,9 +2521,9 @@ class binary_writer
                     write_bson_array_fixed_entries(leaf);
                     if (leaf.index == nested->m_data.m_value.array->size())
                     {
-                        if (JSON_HEDLEY_UNLIKELY(!close_bson_container(nested_size_pos))) // LCOV_EXCL_BR_LINE (a document of 2 GiB or more)
+                        if (JSON_HEDLEY_UNLIKELY(!close_bson_container(nested_size_pos)))
                         {
-                            return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
+                            return false;
                         }
                         continue;
                     }
@@ -2536,9 +2536,9 @@ class binary_writer
                 continue;
             }
 
-            if (JSON_HEDLEY_UNLIKELY(!close_bson_container(current.size_slot))) // LCOV_EXCL_BR_LINE (a document of 2 GiB or more)
+            if (JSON_HEDLEY_UNLIKELY(!close_bson_container(current.size_slot)))
             {
-                return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
+                return false;
             }
             if (parents.empty())
             {
@@ -4412,7 +4412,7 @@ class binary_writer
             const auto dim = el.template get<std::uint64_t>();
             if (!value_in_range_of<std::size_t>(dim))
             {
-                return true; // LCOV_EXCL_LINE (size_t is narrower than 64 bits)
+                return true;
             }
             const auto dim_size = static_cast<std::size_t>(dim);
 

@@ -123,6 +123,29 @@ EXPECTED = [
 ]
 
 
+# GCC can report each of these lines as never executed; only those with a statement are gaps
+COMBINE_EXAMPLE = '''static int example(int i) noexcept
+{
+    if (i == 1)  // #statement
+    {
+        return 1;  // #statement
+    }
+    switch (i)  // #statement
+    {
+        case 2:
+            ++i;  // #statement
+            break;  // #statement
+        default:
+            call(i,  // #statement
+                 i);  // #statement
+    }
+    JSON_CATCH(...) {}  // #statement
+    return i;  // #statement
+} // the end of the function
+struct example_type;
+int executed();'''
+
+
 def call(function, **arguments):
     """Call a command of the script, and return its output and its error message."""
     output = io.StringIO()
@@ -195,6 +218,34 @@ class BranchCoverageTest(unittest.TestCase):
             f'{self.include}/example.hpp:', '  |  Branch (1:5): [True: 0, Folded]', '  |  Branch (2:5): [Folded, False: 3]',
             '  |  Branch (3:5): [True: 1.2k, False: 0]'])
         self.assertEqual(list(outcomes.values()), [[None, None], [None, True], [True, False]])
+
+    def test_combine(self):
+        """The result has the lines of one and the branches of the other tracefile, but no missed lines without a statement."""
+        path = self.write('include/example.hpp', COMBINE_EXAMPLE)
+        source = COMBINE_EXAMPLE.splitlines()
+        macros = self.write('include/macros.hpp', MACROS)
+        # no line was executed, except for the last one
+        lines = self.write('lines.info', '\n'.join(
+            ['TN:', f'SF:{path}', 'FNL:0,1', 'FNA:0,0,dropped', 'FNL:1,3', 'FNA:1,0,kept', 'FNF:2', 'FNH:0']
+            + [f'DA:{number},{int(number == len(source))}' for number in range(1, len(source) + 1)]
+            + ['BRDA:3,0,0,7', f'LF:{len(source)}', 'LH:1', 'end_of_record', '']))
+        branches = self.write('branches.info', '\n'.join(
+            [f'SF:{path}', 'DA:3,5', 'BRDA:3,0,0,1', 'MCDC:3,1,t,1,0,5', 'end_of_record',
+             f'SF:{macros}', 'BRDA:1,0,0,1', 'end_of_record', '']))
+        output = self.directory / 'coverage.info'
+
+        call(branch_coverage.combine, lines=lines, branches=branches, output=output)
+
+        example, only_branches = branch_coverage.records(output)
+        missed = [source[int(x[len('DA:'):-len(',0')]) - 1]
+                  for x in example if x.startswith('DA:') and x.endswith(',0')]
+        self.assertEqual(missed, [x for x in source if '// #statement' in x])
+        self.assertIn(f'DA:{len(source)},1', example)
+        self.assertIn(f'LF:{len(missed) + 1}', example)
+        self.assertIn('LH:1', example)
+        self.assertEqual([x for x in example if x.startswith(('BR', 'MC'))], ['BRDA:3,0,0,1', 'MCDC:3,1,t,1,0,5'])
+        self.assertEqual([x for x in example if x.startswith('FN')], ['FNL:1,3', 'FNA:1,0,kept'])
+        self.assertEqual(only_branches, [f'SF:{macros}', 'BRDA:1,0,0,1'])
 
     def test_check(self):
         """The check fails for each kind of gap, and only then."""

@@ -453,12 +453,10 @@ struct throwing_sax
         return true;
     }
 
-    // LCOV_EXCL_START (throw_parse_failure parses JSON only)
     bool binary(binary_t& /*unused*/)
     {
         return true;
     }
-    // LCOV_EXCL_STOP
 
     bool start_object(std::size_t /*unused*/)
     {
@@ -516,7 +514,6 @@ template<typename BasicJsonType>
     }
     throwing_sax<BasicJsonType> sax;
     const bool accepted = BasicJsonType::sax_parse(src, src + size, &sax, input_format_t::json, true, ignore_comments, ignore_trailing_commas);
-    // LCOV_EXCL_START (only if parse() accepts what the view rejects: a bug)
     static_cast<void>(accepted);
 
     position_t pos;
@@ -533,7 +530,6 @@ template<typename BasicJsonType>
     }
     pos.chars_read_current_line = off + 1 - line_start;
     NLOHMANN_VIEW_THROW(parse_error::create(exception_id::syntax_error, pos, "syntax error while parsing value", nullptr));
-    // LCOV_EXCL_STOP
 }
 
 }  // namespace view

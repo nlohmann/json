@@ -676,3 +676,27 @@ TEST_CASE("json_view: file without a position")
     CHECK(document.root().dump() == "[1,2]");
     static_cast<void>(std::fclose(file)); // NOLINT(cppcoreguidelines-owning-memory)
 }
+
+TEST_CASE("json_view corner cases: functions that no document needs")
+{
+    // parse_failure is thrown by a parser of JSON, which has no binary values
+    nlohmann::detail::view::throwing_sax<json> sax;
+    json::binary_t binary;
+    CHECK(sax.binary(binary));
+
+    // a view has no binary values
+    const json_document document = json_document::parse("1");
+    CHECK(nlohmann::detail::binary_value(document.root()).empty());
+}
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("json_view corner cases: an error that parse() does not find")
+{
+    // the view would report its own failure
+    const std::string text = "[\n1]";
+    nlohmann::detail::view::parse_failure failure;
+    failure.offset = 2;
+    CHECK_THROWS_WITH_AS(nlohmann::detail::view::throw_parse_failure<json>(failure, text.data(), text.size(), false, false),
+                         "[json.exception.parse_error.101] parse error at line 2, column 1: syntax error while parsing value", json::parse_error&);
+}
+#endif

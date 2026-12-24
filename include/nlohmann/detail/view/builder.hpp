@@ -68,6 +68,15 @@ struct parse_failure
     std::size_t offset = 0; ///< byte offset of the offending character
 };
 
+/// throw if an index of n nodes has no room for another one
+inline void check_node_limit(const std::uint64_t n, const std::uint64_t limit)
+{
+    if (NLOHMANN_VIEW_UNLIKELY(n >= limit))
+    {
+        document_data::throw_bad_alloc();
+    }
+}
+
 /// FloatType: the number_float_t of the document, whose overflow parse() rejects
 /// Store: false for accept(): the grammar, number, string and UTF-8 checks run as for parse(), but no node is written
 template<typename FloatType, bool Comments, bool TrailingCommas, bool NulIsEnd, bool Sentinel, bool Store>
@@ -197,12 +206,7 @@ class builder
     {
         // (n nodes are written; at the limit there is no room for another one)
         const std::uint64_t limit = document_data::max_nodes();
-        // LCOV_EXCL_START (a node array that fills the address space)
-        if (NLOHMANN_VIEW_UNLIKELY(n >= limit))
-        {
-            document_data::throw_bad_alloc();
-        }
-        // LCOV_EXCL_STOP
+        check_node_limit(n, limit);
         const std::uint64_t done = static_cast<std::uint64_t>(at - m_begin) + 1;
         const std::uint64_t guess = static_cast<std::uint64_t>(n) * static_cast<std::uint64_t>(m_end - m_begin + 1) / done;
         const std::uint64_t grown = guess + (guess / 4) + 64; // a variable: GCC calls a cast of the sum useless where std::uint64_t is std::size_t
