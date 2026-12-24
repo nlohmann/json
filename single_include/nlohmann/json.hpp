@@ -36330,10 +36330,9 @@ class binary_writer
                 {
                     out = encode_bon8_float(out, it->m_data.m_value.number_float);
                 }
-                else if (JSON_HEDLEY_UNLIKELY((it->m_data.m_type == value_t::number_unsigned
-                                               && !integer_fits_max<std::int64_t>(it->m_data.m_value.number_unsigned))
-                                              || (it->m_data.m_type == value_t::number_integer
-                                                  && !integer_fits<std::int64_t>(it->m_data.m_value.number_integer))))
+                else if (JSON_HEDLEY_UNLIKELY(it->m_data.m_type == value_t::number_unsigned
+                                              ? !integer_fits_max<std::int64_t>(it->m_data.m_value.number_unsigned)
+                                              : !integer_fits<std::int64_t>(it->m_data.m_value.number_integer)))
                 {
                     unencodable = true;
                     break;
@@ -42368,10 +42367,7 @@ public:
         // t must be value_t::array or value_t::object
         void destroy_container(value_t t) noexcept
         {
-            if (
-                (t == value_t::object && object == nullptr) ||
-                (t == value_t::array && array == nullptr)
-            )
+            if (t == value_t::object ? object == nullptr : array == nullptr)
             {
                 // not initialized (e.g., due to exception in the ctor)
                 return;
@@ -49747,7 +49743,7 @@ public:
             // everything below them, so doing that at every level would take
             // quadratic time in the nesting depth - equal ones yield no
             // operations anyway.
-            if ((!s.is_structured() || !t.is_structured()) && s == t)
+            if (!s.is_structured() && s == t)
             {
                 return;
             }

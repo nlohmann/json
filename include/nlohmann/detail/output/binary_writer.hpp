@@ -4826,10 +4826,9 @@ class binary_writer
                 {
                     out = encode_bon8_float(out, it->m_data.m_value.number_float);
                 }
-                else if (JSON_HEDLEY_UNLIKELY((it->m_data.m_type == value_t::number_unsigned
-                                               && !integer_fits_max<std::int64_t>(it->m_data.m_value.number_unsigned))
-                                              || (it->m_data.m_type == value_t::number_integer
-                                                  && !integer_fits<std::int64_t>(it->m_data.m_value.number_integer))))
+                else if (JSON_HEDLEY_UNLIKELY(it->m_data.m_type == value_t::number_unsigned
+                                              ? !integer_fits_max<std::int64_t>(it->m_data.m_value.number_unsigned)
+                                              : !integer_fits<std::int64_t>(it->m_data.m_value.number_integer)))
                 {
                     unencodable = true;
                     break;
