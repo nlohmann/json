@@ -8,6 +8,10 @@ false at least once, in any test and any template instance.
 Clang assigns a condition in the argument of a macro to the definition of the macro. The tests must therefore be built
 with an overlay of the headers without JSON_HEDLEY_LIKELY and similar macros.
 
+If the tests are built with -fcoverage-mcdc, the script also measures MC/DC (modified condition/decision coverage): for
+each condition in a decision with && or ||, two tests must differ in this condition and in the result of the decision,
+and all other conditions must have the same value or not be evaluated in one of the tests.
+
 An outcome is not counted if
 
 - the condition is constant in all template instances, e.g., the exit of `while (true)`,
@@ -21,6 +25,9 @@ An outcome is not counted if
 - its line is excluded with an LCOV_EXCL_LINE, LCOV_EXCL_BR_LINE, LCOV_EXCL_START/STOP, or LCOV_EXCL_BR_START/STOP
   comment.
 
+For MC/DC, a decision with JSON_INTERNAL_ALWAYS or similar macros is not counted either if it has the same result in all
+tests, as the macro then decides the result.
+
 Usage:
 
     branch_coverage.py overlay <directory>
@@ -30,15 +37,16 @@ Usage:
     branch_coverage.py report --output <tracefile> <directory>...
         Merge the profiles in the directories, print the missed outcomes, and write an lcov tracefile.
     branch_coverage.py combine --output <tracefile> <lines> <branches>
-        Write a tracefile with the lines of the first and the branches of the second tracefile. Missed lines without a
+        Write a tracefile with the lines of the first and the branches and conditions of the second tracefile. Missed lines without a
         statement, such as the signature of an inlined function, are removed.
     branch_coverage.py check <tracefile>
-        Print the missed lines and branches in a tracefile, and fail if there are any.
+        Print the missed lines, branches, and conditions in a tracefile, and fail if there are any.
 """
 
 import argparse
 import collections
 import concurrent.futures
+import itertools
 import json
 import os
 import pathlib
@@ -52,6 +60,11 @@ INCLUDE_DIR = pathlib.Path(__file__).resolve().parents[2] / 'include'
 IGNORED_FILES = {'nlohmann/thirdparty/hedley/hedley.hpp', 'nlohmann/thirdparty/hedley/hedley_undef.hpp'}
 
 BRANCH = re.compile(r'Branch \((\d+):(\d+)\): \[(Folded|True: [^,\]]+), (Folded|False: [^\]]+)\]')
+DECISION = re.compile(r'MC/DC Decision Region \((\d+):(\d+)\) to \((\d+):(\d+)\)')
+CONDITION = re.compile(r'\bCondition C(\d+) --> \((\d+):(\d+)\)')
+TEST_VECTOR = re.compile(r'\|\s+\d+ \{\s*(.*?)\s*=\s*([TF])\s*\}')
+CONDITION_PAIR = re.compile(r'\bC(\d+)-Pair: (?!constant folded)')
+OPERAND = re.compile(r'(&&|\|\|)[\s(!]*$')
 PREDICTION = re.compile(r'\b(JSON_HEDLEY|NLOHMANN_VIEW)_(UN)?LIKELY(?=\s*\()')
 PREDICTION_DEFINITION = re.compile(r'\s*#\s*define\s+(JSON_HEDLEY|NLOHMANN_VIEW)_(UN)?LIKELY\b')
 EXCLUDED_LINE = re.compile(r'LCOV_EXCL_(BR_)?LINE|\b(JSON|NLOHMANN_VIEW)_ASSERT\s*\('
@@ -94,29 +107,83 @@ def run(directory, command):
     os.execv(command[0], command)  # nosec B606
 
 
+class Decision:
+    """The conditions of a decision and the values they had in the tests."""
+
+    def __init__(self):
+        self.positions = {}  # from the number of a condition to its line and column
+        self.variable = set()  # the conditions that are not constant in all template instances
+        self.vectors = set()  # pairs of the values of all conditions and the result
+
+    def merge(self, other):
+        """Add the values of another test."""
+        self.positions.update(other.positions)
+        self.variable |= other.variable
+        self.vectors |= other.vectors
+
+    def is_shown(self, number):
+        """Return whether two tests show that a condition changes the result on its own."""
+        index = number - 1
+        for (left, left_result), (right, right_result) in itertools.combinations(self.vectors, 2):
+            if left_result != right_result and {left[index], right[index]} == {'T', 'F'} and all(
+                    a == b or '-' in (a, b) for i, (a, b) in enumerate(zip(left, right)) if i != index):
+                return True
+        return False
+
+
+def parse_decision(line, decision):
+    """Add a line of the description of a decision."""
+    match = CONDITION.search(line)
+    if match:
+        decision.positions[int(match.group(1))] = (int(match.group(2)), int(match.group(3)))
+        return
+    match = TEST_VECTOR.search(line)
+    if match:
+        decision.vectors.add((tuple(value.strip() for value in match.group(1).split(',')), match.group(2)))
+        return
+    match = CONDITION_PAIR.search(line)
+    if match:
+        decision.variable.add(int(match.group(1)))
+
+
 def parse_show(lines):
-    """Collect the outcomes in the output of `llvm-cov show`.
+    """Collect the outcomes and the decisions in the output of `llvm-cov show`.
 
     Returns a dictionary from (file, line, column) to a list with the state of the true and the false outcome: None if
-    it is folded in all template instances, otherwise whether it was taken.
+    it is folded in all template instances, otherwise whether it was taken; and a dictionary from (file, first line,
+    first column, last line, last column) to a Decision.
     """
     outcomes = {}
+    decisions = {}
+    decision = None
     file = None
     for line in lines:
         if line.startswith('/') and line.rstrip().endswith(':'):
             file = pathlib.Path(line.rstrip()[:-1]).resolve().relative_to(INCLUDE_DIR).as_posix()
             continue
+        match = DECISION.search(line)
+        if match:
+            check_file(file)
+            decision = decisions.setdefault((file, *map(int, match.groups())), Decision())
+            continue
         match = BRANCH.search(line)
         if match is None:
+            if decision is not None:
+                parse_decision(line, decision)
             continue
-        if file is None:
-            sys.exit('error: llvm-cov did not name the file; the test must cover more than one header')
+        check_file(file)
         states = [None if m == 'Folded' else m.split(': ')[1] != '0' for m in match.group(3, 4)]
         if None in states:
             # a constant: Clang does not always count its only outcome
             states = [state or None for state in states]
         merge(outcomes, {(file, int(match.group(1)), int(match.group(2))): states})
-    return outcomes
+    return outcomes, decisions
+
+
+def check_file(file):
+    """Fail if the file that the output of `llvm-cov show` describes is unknown."""
+    if file is None:
+        sys.exit('error: llvm-cov did not name the file; the test must cover more than one header')
 
 
 def merge(target, source):
@@ -129,7 +196,7 @@ def merge(target, source):
 
 
 def read_profiles(args, path_file):
-    """Return the outcomes of one test."""
+    """Return the outcomes and the decisions of one test."""
     binary = path_file.read_text(encoding='utf-8')
     name = path_file.name[:-len('.path')]
     raw = [str(p) for p in path_file.parent.glob(f'{name}.*.profraw')]
@@ -138,8 +205,8 @@ def read_profiles(args, path_file):
     data = path_file.with_name(f'{name}.profdata')
     subprocess.run([args.llvm_profdata, 'merge', '-sparse', *raw, '-o', data], check=True)  # nosec B603
     show = subprocess.run(  # nosec B603
-        [args.llvm_cov, 'show', binary, f'-instr-profile={data}', '--show-branches=count', '--show-line-counts=false',
-         '--show-instantiations=false', '--use-color=false', str(INCLUDE_DIR)],
+        [args.llvm_cov, 'show', binary, f'-instr-profile={data}', '--show-branches=count', '--show-mcdc',
+         '--show-line-counts=false', '--show-instantiations=false', '--use-color=false', str(INCLUDE_DIR)],
         check=True, stdout=subprocess.PIPE, encoding='utf-8', errors='replace')
     return parse_show(show.stdout.splitlines())
 
@@ -174,6 +241,41 @@ def exclude_labels(source, excluded):
             labels = []
 
 
+def conditions(decisions, excluded):
+    """Yield (line, column, whether it is shown) for each condition to be counted.
+
+    decisions is a list of the position and the Decision of all decisions of a file.
+    """
+    for (first_line, _, last_line, _), decision in decisions:
+        # Clang assigns the conditions in a macro to its definition
+        own = {number: position for number, position in decision.positions.items()
+               if first_line <= position[0] <= last_line}
+        if len(own) < len(decision.positions) and len({result for _, result in decision.vectors}) < 2:
+            continue
+        for number, (line, column) in sorted(own.items()):
+            if line not in excluded and number in decision.variable:
+                yield line, column, decision.is_shown(number)
+
+
+def unmeasured(outcomes, decisions, source, excluded):
+    """Yield the line and column of the operands of && and || that do not belong to a decision.
+
+    Clang does not measure a decision with a negated group and only prints a warning, which cannot be turned into an
+    error.
+    """
+    measured = {position for _, decision in decisions for position in decision.positions.values()}
+    for line, column, states in outcomes:
+        if line in excluded or states == [None, None] or (line, column) in measured:
+            continue
+        before = source[line - 1][:column - 1]
+        number = line - 1
+        while number > 0 and not before.strip(' (!'):
+            number -= 1
+            before = source[number - 1].split('//')[0] + before
+        if OPERAND.search(before):
+            yield line, column
+
+
 def report(args):
     """Merge the profiles, print the missed outcomes, and write a tracefile."""
     path_files = sorted(p for d in args.directories for p in pathlib.Path(d).glob('*.path'))
@@ -181,15 +283,22 @@ def report(args):
         sys.exit('error: no profiles found')
 
     outcomes = {}
+    decisions = {}
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as executor:
-        for result in executor.map(lambda p: read_profiles(args, p), path_files):
-            merge(outcomes, result)
+        for new_outcomes, new_decisions in executor.map(lambda p: read_profiles(args, p), path_files):
+            merge(outcomes, new_outcomes)
+            for key, decision in new_decisions.items():
+                decisions.setdefault(key, Decision()).merge(decision)
 
     files = collections.defaultdict(list)
     for (file, line, column), states in sorted(outcomes.items()):
         files[file].append((line, column, states))
+    file_decisions = collections.defaultdict(list)
+    for (file, *position), decision in sorted(decisions.items(), key=lambda item: item[0]):
+        file_decisions[file].append((position, decision))
 
     total = missed = 0
+    mcdc_total = mcdc_missed = 0
     with open(args.output, 'w', encoding='utf-8') as out:
         for file, branches in files.items():
             if file in IGNORED_FILES:
@@ -212,13 +321,37 @@ def report(args):
                     if not state:
                         print(f'include/{file}:{line}:{column}: never {"false" if index else "true"}: '
                               f'{source[line - 1].strip()}')
-            out.write(f'BRF:{found}\nBRH:{hit}\nend_of_record\n')
+            out.write(f'BRF:{found}\nBRH:{hit}\n')
             total += found
             missed += found - hit
+            found = hit = 0
+            shown_conditions = list(conditions(file_decisions[file], excluded))
+            if decisions:
+                for line, column in unmeasured(branches, file_decisions[file], source, excluded):
+                    shown_conditions.append((line, column, False))
+                    print(f'include/{file}:{line}:{column}: not measured, as Clang does not support it; write '
+                          '`!a || !b` instead of `!(a && b)`')
+            # LCOV requires consecutive numbers for the conditions in a line
+            for line, group in itertools.groupby(sorted(shown_conditions), lambda c: c[0]):
+                group = list(group)
+                for index, (_, column, shown) in enumerate(group):
+                    found += 1
+                    hit += shown
+                    for sense in 'tf':
+                        out.write(f'MCDC:{line},{len(group)},{sense},{int(shown)},{index},{column}\n')
+                    if not shown:
+                        print(f'include/{file}:{line}:{column}: never changed the result on its own: '
+                              f'{source[line - 1].strip()}')
+            out.write(f'MCF:{2 * found}\nMCH:{2 * hit}\nend_of_record\n')
+            mcdc_total += found
+            mcdc_missed += found - hit
     if total == 0:
         sys.exit('error: no branches found')
     print(f'{len(path_files)} tests, {total - missed} of {total} branches covered '
           f'({100 * (total - missed) / total:.2f} %), {missed} missed')
+    if mcdc_total:
+        print(f'MC/DC: {mcdc_total - mcdc_missed} of {mcdc_total} conditions covered '
+              f'({100 * (mcdc_total - mcdc_missed) / mcdc_total:.2f} %), {mcdc_missed} missed')
 
 
 def records(tracefile):
@@ -275,10 +408,11 @@ def combine(args):
     def name(record):
         return record[0].split('/include/', 1)[1]
 
-    branches = {name(r): [x for x in r if x.startswith('BR')] for r in records(args.branches)}
+    branches = {name(r): [x for x in r if x.startswith(('BR', 'MC'))] for r in records(args.branches)}
     with open(args.output, 'w', encoding='utf-8') as out:
         for record in records(args.lines):
-            lines = drop_lines_without_statement([x for x in record if not x.startswith(('BR', 'LF:', 'LH:'))], name(record))
+            lines = drop_lines_without_statement([x for x in record if not x.startswith(('BR', 'MC', 'LF:', 'LH:'))],
+                                                 name(record))
             lines = drop_functions_without_line(lines)
             out.write('\n'.join(lines + branches.pop(name(record), []) + ['end_of_record']) + '\n')
         # GCC assigns no lines to a file with only macros
@@ -287,8 +421,8 @@ def combine(args):
 
 
 def check(args):
-    """Fail if a line or a branch in the tracefile was missed."""
-    lines = branches = 0
+    """Fail if a line, a branch, or a condition in the tracefile was missed."""
+    lines = branches = mcdc = 0
     missed = []
     for record in records(args.tracefile):
         path = pathlib.Path(record[0][len('SF:'):])
@@ -303,14 +437,17 @@ def check(args):
             elif kind == 'BRDA':
                 branches += 1
                 what = f'branch never {"false" if values[2] == "1" else "true"}'
+            elif kind == 'MCDC' and values[2] == 't':
+                mcdc += 1
+                what = f'condition in column {values[5]} never changed the result on its own'
             else:
                 continue
             count = values[1] if kind == 'DA' else values[3]
             if count in ('0', '-'):
                 missed.append(f'include/{name}:{values[0]}: {what}: {source[int(values[0]) - 1].strip()}')
-    if lines == 0 or branches == 0:
-        sys.exit(f'error: {args.tracefile} has {lines} lines and {branches} branches')
-    print('\n'.join(missed + [f'{lines} lines, {branches} branches, {len(missed)} missed']))
+    if lines == 0 or branches == 0 or mcdc == 0:
+        sys.exit(f'error: {args.tracefile} has {lines} lines, {branches} branches, and {mcdc} conditions')
+    print('\n'.join(missed + [f'{lines} lines, {branches} branches, {mcdc} conditions, {len(missed)} missed']))
     if missed:
         sys.exit('error: add a test, or exclude the line and give the reason; see tools/branch_coverage/README.md')
 

@@ -119,12 +119,13 @@ exception into account.
 
 #### Coverage
 
-The library has a line and branch coverage of 100 %. The job `ci_coverage_report` of the “Ubuntu” workflow lists all
-missed lines and branches, and fails if there are any. You can access a code coverage report as an artifact to the
+The library has a line, branch, and MC/DC coverage of 100 %. The job `ci_coverage_report` of the “Ubuntu” workflow lists all
+missed lines, branches, and conditions, and fails if there are any. You can access a code coverage report as an artifact to the
 workflow.
 
 The line coverage is measured with GCC. The branch coverage is measured with Clang and counts the conditions in the
-source code; see
+source code. MC/DC (modified condition/decision coverage) also requires that each condition in a decision with `&&` or
+`||` changes the result on its own; see
 [`tools/branch_coverage`](https://github.com/nlohmann/json/blob/develop/tools/branch_coverage/README.md), which also
 describes how to exclude code that no test can reach.
 

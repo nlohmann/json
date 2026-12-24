@@ -1,6 +1,6 @@
 # branch_coverage.py
 
-Measure the branch coverage of the library with
+Measure the branch coverage and the modified condition/decision coverage (MC/DC) of the library with
 [Clang's source-based code coverage](https://clang.llvm.org/docs/SourceBasedCodeCoverage.html).
 
 The line coverage is measured with GCC and gcov. For branches, gcov is not useful for a header-only template library: it
@@ -25,6 +25,31 @@ An outcome is not counted if
   statement with an `LCOV_EXCL_LINE` comment, or
 - its line has an `LCOV_EXCL_LINE` or `LCOV_EXCL_BR_LINE` comment, or is between `LCOV_EXCL_START` and
   `LCOV_EXCL_STOP` (or `LCOV_EXCL_BR_START` and `LCOV_EXCL_BR_STOP`). Give the reason in the comment.
+
+## MC/DC
+
+A test for each outcome of a condition does not show that the condition matters: in `(a || b) && c`, `a` never changes
+the result if `c` is false in all tests in which `a` is true. If the tests are built with `-fcoverage-mcdc`, the script therefore also checks each
+condition in a decision with `&&` or `||`. There must be two tests in which
+
+- the condition has different values,
+- the decision has different results, and
+- all other conditions have the same value, or are not evaluated in one of the two tests.
+
+The two tests can be in different test programs and template instances. This also finds conditions whose evaluation
+throws an exception: Clang counts them as false for the branch coverage, but not for MC/DC.
+
+Conditions are not counted in the cases listed above. A decision that uses `JSON_INTERNAL_ALWAYS` or a similar macro is
+not counted if it has the same result in all tests, as the macro then decides the result.
+
+If a condition cannot be shown to matter, first check whether it is needed, or whether it depends on another condition
+of the decision. In `(t == object && p == nullptr) || (t == array && q == nullptr)`, for example, `t` cannot have two
+values; `t == object ? p == nullptr : q == nullptr` does the same without this problem. Store a part of the decision in
+a variable if it needs an outcome that is excluded.
+
+Clang does not measure a decision with a negated group, such as `a && !(b && c)`: some versions only print a warning,
+others record the wrong result. The script reports these decisions as not measured if Clang skips them. Write
+`a && (!b || !c)`, or move the group to a function.
 
 ## Conditions that cannot fail
 
@@ -56,16 +81,16 @@ The macro falls through to the next label. With `JSON_TEST_CHECK_CONDITIONS`, th
 
 ## Usage
 
-The CI target `ci_test_branch_coverage` builds and runs the tests, lists all missed outcomes, and writes `branches.info`:
+The CI target `ci_test_branch_coverage` builds and runs the tests, lists all missed outcomes and conditions, and writes `branches.info`:
 
 ```shell
 cmake -S . -B build -DJSON_CI=ON
 cmake --build build --target ci_test_branch_coverage
 ```
 
-It requires CMake 3.29, Clang with the matching `llvm-cov` and `llvm-profdata`, and support for `-m32`. The target
+It requires CMake 3.29, Clang 18 or later with the matching `llvm-cov` and `llvm-profdata`, and support for `-m32`. The target
 `ci_coverage_report` combines the result with the line coverage from `ci_test_coverage` to an HTML report. The target
-`ci_coverage_check` then lists all missed lines and branches, and fails if there are any.
+`ci_coverage_check` then lists all missed lines, branches, and conditions, and fails if there are any.
 
 ## Missed lines and branches
 
@@ -92,7 +117,7 @@ To measure without `-m32`, or to run only some of the tests, call the script dir
 ```shell
 tools/branch_coverage/branch_coverage.py overlay build/overlay
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ \
-    -DCMAKE_CXX_FLAGS="-fprofile-instr-generate -fcoverage-mapping -ivfsoverlay $PWD/build/overlay/overlay.json" \
+    -DCMAKE_CXX_FLAGS="-fprofile-instr-generate -fcoverage-mapping -fcoverage-mcdc -ivfsoverlay $PWD/build/overlay/overlay.json" \
     "-DCMAKE_TEST_LAUNCHER=python3;$PWD/tools/branch_coverage/branch_coverage.py;run;$PWD/build/profiles"
 cmake --build build
 ctest --test-dir build
