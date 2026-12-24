@@ -157,8 +157,6 @@ Note: Some modern features (like C++20 ranges or filesystem support) may be disa
 
 - [x] All public API functions are tested with a variety of arguments.
 - [x] The library is compiled and tested with different template arguments for number, string, array, and object types.
-- [x] Unit tests cover all lines and branches of the code base. The few exceptions no test can reach are marked in the
-  source code with a reason.
 - [x] Every exception of the library is thrown in the test suite, and the error messages and exception ids are checked.
 
 !!! success "Requirement: Complete documentation"
@@ -168,6 +166,49 @@ Note: Some modern features (like C++20 ranges or filesystem support) may be disa
 - [x] Every public API function has a dedicated page in the
   [API reference documentation](https://json.nlohmann.me/api/basic_json/) with a self-contained code example.
 - [x] All examples in the documentation are tested, and changes in their output are treated as an error.
+
+## Test coverage
+
+!!! success "Requirement: Complete test coverage"
+
+    Every line, branch, and condition of the library is either covered by a test or excluded with a reason.
+
+- [x] The line coverage is measured with GCC. The branch coverage is measured with Clang and counts the conditions in the
+  source code: the tests must evaluate each condition to true at least once and to false at least once.
+- [x] The modified condition/decision coverage (MC/DC) is measured with Clang: for each condition in a decision with `&&`
+  or `||`, two tests must show that the condition changes the result on its own.
+- [x] Code that the test suite cannot reasonably cover is excluded, for example because it depends on the processor or
+  needs an input of several GiB. The source code gives the reason; an exclusion without a reason fails the build.
+- [x] Conditions that can only fail because of a bug in the library are kept as a safeguard. The test suite and the
+  fuzzers abort if such a condition does not have the expected value.
+- [x] The script that evaluates the branch coverage and MC/DC is itself tested with an example that has known gaps.
+
+The [documentation of the script](https://github.com/nlohmann/json/blob/develop/tools/branch_coverage/README.md)
+describes the exact rules and what to do if the check fails.
+
+??? abstract "Comparison with standards for safety-critical software"
+
+    The library uses the same measures as standards for safety-critical software, but does not claim to comply with any of
+    them.
+
+    | Standard                                                                          | Required coverage                                                                |
+    |-----------------------------------------------------------------------------------|----------------------------------------------------------------------------------|
+    | [NASA NPR 7150.2D](https://nodis3.gsfc.nasa.gov/displayDir.cfm?t=NPR&c=7150&s=2D) | 100 % MC/DC for safety-critical software                                         |
+    | ECSS-E-ST-40C (space)                                                             | 100 % statement, decision, and MC/DC for the highest criticality category        |
+    | DO-178C (aviation) ¹                                                              | MC/DC for level A, decision coverage for level B, statement coverage for level C |
+    | ISO 26262-6 (road vehicles) ¹                                                     | MC/DC highly recommended for ASIL D, branch coverage for ASIL B to D             |
+    | IEC 61508-3 (industry) ¹                                                          | MC/DC highly recommended for SIL 4, branch coverage for SIL 3 and 4              |
+    | [OpenSSF Best Practices](https://www.bestpractices.dev/en/criteria/2), Gold       | 90 % statement coverage and 80 % branch coverage                                 |
+
+    ¹ according to secondary sources, as the standard is not freely available
+
+    The library differs from what these standards expect in the following points:
+
+    - What this page calls branch coverage is usually called condition coverage.
+    - MC/DC is measured over all instances of a template, whereas guidance for aviation software considers each instance
+      on its own.
+    - Excluded code has a reason in a comment, but no formal analysis.
+    - The tests are not derived from written requirements, and the tools are not qualified.
 
 ## Robust input processing
 

@@ -150,6 +150,5 @@ CXX=clang++ LLVM_COV=llvm-cov LLVM_PROFDATA=llvm-profdata tools/branch_coverage/
 
 ## Relation to standards
 
-The measures are those of standards for safety-critical software, for example 100 % MC/DC in [NASA NPR 7150.2D](https://nodis3.gsfc.nasa.gov/displayDir.cfm?t=NPR&c=7150&s=2D), which also requires a rationale for code that
-is not covered. The library does not comply with any of these standards: among others, its tests are not derived from
-written requirements, and the tools are not qualified.
+See the [quality assurance page](https://json.nlohmann.me/community/quality_assurance/#test-coverage) for a comparison with
+standards for safety-critical software. The library does not claim to comply with any of them.
