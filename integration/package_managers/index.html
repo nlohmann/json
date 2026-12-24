@@ -362,7 +362,7 @@ location: https://pkg.cppget.org/1/stable
 
 <span class=nf>depends</span><span class=o>:</span><span class=w> </span><span class=n>nlohmann</span>-<span class=n>json</span>
 </code></pre></div> </li> <li> <p><code>example/example/buildfile</code>: import the library's target to be used as requirement for building the executable target <code>exe{example}</code>:</p> <div class=highlight><span class=filename>project&#x27;s `buildfile`</span><pre><span></span><code><span class=nv>libs</span><span class=w> </span><span class=o>=</span>
-<span class=err>import</span><span class=w> </span><span class=nv>libs</span><span class=w> </span><span class=o>=</span><span class=w> </span>nlohmann-json%lib<span class=o>{</span>json<span class=o>}</span>
+<span class=err>import libs = nlohmann-json%lib{json}</span>
 
 <span class=nf>exe{example}</span><span class=o>:</span><span class=w> </span>{<span class=n>hxx</span> <span class=n>ixx</span> <span class=n>txx</span> <span class=n>cxx</span>}{**} $<span class=n>libs</span> <span class=n>testscript</span>
 
