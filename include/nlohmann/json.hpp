@@ -2310,7 +2310,7 @@ public:
                 // so that a value nested too deeply to descend into compares
                 // exactly as one that is not.
                 if (result != compare_result::equal &&
-                        !(unordered_compares_equal && result == compare_result::unordered))
+                        (!unordered_compares_equal || result != compare_result::unordered))
                 {
                     return result;
                 }

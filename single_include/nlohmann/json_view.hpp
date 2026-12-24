@@ -1363,7 +1363,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char
 template<bool NulIsEnd = false>
 inline const unsigned char* skip_line_comment(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && *p != '\n' && *p != '\r' && !(NulIsEnd && *p == 0))
+    while (p != e && *p != '\n' && *p != '\r' && (!NulIsEnd || *p != 0))
     {
         ++p;
     }
@@ -1376,7 +1376,7 @@ inline const unsigned char* skip_line_comment(const unsigned char* p, const unsi
 template<bool NulIsEnd = false>
 inline const unsigned char* find_block_comment_end(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && !(NulIsEnd && *p == 0) && !(*p == '*' && p + 1 != e && p[1] == '/'))
+    while (p != e && (!NulIsEnd || *p != 0) && (*p != '*' || p + 1 == e || p[1] != '/'))
     {
         ++p;
     }
@@ -2379,7 +2379,7 @@ root_done:
             {
                 return false;
             }
-            if (p != e && !(NulIsEnd && *p == 0))
+            if (p != e && (!NulIsEnd || *p != 0))
             {
                 return fail(error_code::trailing_characters);
             }
@@ -4228,9 +4228,11 @@ void resume_array(const lockstep_path& /*path*/, const A& /*a*/, const B& /*b*/,
 template<typename BasicJsonType, typename ViewA, typename ViewB>
 bool floats_equal(const view_side<BasicJsonType, ViewA>& a, const view_side<BasicJsonType, ViewB>& b)
 {
+    const bool same_token = a.value_node()->extra == b.value_node()->extra && a.float_token() == b.float_token();
     // float_token_is_nan() reads at most the node length of the token, which is not null terminated
     // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
-    return (a.value_node()->extra == b.value_node()->extra && a.float_token() == b.float_token() && !(view_side<BasicJsonType, ViewA>::nav::editable() && float_token_is_nan(*a.value_node(), a.float_token().data()))) || std::equal_to<typename BasicJsonType::number_float_t>()(a.floating(), b.floating());
+    return (same_token && (!view_side<BasicJsonType, ViewA>::nav::editable() || !float_token_is_nan(*a.value_node(), a.float_token().data())))
+           || std::equal_to<typename BasicJsonType::number_float_t>()(a.floating(), b.floating());
 }
 
 template<typename A, typename B>
@@ -4329,7 +4331,7 @@ bool equal(const A& a0, const B& b0)
         // (values that differ in type or in the size of an array need no walk)
         const value_t first = a0.type();
         const value_t second = b0.type();
-        if (first != second && !(is_number(first) && is_number(second)) && first != value_t::discarded && second != value_t::discarded)
+        if (first != second && (!is_number(first) || !is_number(second)) && first != value_t::discarded && second != value_t::discarded)
         {
             return false;
         }
@@ -7921,7 +7923,7 @@ inline bool plain_float_token(const unsigned char* s, std::size_t len, std::uint
         return false;
     }
     const unsigned char* const p = s + negative;
-    return !(int_digits > 1 && *p == '0') && p[int_digits] == '.' && all_digits(p, int_digits) && all_digits(p + int_digits + 1, frac_digits);
+    return (int_digits <= 1 || *p != '0') && p[int_digits] == '.' && all_digits(p, int_digits) && all_digits(p + int_digits + 1, frac_digits);
 }
 
 /// whether [s, s + len) is a JSON number (the grammar the parser accepts)
@@ -10166,7 +10168,7 @@ class view_serializer
                         room(n->len);
                         copy(src + n->off, n->len);
                     }
-                    else if (enabled(SourceNumbers && Editable) && !nonfinite_token(*n))
+                    else if (enabled(SourceNumbers) && NLOHMANN_VIEW_ALWAYS(enabled(Editable)) && !nonfinite_token(*n)) // only editable documents have edited nodes
                     {
                         room(n->len);
                         copy_long(w, m_doc.str(*n), n->len);
@@ -10202,7 +10204,7 @@ class view_serializer
                     const bool object = n->kind == node_kind::object;
                     // (read-only documents, compact output) a pair of floats,
                     // like the coordinates of GeoJSON, without a frame
-                    if (enabled(!Editable && !Pretty && !SourceNumbers && fast_double::value) && n->next == 3 && n->len == 2
+                    if (enabled(!Editable) && enabled(!Pretty) && enabled(!SourceNumbers) && enabled(fast_double::value) && n->next == 3 && n->len == 2
                             && n[1].kind == node_kind::number_float && n[2].kind == node_kind::number_float)
                     {
                         room(2 * 64);

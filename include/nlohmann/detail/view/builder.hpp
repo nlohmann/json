@@ -919,7 +919,7 @@ root_done:
             {
                 return false;
             }
-            if (p != e && !(NulIsEnd && *p == 0))
+            if (p != e && (!NulIsEnd || *p != 0))
             {
                 return fail(error_code::trailing_characters);
             }

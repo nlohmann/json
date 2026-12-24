@@ -674,7 +674,7 @@ done:
             is_float = true;
             dot_index = i;
             ++i;
-            if (i >= avail || !(data[i] >= '0' && data[i] <= '9'))
+            if (i >= avail || !is_decimal_digit(data[i]))
             {
                 return false;
             }
@@ -695,7 +695,7 @@ done:
                 negative_exponent = data[i] == '-';
                 ++i;
             }
-            if (i >= avail || !(data[i] >= '0' && data[i] <= '9'))
+            if (i >= avail || !is_decimal_digit(data[i]))
             {
                 return false;
             }

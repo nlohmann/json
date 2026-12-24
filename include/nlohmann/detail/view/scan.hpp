@@ -178,7 +178,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char
 template<bool NulIsEnd = false>
 inline const unsigned char* skip_line_comment(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && *p != '\n' && *p != '\r' && !(NulIsEnd && *p == 0))
+    while (p != e && *p != '\n' && *p != '\r' && (!NulIsEnd || *p != 0))
     {
         ++p;
     }
@@ -191,7 +191,7 @@ inline const unsigned char* skip_line_comment(const unsigned char* p, const unsi
 template<bool NulIsEnd = false>
 inline const unsigned char* find_block_comment_end(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && !(NulIsEnd && *p == 0) && !(*p == '*' && p + 1 != e && p[1] == '/'))
+    while (p != e && (!NulIsEnd || *p != 0) && (*p != '*' || p + 1 == e || p[1] != '/'))
     {
         ++p;
     }

@@ -93,7 +93,7 @@ JSON_HEDLEY_ALWAYS_INLINE array_index_status parse_array_index(const StringType&
     // error condition (cf. RFC 6901, Sect. 4); this also covers single-
     // character tokens, so "/x" and "/xy" fail alike; "-" and the empty
     // token are left to the conversion below and are reported as unresolved
-    if (JSON_HEDLEY_UNLIKELY(!s.empty() && !(s.size() == 1 && s[0] == '-') && !(s[0] >= '0' && s[0] <= '9')))
+    if (JSON_HEDLEY_UNLIKELY(!s.empty() && (s.size() != 1 || s[0] != '-') && (s[0] < '0' || s[0] > '9')))
     {
         return array_index_status::not_a_number;
     }

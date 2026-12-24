@@ -11965,6 +11965,13 @@ JSON_HEDLEY_ALWAYS_INLINE bool is_eight_digits(std::uint64_t v) noexcept
     return ((v & 0xF0F0F0F0F0F0F0F0u) | (((v + 0x0606060606060606u) & 0xF0F0F0F0F0F0F0F0u) >> 4u)) == 0x3333333333333333u;
 }
 
+/// whether a character is a decimal digit
+template<typename CharType>
+JSON_HEDLEY_ALWAYS_INLINE bool is_decimal_digit(CharType c) noexcept
+{
+    return c >= '0' && c <= '9';
+}
+
 /*!
 @brief skip the ASCII digits starting at data[i] and accumulate their value
 
@@ -15965,7 +15972,7 @@ scan_number_done:
             number_type = token_type::value_float;
             dot_index = i;
             ++i;
-            if (i >= avail || !(data[i] >= '0' && data[i] <= '9'))
+            if (i >= avail || !is_decimal_digit(data[i]))
             {
                 return token_type::uninitialized;
             }
@@ -15987,7 +15994,7 @@ scan_number_done:
                 negative_exponent = data[i] == '-';
                 ++i;
             }
-            if (i >= avail || !(data[i] >= '0' && data[i] <= '9'))
+            if (i >= avail || !is_decimal_digit(data[i]))
             {
                 return token_type::uninitialized;
             }
@@ -26534,7 +26541,7 @@ done:
             is_float = true;
             dot_index = i;
             ++i;
-            if (i >= avail || !(data[i] >= '0' && data[i] <= '9'))
+            if (i >= avail || !is_decimal_digit(data[i]))
             {
                 return false;
             }
@@ -26555,7 +26562,7 @@ done:
                 negative_exponent = data[i] == '-';
                 ++i;
             }
-            if (i >= avail || !(data[i] >= '0' && data[i] <= '9'))
+            if (i >= avail || !is_decimal_digit(data[i]))
             {
                 return false;
             }
@@ -27997,7 +28004,7 @@ JSON_HEDLEY_ALWAYS_INLINE array_index_status parse_array_index(const StringType&
     // error condition (cf. RFC 6901, Sect. 4); this also covers single-
     // character tokens, so "/x" and "/xy" fail alike; "-" and the empty
     // token are left to the conversion below and are reported as unresolved
-    if (JSON_HEDLEY_UNLIKELY(!s.empty() && !(s.size() == 1 && s[0] == '-') && !(s[0] >= '0' && s[0] <= '9')))
+    if (JSON_HEDLEY_UNLIKELY(!s.empty() && (s.size() != 1 || s[0] != '-') && (s[0] < '0' || s[0] > '9')))
     {
         return array_index_status::not_a_number;
     }
@@ -32726,7 +32733,7 @@ class binary_writer
             // base, whatever the macro is set to, so the writer does not use
             // it (and a reader with a larger rate reads this output as well).
             // Objects are not affected: every element is preceded by its key.
-            if (same_prefix && !(use_bjdata && is_bjdata_excluded_type_marker(first_prefix)))
+            if (same_prefix && (!use_bjdata || !is_bjdata_excluded_type_marker(first_prefix)))
             {
                 const bool valueless_type = IsArray && (first_prefix == 'Z' || first_prefix == 'T' || first_prefix == 'F');
                 if (valueless_array_fits(valueless_type, size, valueless_elements_written))
@@ -43809,7 +43816,7 @@ public:
                 // so that a value nested too deeply to descend into compares
                 // exactly as one that is not.
                 if (result != compare_result::equal &&
-                        !(unordered_compares_equal && result == compare_result::unordered))
+                        (!unordered_compares_equal || result != compare_result::unordered))
                 {
                     return result;
                 }

@@ -1222,7 +1222,7 @@ class binary_writer
             // base, whatever the macro is set to, so the writer does not use
             // it (and a reader with a larger rate reads this output as well).
             // Objects are not affected: every element is preceded by its key.
-            if (same_prefix && !(use_bjdata && is_bjdata_excluded_type_marker(first_prefix)))
+            if (same_prefix && (!use_bjdata || !is_bjdata_excluded_type_marker(first_prefix)))
             {
                 const bool valueless_type = IsArray && (first_prefix == 'Z' || first_prefix == 'T' || first_prefix == 'F');
                 if (valueless_array_fits(valueless_type, size, valueless_elements_written))

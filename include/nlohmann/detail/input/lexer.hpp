@@ -1539,7 +1539,7 @@ scan_number_done:
             number_type = token_type::value_float;
             dot_index = i;
             ++i;
-            if (i >= avail || !(data[i] >= '0' && data[i] <= '9'))
+            if (i >= avail || !is_decimal_digit(data[i]))
             {
                 return token_type::uninitialized;
             }
@@ -1561,7 +1561,7 @@ scan_number_done:
                 negative_exponent = data[i] == '-';
                 ++i;
             }
-            if (i >= avail || !(data[i] >= '0' && data[i] <= '9'))
+            if (i >= avail || !is_decimal_digit(data[i]))
             {
                 return token_type::uninitialized;
             }

@@ -331,7 +331,7 @@ inline bool plain_float_token(const unsigned char* s, std::size_t len, std::uint
         return false;
     }
     const unsigned char* const p = s + negative;
-    return !(int_digits > 1 && *p == '0') && p[int_digits] == '.' && all_digits(p, int_digits) && all_digits(p + int_digits + 1, frac_digits);
+    return (int_digits <= 1 || *p != '0') && p[int_digits] == '.' && all_digits(p, int_digits) && all_digits(p + int_digits + 1, frac_digits);
 }
 
 /// whether [s, s + len) is a JSON number (the grammar the parser accepts)
