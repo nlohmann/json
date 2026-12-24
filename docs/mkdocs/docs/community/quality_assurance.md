@@ -157,7 +157,8 @@ Note: Some modern features (like C++20 ranges or filesystem support) may be disa
 
 - [x] All public API functions are tested with a variety of arguments.
 - [x] The library is compiled and tested with different template arguments for number, string, array, and object types.
-- [x] Unit tests cover all lines of the code base.
+- [x] Unit tests cover all lines and branches of the code base. The few exceptions no test can reach are marked in the
+  source code with a reason.
 - [x] Every exception of the library is thrown in the test suite, and the error messages and exception ids are checked.
 
 !!! success "Requirement: Complete documentation"

@@ -119,12 +119,14 @@ exception into account.
 
 #### Coverage
 
-If test coverage decreases, an automatic warning comment will be posted on the pull request. You can access a code
-coverage report as an artifact to the “Ubuntu” workflow.
+The library has a line and branch coverage of 100 %. The job `ci_coverage_report` of the “Ubuntu” workflow lists all
+missed lines and branches, and fails if there are any. You can access a code coverage report as an artifact to the
+workflow.
 
 The line coverage is measured with GCC. The branch coverage is measured with Clang and counts the conditions in the
-source code; see [`tools/branch_coverage`](https://github.com/nlohmann/json/blob/develop/tools/branch_coverage/README.md).
-The job `ci_test_branch_coverage` lists all outcomes that no test covers.
+source code; see
+[`tools/branch_coverage`](https://github.com/nlohmann/json/blob/develop/tools/branch_coverage/README.md), which also
+describes how to exclude code that no test can reach.
 
 ### Update the documentation
 

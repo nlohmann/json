@@ -203,7 +203,7 @@ inline std::vector<std::uint8_t> save_image(const document_data& d)
     const std::size_t count = d.edits ? compacted.size() : d.node_count;
     const std::size_t text_size = d.size + text_tail.size();
     const std::size_t total_arena = arena_size + arena_tail.size();
-    if (NLOHMANN_VIEW_UNLIKELY(text_size >= image_limit || total_arena >= image_limit || count >= image_limit))
+    if (NLOHMANN_VIEW_UNLIKELY(text_size >= image_limit || total_arena >= image_limit || count >= image_limit)) // LCOV_EXCL_BR_LINE (4 GiB)
     {
         // LCOV_EXCL_START (4 GiB)
         throw_out_of_range(exception_id::document_too_large, "images of 4 GiB or more are not supported by json_document");
@@ -792,7 +792,8 @@ inline void load_image(document_data& d, const std::uint8_t* image, std::size_t 
         throw_invalid_image("unknown format");
     }
     const std::size_t room = size - sizeof(h);
-    if (h.node_count == 0 || h.node_count > room / sizeof(node) || h.node_count >= image_limit || h.text_size >= image_limit || h.arena_size >= image_limit)
+    if (h.node_count == 0 || h.node_count > room / sizeof(node)
+            || h.node_count >= image_limit || h.text_size >= image_limit || h.arena_size >= image_limit)
     {
         throw_invalid_image("sizes out of range");
     }

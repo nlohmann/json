@@ -942,7 +942,7 @@ bool parse_float_from_chars(const char* first, const char* last, FloatType& out)
     // in C++14 mode, where <charconv> is not included.
 #if defined(JSON_HAS_CPP_17) && defined(__cpp_lib_to_chars)
     const auto result = std::from_chars(first, last, out);
-    return result.ec == std::errc() && result.ptr == last;
+    return result.ec == std::errc() && result.ptr == last; // LCOV_EXCL_BR_LINE (the whole token is a number, so ptr is last)
 #else
     static_cast<void>(first);
     static_cast<void>(last);
@@ -1019,7 +1019,7 @@ inline std::string get_decimal_point()
 {
     const auto* loc = localeconv();
     JSON_ASSERT(loc != nullptr);
-    return (loc->decimal_point == nullptr || *loc->decimal_point == '\0') ? "." : loc->decimal_point;
+    return (loc->decimal_point == nullptr || *loc->decimal_point == '\0') ? "." : loc->decimal_point; // LCOV_EXCL_BR_LINE (the C standard requires a decimal point)
 }
 
 /*!

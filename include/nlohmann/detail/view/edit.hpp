@@ -642,7 +642,7 @@ class editor
     /// a string (or key) in the edit arena
     node string_node(const char* s, std::size_t len)
     {
-        if (NLOHMANN_VIEW_UNLIKELY(len >= 0xFFFFFFFFu))
+        if (NLOHMANN_VIEW_UNLIKELY(len >= 0xFFFFFFFFu)) // LCOV_EXCL_BR_LINE (4 GiB)
         {
             throw_out_of_range(exception_id::document_too_large, "strings of 4 GiB or more are not supported by json_document"); // LCOV_EXCL_LINE
         }

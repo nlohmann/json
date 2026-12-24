@@ -1094,7 +1094,8 @@ class json_pointer
             while (table[i].index != 0)
             {
                 const node& n = nodes[table[i].index];
-                if (n.parent == parent && n.hash == hash && n.token_size == token_size && std::memcmp(n.token, token, token_size) == 0)
+                if (n.parent == parent && n.hash == hash
+                        && n.token_size == token_size && std::memcmp(n.token, token, token_size) == 0) // LCOV_EXCL_BR_LINE (only for a hash collision)
                 {
                     return table[i].index;
                 }
@@ -1205,7 +1206,8 @@ class json_pointer
             std::size_t i = hash & mask;
             while (table[i].data != nullptr)
             {
-                if (table[i].hash == hash && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0)
+                if (table[i].hash == hash
+                        && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0) // LCOV_EXCL_BR_LINE (only for a hash collision)
                 {
                     return;
                 }
@@ -1240,7 +1242,8 @@ class json_pointer
             const std::size_t mask = table.size() - 1;
             for (std::size_t i = hash & mask; table[i].data != nullptr; i = (i + 1) & mask)
             {
-                if (table[i].hash == hash && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0)
+                if (table[i].hash == hash
+                        && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0) // LCOV_EXCL_BR_LINE (only for a hash collision)
                 {
                     return true;
                 }

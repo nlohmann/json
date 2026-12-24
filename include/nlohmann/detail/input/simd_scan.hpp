@@ -188,7 +188,7 @@ inline bool cpu_ssse3() noexcept
     unsigned ebx = 0;
     unsigned ecx = 0;
     unsigned edx = 0;
-    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & (1u << 9u)) != 0;
+    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & (1u << 9u)) != 0; // LCOV_EXCL_BR_LINE (depends on the CPU)
 #endif
 }
 
@@ -202,7 +202,7 @@ JSON_HEDLEY_ALWAYS_INLINE bool cpu_has_ssse3() noexcept
     int state = known.load(std::memory_order_relaxed);
     if (JSON_HEDLEY_UNLIKELY(state == 0))
     {
-        state = cpu_ssse3() ? 2 : 1;
+        state = cpu_ssse3() ? 2 : 1; // LCOV_EXCL_BR_LINE (depends on the CPU)
         known.store(state, std::memory_order_relaxed);
     }
     return state == 2;
@@ -224,16 +224,16 @@ inline bool cpu_avx2() noexcept
     unsigned ebx = 0;
     unsigned ecx = 0;
     unsigned edx = 0;
-    if (__get_cpuid_max(0, nullptr) < 7 || __get_cpuid(1, &eax, &ebx, &ecx, &edx) == 0 || (ecx & (3u << 27u)) != (3u << 27u))
+    if (__get_cpuid_max(0, nullptr) < 7 || __get_cpuid(1, &eax, &ebx, &ecx, &edx) == 0 || (ecx & (3u << 27u)) != (3u << 27u)) // LCOV_EXCL_BR_LINE (depends on the CPU)
     {
-        return false;
+        return false; // LCOV_EXCL_LINE (depends on the CPU)
     }
     unsigned xcr0 = 0; // NOLINT(misc-const-correctness): written by the assembly
     unsigned xcr0_high = 0; // NOLINT(misc-const-correctness)
     __asm__ __volatile__("xgetbv" : "=a"(xcr0), "=d"(xcr0_high) : "c"(0)); // NOLINT(hicpp-no-assembler)
-    if ((xcr0 & 6u) != 6u)
+    if ((xcr0 & 6u) != 6u) // LCOV_EXCL_BR_LINE (depends on the operating system)
     {
-        return false;
+        return false; // LCOV_EXCL_LINE (depends on the operating system)
     }
     __cpuid_count(7, 0, eax, ebx, ecx, edx);
     return (ebx & (1u << 5u)) != 0;
@@ -257,7 +257,7 @@ JSON_HEDLEY_ALWAYS_INLINE bool cpu_has_avx2() noexcept
     int state = cpu_avx2_state().load(std::memory_order_relaxed);
     if (JSON_HEDLEY_UNLIKELY(state == 0))
     {
-        state = cpu_avx2() ? 2 : 1;
+        state = cpu_avx2() ? 2 : 1; // LCOV_EXCL_BR_LINE (depends on the CPU)
         cpu_avx2_state().store(state, std::memory_order_relaxed);
     }
     return state == 2;

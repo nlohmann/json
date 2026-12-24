@@ -908,7 +908,7 @@ bool floats_equal(const view_side<BasicJsonType, ViewA>& a, const view_side<Basi
     const bool same_token = a.value_node()->extra == b.value_node()->extra && a.float_token() == b.float_token();
     // float_token_is_nan() reads at most the node length of the token, which is not null terminated
     // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
-    return (same_token && (!view_side<BasicJsonType, ViewA>::nav::editable() || !float_token_is_nan(*a.value_node(), a.float_token().data())))
+    return (same_token && (!view_side<BasicJsonType, ViewA>::nav::editable() || !float_token_is_nan(*a.value_node(), a.float_token().data()))) // LCOV_EXCL_BR_LINE (certainly_equal() finds equal tokens other than NaN, which only an edit can write)
            || std::equal_to<typename BasicJsonType::number_float_t>()(a.floating(), b.floating());
 }
 

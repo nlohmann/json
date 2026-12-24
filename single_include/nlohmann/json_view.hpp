@@ -984,7 +984,7 @@ inline bool cpu_ssse3() noexcept
     unsigned ebx = 0;
     unsigned ecx = 0;
     unsigned edx = 0;
-    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & (1u << 9u)) != 0;
+    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & (1u << 9u)) != 0; // LCOV_EXCL_BR_LINE (depends on the CPU)
 #endif
 }
 
@@ -998,7 +998,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE bool cpu_has_ssse3() noexcept
     int state = known.load(std::memory_order_relaxed);
     if (NLOHMANN_VIEW_UNLIKELY(state == 0))
     {
-        state = cpu_ssse3() ? 2 : 1;
+        state = cpu_ssse3() ? 2 : 1; // LCOV_EXCL_BR_LINE (depends on the CPU)
         known.store(state, std::memory_order_relaxed);
     }
     return state == 2;
@@ -1316,7 +1316,7 @@ stop:
         }
 #if NLOHMANN_VIEW_VECTOR_UTF8
 #if NLOHMANN_VIEW_SSSE3_DISPATCH
-        if (NLOHMANN_VIEW_LIKELY(cpu_has_ssse3()))
+        if (NLOHMANN_VIEW_LIKELY(cpu_has_ssse3())) // LCOV_EXCL_BR_LINE (depends on the CPU)
 #endif
         {
             // non-ASCII: the vector check, out of line
@@ -4231,7 +4231,7 @@ bool floats_equal(const view_side<BasicJsonType, ViewA>& a, const view_side<Basi
     const bool same_token = a.value_node()->extra == b.value_node()->extra && a.float_token() == b.float_token();
     // float_token_is_nan() reads at most the node length of the token, which is not null terminated
     // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
-    return (same_token && (!view_side<BasicJsonType, ViewA>::nav::editable() || !float_token_is_nan(*a.value_node(), a.float_token().data())))
+    return (same_token && (!view_side<BasicJsonType, ViewA>::nav::editable() || !float_token_is_nan(*a.value_node(), a.float_token().data()))) // LCOV_EXCL_BR_LINE (certainly_equal() finds equal tokens other than NaN, which only an edit can write)
            || std::equal_to<typename BasicJsonType::number_float_t>()(a.floating(), b.floating());
 }
 
@@ -5972,11 +5972,12 @@ inline std::size_t moved_capacity(const document_data& d, const node* n) noexcep
 inline void reserve_moved(document_data& d)
 {
     document_data::edit_state& e = edit_state_of(d);
-    if (e.moved.size() >= 0xFFFFFFFFu)
+    if (e.moved.size() >= 0xFFFFFFFFu) // LCOV_EXCL_BR_LINE (more than 4294967295 containers)
     {
         throw_out_of_range(exception_id::document_too_large, "more than 4294967295 edited arrays and objects are not supported by json_document"); // LCOV_EXCL_LINE
     }
-    if (e.moved.size() == e.moved.capacity() || e.moved_cap.size() == e.moved_cap.capacity())
+    if (e.moved.size() == e.moved.capacity()
+            || e.moved_cap.size() == e.moved_cap.capacity()) // LCOV_EXCL_BR_LINE (depends on the standard library)
     {
         // both grow before either changes, so that the push_backs cannot throw
         // (both conditions are needed: reserve() may allocate more than asked,
@@ -6102,7 +6103,7 @@ inline node* find_parent(const document_data& d, const node* target)
             {
                 return const_cast<node*>(c); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to the document
             }
-            if (is_container(*v) && !lt(v, lo) && lt(v, target) && lt(target, v + v->next))
+            if (is_container(*v) && !lt(v, lo) && lt(v, target) && lt(target, v + v->next)) // LCOV_EXCL_BR_LINE (depends on the addresses of the blocks)
             {
                 down = v;
                 break;
@@ -6131,7 +6132,7 @@ inline node* find_layout_parent(const document_data& d, const node* target)
 {
     const std::less<const node*> lt{};
     const node* lo = d.nodes;
-    if (lt(target, lo) || !lt(target, d.nodes + d.node_count))
+    if (lt(target, lo) || !lt(target, d.nodes + d.node_count)) // LCOV_EXCL_BR_LINE (depends on the addresses of the blocks)
     {
         auto it = d.edits->regions.upper_bound(target);
         if (NLOHMANN_VIEW_NEVER(it == d.edits->regions.begin()))
@@ -6330,7 +6331,7 @@ inline void build_object_index(document_data& d, node* obj)
 {
     if (d.indexes.size() >= 0xFFFFu)
     {
-        return; // LCOV_EXCL_LINE (the number must fit `extra`; more large objects are searched linearly)
+        return; // (the number must fit `extra`; more large objects are searched linearly)
     }
     std::size_t cap = 16;
     while (cap < 2 * static_cast<std::size_t>(obj->len))
@@ -7292,7 +7293,7 @@ class editor
     /// a string (or key) in the edit arena
     node string_node(const char* s, std::size_t len)
     {
-        if (NLOHMANN_VIEW_UNLIKELY(len >= 0xFFFFFFFFu))
+        if (NLOHMANN_VIEW_UNLIKELY(len >= 0xFFFFFFFFu)) // LCOV_EXCL_BR_LINE (4 GiB)
         {
             throw_out_of_range(exception_id::document_too_large, "strings of 4 GiB or more are not supported by json_document"); // LCOV_EXCL_LINE
         }
@@ -7795,7 +7796,7 @@ inline std::vector<std::uint8_t> save_image(const document_data& d)
     const std::size_t count = d.edits ? compacted.size() : d.node_count;
     const std::size_t text_size = d.size + text_tail.size();
     const std::size_t total_arena = arena_size + arena_tail.size();
-    if (NLOHMANN_VIEW_UNLIKELY(text_size >= image_limit || total_arena >= image_limit || count >= image_limit))
+    if (NLOHMANN_VIEW_UNLIKELY(text_size >= image_limit || total_arena >= image_limit || count >= image_limit)) // LCOV_EXCL_BR_LINE (4 GiB)
     {
         // LCOV_EXCL_START (4 GiB)
         throw_out_of_range(exception_id::document_too_large, "images of 4 GiB or more are not supported by json_document");
@@ -8384,7 +8385,8 @@ inline void load_image(document_data& d, const std::uint8_t* image, std::size_t 
         throw_invalid_image("unknown format");
     }
     const std::size_t room = size - sizeof(h);
-    if (h.node_count == 0 || h.node_count > room / sizeof(node) || h.node_count >= image_limit || h.text_size >= image_limit || h.arena_size >= image_limit)
+    if (h.node_count == 0 || h.node_count > room / sizeof(node)
+            || h.node_count >= image_limit || h.text_size >= image_limit || h.arena_size >= image_limit)
     {
         throw_invalid_image("sizes out of range");
     }
@@ -8693,7 +8695,8 @@ inline void append_file(std::string& buf, std::FILE* f)
     // each doubling of the string (only a hint: the loop below reads what is
     // there)
     const std::uint64_t rest = file_rest(f);
-    if (rest > 0 && rest < buf.max_size() - buf.size() - 1)
+    if (rest > 0
+            && rest < buf.max_size() - buf.size() - 1) // LCOV_EXCL_BR_LINE (only for files near the largest size_t)
     {
         reserve_at_least(buf, buf.size() + static_cast<std::size_t>(rest) + 1);
     }

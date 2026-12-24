@@ -457,7 +457,7 @@ class file_input_adapter
             token_carry.append(token_segment, buffer_end());
             token_segment = nullptr;
         }
-        const auto res = getc_unlocked(m_file);
+        const auto res = getc_unlocked(m_file); // LCOV_EXCL_BR_LINE (getc_unlocked() can be a macro with branches)
         if (res == EOF)
         {
             current_in_buffer = false;
@@ -684,7 +684,8 @@ class input_stream_adapter
         // without the virtual call
         const char* const first = streambuf_access::get_ptr(sb);
         const auto available = static_cast<std::size_t>(streambuf_access::get_end(sb) - first);
-        if (JSON_HEDLEY_LIKELY(count * sizeof(T) <= available && count * sizeof(T) <= static_cast<std::size_t>((std::numeric_limits<int>::max)())))
+        if (JSON_HEDLEY_LIKELY(count * sizeof(T) <= available
+                               && count * sizeof(T) <= static_cast<std::size_t>((std::numeric_limits<int>::max)()))) // LCOV_EXCL_BR_LINE (2 GiB)
         {
             std::memcpy(dest, first, count * sizeof(T));
             streambuf_access::bump(sb, static_cast<int>(count * sizeof(T)));

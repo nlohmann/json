@@ -685,7 +685,7 @@ JSON_HEDLEY_NEVER_INLINE inline bool valid_utf8_string_slow(const unsigned char*
 #if JSON_SCAN_VECTOR_UTF8
     if (n >= 32
 #if JSON_SCAN_SSSE3_DISPATCH
-            && cpu_has_ssse3()
+            && cpu_has_ssse3() // LCOV_EXCL_BR_LINE (depends on the CPU)
 #endif
        )
     {
@@ -848,7 +848,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t scalar_string_bulk_run(const unsigned char
         }
 #if JSON_SCAN_VECTOR_UTF8
 #if JSON_SCAN_SSSE3_DISPATCH
-        if (JSON_HEDLEY_LIKELY(cpu_has_ssse3()))
+        if (JSON_HEDLEY_LIKELY(cpu_has_ssse3())) // LCOV_EXCL_BR_LINE (depends on the CPU)
 #endif
         {
             return static_cast<std::size_t>(scan_string_vector(p, e) - data);

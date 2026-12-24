@@ -133,11 +133,12 @@ inline std::size_t moved_capacity(const document_data& d, const node* n) noexcep
 inline void reserve_moved(document_data& d)
 {
     document_data::edit_state& e = edit_state_of(d);
-    if (e.moved.size() >= 0xFFFFFFFFu)
+    if (e.moved.size() >= 0xFFFFFFFFu) // LCOV_EXCL_BR_LINE (more than 4294967295 containers)
     {
         throw_out_of_range(exception_id::document_too_large, "more than 4294967295 edited arrays and objects are not supported by json_document"); // LCOV_EXCL_LINE
     }
-    if (e.moved.size() == e.moved.capacity() || e.moved_cap.size() == e.moved_cap.capacity())
+    if (e.moved.size() == e.moved.capacity()
+            || e.moved_cap.size() == e.moved_cap.capacity()) // LCOV_EXCL_BR_LINE (depends on the standard library)
     {
         // both grow before either changes, so that the push_backs cannot throw
         // (both conditions are needed: reserve() may allocate more than asked,
@@ -263,7 +264,7 @@ inline node* find_parent(const document_data& d, const node* target)
             {
                 return const_cast<node*>(c); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to the document
             }
-            if (is_container(*v) && !lt(v, lo) && lt(v, target) && lt(target, v + v->next))
+            if (is_container(*v) && !lt(v, lo) && lt(v, target) && lt(target, v + v->next)) // LCOV_EXCL_BR_LINE (depends on the addresses of the blocks)
             {
                 down = v;
                 break;
@@ -292,7 +293,7 @@ inline node* find_layout_parent(const document_data& d, const node* target)
 {
     const std::less<const node*> lt{};
     const node* lo = d.nodes;
-    if (lt(target, lo) || !lt(target, d.nodes + d.node_count))
+    if (lt(target, lo) || !lt(target, d.nodes + d.node_count)) // LCOV_EXCL_BR_LINE (depends on the addresses of the blocks)
     {
         auto it = d.edits->regions.upper_bound(target);
         if (NLOHMANN_VIEW_NEVER(it == d.edits->regions.begin()))

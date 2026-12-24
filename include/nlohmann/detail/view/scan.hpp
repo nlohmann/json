@@ -131,7 +131,7 @@ stop:
         }
 #if NLOHMANN_VIEW_VECTOR_UTF8
 #if NLOHMANN_VIEW_SSSE3_DISPATCH
-        if (NLOHMANN_VIEW_LIKELY(cpu_has_ssse3()))
+        if (NLOHMANN_VIEW_LIKELY(cpu_has_ssse3())) // LCOV_EXCL_BR_LINE (depends on the CPU)
 #endif
         {
             // non-ASCII: the vector check, out of line

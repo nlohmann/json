@@ -5790,7 +5790,7 @@ class exception : public std::exception
             }
             else if (JSON_INTERNAL_ALWAYS(parent->is_object())) // a parent is an array or an object
             {
-                for (const auto& element : *parent->m_data.m_value.object)
+                for (const auto& element : *parent->m_data.m_value.object) // LCOV_EXCL_BR_LINE (a parent has the child)
                 {
                     if (&element.second == current)
                     {
@@ -9983,7 +9983,7 @@ class file_input_adapter
             token_carry.append(token_segment, buffer_end());
             token_segment = nullptr;
         }
-        const auto res = getc_unlocked(m_file);
+        const auto res = getc_unlocked(m_file); // LCOV_EXCL_BR_LINE (getc_unlocked() can be a macro with branches)
         if (res == EOF)
         {
             current_in_buffer = false;
@@ -10210,7 +10210,8 @@ class input_stream_adapter
         // without the virtual call
         const char* const first = streambuf_access::get_ptr(sb);
         const auto available = static_cast<std::size_t>(streambuf_access::get_end(sb) - first);
-        if (JSON_HEDLEY_LIKELY(count * sizeof(T) <= available && count * sizeof(T) <= static_cast<std::size_t>((std::numeric_limits<int>::max)())))
+        if (JSON_HEDLEY_LIKELY(count * sizeof(T) <= available
+                               && count * sizeof(T) <= static_cast<std::size_t>((std::numeric_limits<int>::max)()))) // LCOV_EXCL_BR_LINE (2 GiB)
         {
             std::memcpy(dest, first, count * sizeof(T));
             streambuf_access::bump(sb, static_cast<int>(count * sizeof(T)));
@@ -12619,7 +12620,7 @@ bool parse_float_from_chars(const char* first, const char* last, FloatType& out)
     // in C++14 mode, where <charconv> is not included.
 #if defined(JSON_HAS_CPP_17) && defined(__cpp_lib_to_chars)
     const auto result = std::from_chars(first, last, out);
-    return result.ec == std::errc() && result.ptr == last;
+    return result.ec == std::errc() && result.ptr == last; // LCOV_EXCL_BR_LINE (the whole token is a number, so ptr is last)
 #else
     static_cast<void>(first);
     static_cast<void>(last);
@@ -12696,7 +12697,7 @@ inline std::string get_decimal_point()
 {
     const auto* loc = localeconv();
     JSON_ASSERT(loc != nullptr);
-    return (loc->decimal_point == nullptr || *loc->decimal_point == '\0') ? "." : loc->decimal_point;
+    return (loc->decimal_point == nullptr || *loc->decimal_point == '\0') ? "." : loc->decimal_point; // LCOV_EXCL_BR_LINE (the C standard requires a decimal point)
 }
 
 /*!
@@ -13025,7 +13026,7 @@ inline bool cpu_ssse3() noexcept
     unsigned ebx = 0;
     unsigned ecx = 0;
     unsigned edx = 0;
-    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & (1u << 9u)) != 0;
+    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & (1u << 9u)) != 0; // LCOV_EXCL_BR_LINE (depends on the CPU)
 #endif
 }
 
@@ -13039,7 +13040,7 @@ JSON_HEDLEY_ALWAYS_INLINE bool cpu_has_ssse3() noexcept
     int state = known.load(std::memory_order_relaxed);
     if (JSON_HEDLEY_UNLIKELY(state == 0))
     {
-        state = cpu_ssse3() ? 2 : 1;
+        state = cpu_ssse3() ? 2 : 1; // LCOV_EXCL_BR_LINE (depends on the CPU)
         known.store(state, std::memory_order_relaxed);
     }
     return state == 2;
@@ -13061,16 +13062,16 @@ inline bool cpu_avx2() noexcept
     unsigned ebx = 0;
     unsigned ecx = 0;
     unsigned edx = 0;
-    if (__get_cpuid_max(0, nullptr) < 7 || __get_cpuid(1, &eax, &ebx, &ecx, &edx) == 0 || (ecx & (3u << 27u)) != (3u << 27u))
+    if (__get_cpuid_max(0, nullptr) < 7 || __get_cpuid(1, &eax, &ebx, &ecx, &edx) == 0 || (ecx & (3u << 27u)) != (3u << 27u)) // LCOV_EXCL_BR_LINE (depends on the CPU)
     {
-        return false;
+        return false; // LCOV_EXCL_LINE (depends on the CPU)
     }
     unsigned xcr0 = 0; // NOLINT(misc-const-correctness): written by the assembly
     unsigned xcr0_high = 0; // NOLINT(misc-const-correctness)
     __asm__ __volatile__("xgetbv" : "=a"(xcr0), "=d"(xcr0_high) : "c"(0)); // NOLINT(hicpp-no-assembler)
-    if ((xcr0 & 6u) != 6u)
+    if ((xcr0 & 6u) != 6u) // LCOV_EXCL_BR_LINE (depends on the operating system)
     {
-        return false;
+        return false; // LCOV_EXCL_LINE (depends on the operating system)
     }
     __cpuid_count(7, 0, eax, ebx, ecx, edx);
     return (ebx & (1u << 5u)) != 0;
@@ -13094,7 +13095,7 @@ JSON_HEDLEY_ALWAYS_INLINE bool cpu_has_avx2() noexcept
     int state = cpu_avx2_state().load(std::memory_order_relaxed);
     if (JSON_HEDLEY_UNLIKELY(state == 0))
     {
-        state = cpu_avx2() ? 2 : 1;
+        state = cpu_avx2() ? 2 : 1; // LCOV_EXCL_BR_LINE (depends on the CPU)
         cpu_avx2_state().store(state, std::memory_order_relaxed);
     }
     return state == 2;
@@ -14112,7 +14113,7 @@ JSON_HEDLEY_NEVER_INLINE inline bool valid_utf8_string_slow(const unsigned char*
 #if JSON_SCAN_VECTOR_UTF8
     if (n >= 32
 #if JSON_SCAN_SSSE3_DISPATCH
-            && cpu_has_ssse3()
+            && cpu_has_ssse3() // LCOV_EXCL_BR_LINE (depends on the CPU)
 #endif
        )
     {
@@ -14275,7 +14276,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t scalar_string_bulk_run(const unsigned char
         }
 #if JSON_SCAN_VECTOR_UTF8
 #if JSON_SCAN_SSSE3_DISPATCH
-        if (JSON_HEDLEY_LIKELY(cpu_has_ssse3()))
+        if (JSON_HEDLEY_LIKELY(cpu_has_ssse3())) // LCOV_EXCL_BR_LINE (depends on the CPU)
 #endif
         {
             return static_cast<std::size_t>(scan_string_vector(p, e) - data);
@@ -20319,7 +20320,7 @@ class binary_reader
         // the declared size bounds where the document ends: an embedded
         // document must end before the terminator of the document that contains it
         const auto unsigned_size = static_cast<std::size_t>(document_size);
-        const std::size_t document_end = unsigned_size > (std::numeric_limits<std::size_t>::max)() - document_start
+        const std::size_t document_end = unsigned_size > (std::numeric_limits<std::size_t>::max)() - document_start // LCOV_EXCL_BR_LINE (32-bit targets with more than 2 GiB of input only)
                                          ? (std::numeric_limits<std::size_t>::max)()
                                          : document_start + unsigned_size;
         if (JSON_HEDLEY_UNLIKELY(!container_stack.empty() && document_end >= container_stack.back().end_position))
@@ -21665,7 +21666,7 @@ class binary_reader
     {
         NumberType result{};
         std::memcpy(&result, data, sizeof(NumberType));
-        if (is_little_endian)
+        if (is_little_endian) // LCOV_EXCL_BR_LINE (big-endian targets only)
         {
             byte_swap(result);
         }
@@ -29005,7 +29006,8 @@ class json_pointer
             while (table[i].index != 0)
             {
                 const node& n = nodes[table[i].index];
-                if (n.parent == parent && n.hash == hash && n.token_size == token_size && std::memcmp(n.token, token, token_size) == 0)
+                if (n.parent == parent && n.hash == hash
+                        && n.token_size == token_size && std::memcmp(n.token, token, token_size) == 0) // LCOV_EXCL_BR_LINE (only for a hash collision)
                 {
                     return table[i].index;
                 }
@@ -29116,7 +29118,8 @@ class json_pointer
             std::size_t i = hash & mask;
             while (table[i].data != nullptr)
             {
-                if (table[i].hash == hash && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0)
+                if (table[i].hash == hash
+                        && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0) // LCOV_EXCL_BR_LINE (only for a hash collision)
                 {
                     return;
                 }
@@ -29151,7 +29154,8 @@ class json_pointer
             const std::size_t mask = table.size() - 1;
             for (std::size_t i = hash & mask; table[i].data != nullptr; i = (i + 1) & mask)
             {
-                if (table[i].hash == hash && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0)
+                if (table[i].hash == hash
+                        && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0) // LCOV_EXCL_BR_LINE (only for a hash collision)
                 {
                     return true;
                 }
@@ -33318,7 +33322,7 @@ class binary_writer
     void store_little_endian(CharType* out, const NumberType n) const noexcept
     {
         std::memcpy(out, &n, sizeof(NumberType));
-        if (!is_little_endian)
+        if (!is_little_endian) // LCOV_EXCL_BR_LINE (big-endian targets only)
         {
             std::reverse(out, out + sizeof(NumberType)); // LCOV_EXCL_LINE (big-endian hosts only)
         }
@@ -33902,12 +33906,12 @@ class binary_writer
     {
         oa.write_character(to_char_type(0x00));
         const std::size_t size = oa.written() - pos;
-        if (JSON_HEDLEY_UNLIKELY(!value_in_range_of<std::int32_t>(size)))
+        if (JSON_HEDLEY_UNLIKELY(!value_in_range_of<std::int32_t>(size))) // LCOV_EXCL_BR_LINE (a document of 2 GiB or more)
         {
             return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
         }
         const auto le_size = static_cast<std::uint32_t>(size);
-        oa.overwrite(pos, is_little_endian ? le_size : byteswap(le_size));
+        oa.overwrite(pos, is_little_endian ? le_size : byteswap(le_size)); // LCOV_EXCL_BR_LINE (big-endian targets only)
         return true;
     }
 
@@ -33931,7 +33935,9 @@ class binary_writer
     {
         const auto limit = static_cast<std::size_t>((std::numeric_limits<std::int32_t>::max)());
         const std::size_t written = oa.written() - start;
-        return written <= limit && entry_size <= limit - written && open_containers <= limit - written - entry_size;
+        return written <= limit // LCOV_EXCL_BR_LINE (false only for documents of 2 GiB or more)
+               && entry_size <= limit - written
+               && open_containers <= limit - written - entry_size; // LCOV_EXCL_BR_LINE (see above)
     }
 
     /*!
@@ -34030,7 +34036,7 @@ class binary_writer
                     write_bson_array_fixed_entries(leaf);
                     if (leaf.index == nested->m_data.m_value.array->size())
                     {
-                        if (JSON_HEDLEY_UNLIKELY(!close_bson_container(nested_size_pos)))
+                        if (JSON_HEDLEY_UNLIKELY(!close_bson_container(nested_size_pos))) // LCOV_EXCL_BR_LINE (a document of 2 GiB or more)
                         {
                             return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
                         }
@@ -34045,7 +34051,7 @@ class binary_writer
                 continue;
             }
 
-            if (JSON_HEDLEY_UNLIKELY(!close_bson_container(current.size_slot)))
+            if (JSON_HEDLEY_UNLIKELY(!close_bson_container(current.size_slot))) // LCOV_EXCL_BR_LINE (a document of 2 GiB or more)
             {
                 return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
             }
@@ -34289,7 +34295,7 @@ class binary_writer
     {
         out[0] = to_char_type(first_byte);
         const unsigned unused_bits = 64u - ((8u << size_class) >> 1u);
-        const std::uint64_t tail = is_little_endian ? byteswap(value) >> unused_bits : value << unused_bits;
+        const std::uint64_t tail = is_little_endian ? byteswap(value) >> unused_bits : value << unused_bits; // LCOV_EXCL_BR_LINE (big-endian targets only)
         std::memcpy(out + 1, &tail, sizeof(tail));
         return ((std::size_t{1} << size_class) >> 1u) + 1;
     }
@@ -35100,11 +35106,11 @@ class binary_writer
         std::uint64_t tail = 0;
         if (use_bjdata)
         {
-            tail = is_little_endian ? raw : byteswap(raw);
+            tail = is_little_endian ? raw : byteswap(raw); // LCOV_EXCL_BR_LINE (big-endian targets only)
         }
         else
         {
-            tail = is_little_endian ? byteswap(raw) >> unused_bits : raw << unused_bits;
+            tail = is_little_endian ? byteswap(raw) >> unused_bits : raw << unused_bits; // LCOV_EXCL_BR_LINE (big-endian targets only)
         }
         std::memcpy(out, &tail, sizeof(tail));
         return out + (std::size_t{1} << size_class);
@@ -38394,7 +38400,7 @@ inline char* write_decimal(char* first, std::uint64_t digits, int exp) noexcept
     // (else: 16, b0 is the one digit that is not 0)
     // the digits as text at text + leading, then '0's, so that fixed-size
     // moves need not check how many digits there are
-    std::array<char, 64> text; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): written before read
+    std::array<char, 64> text; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): written before read; LCOV_EXCL_LINE (GCC counts no execution without an initializer)
     store_msb_first(text.data(), b0 + 0x3030303030303030u);
     store_msb_first(text.data() + 8, b1 + 0x3030303030303030u);
     store_msb_first(text.data() + 16, b2 + 0x3030303030303030u);
@@ -41017,11 +41023,11 @@ class serializer
         // A thousands separator needs no handling: %g never groups digits.
         const auto* loc = std::localeconv();
         JSON_ASSERT(loc != nullptr);
-        const char* const decimal_point = (loc->decimal_point == nullptr) ? "" : loc->decimal_point;
+        const char* const decimal_point = (loc->decimal_point == nullptr) ? "" : loc->decimal_point; // LCOV_EXCL_BR_LINE (the C standard requires a decimal point)
         const std::size_t decimal_point_len = std::char_traits<char>::length(decimal_point);
 
         // convert decimal point to '.'
-        if ((decimal_point_len > 1) || (decimal_point_len == 1 && decimal_point[0] != '.'))
+        if ((decimal_point_len > 1) || (decimal_point_len == 1 && decimal_point[0] != '.')) // LCOV_EXCL_BR_LINE (the C standard requires a decimal point)
         {
             const auto first = number_buffer.begin();
             const auto last = first + len;
@@ -49579,7 +49585,7 @@ public:
         // operations
         if (source == target)
         {
-            return false; // LCOV_EXCL_LINE (equal objects with the same members in the same order return early)
+            return false;
         }
 
         // slow path: the common keys are in a different relative

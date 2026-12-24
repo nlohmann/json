@@ -15,10 +15,14 @@ spaces in place of these macros. Clang reads the copy, but reports the lines and
 
 An outcome is not counted if
 
-- the compiler folded it in all template instances, for example the exit of `while (true)`,
+- the condition is constant in all template instances, for example the exit of `while (true)`,
 - it belongs to `JSON_ASSERT` or `NLOHMANN_VIEW_ASSERT`, as a failing assertion ends the program,
 - it is the argument of `JSON_INTERNAL_ALWAYS`, `JSON_INTERNAL_NEVER`, or their `NLOHMANN_VIEW_` counterparts (see
-  below), or
+  below),
+- it is a `default:` after other labels, as GCC and Clang warn about its absence even if there is a label for each
+  enumerator,
+- it is a label of `JSON_ASSERT(false)`, of `JSON_INTERNAL_NEVER_CASE` or its `NLOHMANN_VIEW_` counterpart, or of a
+  statement with an `LCOV_EXCL_LINE` comment, or
 - its line has an `LCOV_EXCL_LINE` or `LCOV_EXCL_BR_LINE` comment, or is between `LCOV_EXCL_START` and
   `LCOV_EXCL_STOP` (or `LCOV_EXCL_BR_START` and `LCOV_EXCL_BR_STOP`). Give the reason in the comment.
 
@@ -60,7 +64,28 @@ cmake --build build --target ci_test_branch_coverage
 ```
 
 It requires CMake 3.29, Clang with the matching `llvm-cov` and `llvm-profdata`, and support for `-m32`. The target
-`ci_coverage_report` combines the result with the line coverage from `ci_test_coverage` to an HTML report.
+`ci_coverage_report` combines the result with the line coverage from `ci_test_coverage` to an HTML report. The target
+`ci_coverage_check` then lists all missed lines and branches, and fails if there are any.
+
+## Missed lines and branches
+
+Add a test if any input, platform, or type can reach the line or the outcome. If a condition cannot fail, use the macros
+above. Otherwise, exclude the line and give the reason in the comment:
+
+- `LCOV_EXCL_BR_LINE` excludes only the branches of a line. Use it if one outcome of a condition cannot
+  be tested, for example because it depends on the platform.
+- `LCOV_EXCL_LINE` excludes the whole line. Use it for code that cannot be reached.
+
+```cpp
+if (!is_little_endian) // LCOV_EXCL_BR_LINE (big-endian targets only)
+```
+
+GCC also reports some lines without a statement as never executed: a brace, a label, a type, or the signature of a
+function whose calls were all inlined. `ci_coverage_report` removes them; they need no comment.
+
+The conditions in the definition of another macro, such as `NLOHMANN_VIEW_STEP`, count once for all its uses.
+
+An excluded line hides all conditions in it. Put a condition that can be tested on a line of its own.
 
 To measure without `-m32`, or to run only some of the tests, call the script directly:
 

@@ -906,6 +906,18 @@ TEST_CASE("json_view images: errors")
         CHECK(sizes(8, 0) == prefix + "sizes out of range");                 // no nodes
         CHECK(sizes(8, 1000) == prefix + "sizes out of range");              // more nodes than bytes
         CHECK(sizes(8, 0xFFFFFFF0u) == prefix + "sizes out of range");
+        {
+            // room for that many nodes: only the header is read before the
+            // sizes are rejected (0 with a 32-bit std::size_t: too short)
+            bad = image;
+            set_header_field(bad, 8, 0xFFFFFFF0u);
+            const auto claimed_size = static_cast<std::size_t>(std::uint64_t{1} << 37u);
+            CHECK(exception_of([&]
+            {
+                const json_document d = json_document::load(bad.data(), claimed_size);
+                static_cast<void>(d);
+            }) == prefix + (claimed_size == 0 ? "too short" : "sizes out of range"));
+        }
         CHECK(sizes(16, 0xFFFFFFF0u) == prefix + "sizes out of range");      // text size
         CHECK(sizes(16, header_field(image, 16) + 1) == prefix + "sizes out of range");
         CHECK(sizes(16, image.size()) == prefix + "sizes out of range");

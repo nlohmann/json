@@ -180,7 +180,7 @@ inline bool cpu_ssse3() noexcept
     unsigned ebx = 0;
     unsigned ecx = 0;
     unsigned edx = 0;
-    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & (1u << 9u)) != 0;
+    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & (1u << 9u)) != 0; // LCOV_EXCL_BR_LINE (depends on the CPU)
 #endif
 }
 
@@ -194,7 +194,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE bool cpu_has_ssse3() noexcept
     int state = known.load(std::memory_order_relaxed);
     if (NLOHMANN_VIEW_UNLIKELY(state == 0))
     {
-        state = cpu_ssse3() ? 2 : 1;
+        state = cpu_ssse3() ? 2 : 1; // LCOV_EXCL_BR_LINE (depends on the CPU)
         known.store(state, std::memory_order_relaxed);
     }
     return state == 2;

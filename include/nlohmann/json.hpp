@@ -8073,7 +8073,7 @@ public:
         // operations
         if (source == target)
         {
-            return false; // LCOV_EXCL_LINE (equal objects with the same members in the same order return early)
+            return false;
         }
 
         // slow path: the common keys are in a different relative

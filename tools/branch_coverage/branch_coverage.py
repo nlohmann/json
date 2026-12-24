@@ -10,10 +10,14 @@ with an overlay of the headers without JSON_HEDLEY_LIKELY and similar macros.
 
 An outcome is not counted if
 
-- the compiler folded it in all template instances, e.g., the exit of `while (true)`,
+- the condition is constant in all template instances, e.g., the exit of `while (true)`,
 - it belongs to an assertion, as a failing assertion ends the program,
 - it is the argument of JSON_INTERNAL_ALWAYS, JSON_INTERNAL_NEVER, or their counterparts for json_view, which abort in
-  the tests if it does not have the expected value, or
+  the tests if it does not have the expected value,
+- it is a `default:` after other labels, as GCC and Clang warn about its absence even if there is a label for each
+  enumerator,
+- it is a label of `JSON_ASSERT(false)`, of JSON_INTERNAL_NEVER_CASE or its counterpart for json_view, or of a
+  statement with an LCOV_EXCL_LINE comment, or
 - its line is excluded with an LCOV_EXCL_LINE, LCOV_EXCL_BR_LINE, LCOV_EXCL_START/STOP, or LCOV_EXCL_BR_START/STOP
   comment.
 
@@ -26,7 +30,10 @@ Usage:
     branch_coverage.py report --output <tracefile> <directory>...
         Merge the profiles in the directories, print the missed outcomes, and write an lcov tracefile.
     branch_coverage.py combine --output <tracefile> <lines> <branches>
-        Write a tracefile with the lines of the first and the branches of the second tracefile.
+        Write a tracefile with the lines of the first and the branches of the second tracefile. Missed lines without a
+        statement, such as the signature of an inlined function, are removed.
+    branch_coverage.py check <tracefile>
+        Print the missed lines and branches in a tracefile, and fail if there are any.
 """
 
 import argparse
@@ -51,6 +58,13 @@ EXCLUDED_LINE = re.compile(r'LCOV_EXCL_(BR_)?LINE|\b(JSON|NLOHMANN_VIEW)_ASSERT\
                            r'|#\s*define\s+(JSON_INTERNAL|NLOHMANN_VIEW)_(ALWAYS|NEVER)\(')
 EXCLUDED_START = re.compile(r'LCOV_EXCL_(BR_)?START')
 EXCLUDED_STOP = re.compile(r'LCOV_EXCL_(BR_)?STOP')
+NEVER_CASE = re.compile(r'\s*(JSON_INTERNAL|NLOHMANN_VIEW)_NEVER_CASE\(')
+UNREACHABLE = re.compile(r'LCOV_EXCL_LINE|_ASSERT\(false\)|_NEVER_CASE\(')
+LABEL = re.compile(r'\s*(case\b.*[^:]|default)\s*:\s*(//.*|/\*.*)?\\?\s*$')
+
+# GCC reports these lines without a statement as never executed, for example if all calls of a function were inlined
+NO_STATEMENT = re.compile(r'\s*([{}]|(class|struct|(__extension__\s+)?using)\b.*)?\s*(//.*)?$')
+STATEMENT = re.compile(r'\s*(if|else|for|while|do|switch|try|catch|return)\b|.*;\s*(//.*)?$')
 
 
 def overlay(args):
@@ -98,6 +112,9 @@ def parse_show(lines):
         if file is None:
             sys.exit('error: llvm-cov did not name the file; the test must cover more than one header')
         states = [None if m == 'Folded' else m.split(': ')[1] != '0' for m in match.group(3, 4)]
+        if None in states:
+            # a constant: Clang does not always count its only outcome
+            states = [state or None for state in states]
         merge(outcomes, {(file, int(match.group(1)), int(match.group(2))): states})
     return outcomes
 
@@ -138,7 +155,23 @@ def excluded_lines(source):
             result.add(number)
         if EXCLUDED_STOP.search(line):
             in_block = False
+    exclude_labels(source, result)
     return result
+
+
+def exclude_labels(source, excluded):
+    """Add the lines of a `default:` after other labels, and of the labels of unreachable statements."""
+    labels = []
+    for number, line in enumerate(source, 1):
+        match = LABEL.match(line)
+        if match:
+            if match.group(1) == 'default' and labels:
+                excluded.add(number)
+            labels.append(number)
+        elif labels and line.strip(' \\') != '{':
+            if UNREACHABLE.search(line):
+                excluded.update(labels)
+            labels = []
 
 
 def report(args):
@@ -199,6 +232,44 @@ def records(tracefile):
             record.append(line)
 
 
+def has_statement(source, number):
+    """Return whether a line is more than a brace, a label, a type, or the signature of a function."""
+    line = source[number - 1]
+    if NO_STATEMENT.match(line) or LABEL.match(line) or NEVER_CASE.match(line):
+        return False
+    # the body of a function begins on the line after its signature
+    return bool(STATEMENT.match(line)) or number == len(source) or source[number].strip() != '{'
+
+
+def drop_lines_without_statement(record, name):
+    """Remove the missed lines without a statement from a record of a tracefile, and add the number of lines."""
+    source = (INCLUDE_DIR / name).read_text(encoding='utf-8').splitlines()
+    result = []
+    found = hit = 0
+    for entry in record:
+        if entry.startswith('DA:'):
+            number, count = entry[len('DA:'):].split(',')[:2]
+            if count == '0' and not has_statement(source, int(number)):
+                continue
+            found += 1
+            hit += count != '0'
+        result.append(entry)
+    return result + [f'LF:{found}', f'LH:{hit}']
+
+
+def drop_functions_without_line(record):
+    """Remove the functions that begin in a line that is not in the record, as genhtml rejects them."""
+    lines = {x[len('DA:'):].split(',')[0] for x in record if x.startswith('DA:')}
+    dropped = set()
+    for entry in record:
+        if entry.startswith('FNL:'):
+            index, line = entry[len('FNL:'):].split(',')[:2]
+            if line not in lines:
+                dropped.add(index)
+    return [x for x in record if not x.startswith(('FNF:', 'FNH:'))
+            and not (x.startswith(('FNL:', 'FNA:')) and x[4:].split(',')[0] in dropped)]
+
+
 def combine(args):
     """Write a tracefile with the lines of one and the branches of another tracefile."""
     def name(record):
@@ -207,11 +278,41 @@ def combine(args):
     branches = {name(r): [x for x in r if x.startswith('BR')] for r in records(args.branches)}
     with open(args.output, 'w', encoding='utf-8') as out:
         for record in records(args.lines):
-            lines = [x for x in record if not x.startswith('BR')]
+            lines = drop_lines_without_statement([x for x in record if not x.startswith(('BR', 'LF:', 'LH:'))], name(record))
+            lines = drop_functions_without_line(lines)
             out.write('\n'.join(lines + branches.pop(name(record), []) + ['end_of_record']) + '\n')
         # GCC assigns no lines to a file with only macros
         for file, file_branches in sorted(branches.items()):
             out.write('\n'.join([f'SF:{INCLUDE_DIR / file}'] + file_branches + ['end_of_record']) + '\n')
+
+
+def check(args):
+    """Fail if a line or a branch in the tracefile was missed."""
+    lines = branches = 0
+    missed = []
+    for record in records(args.tracefile):
+        path = pathlib.Path(record[0][len('SF:'):])
+        name = path.as_posix().split('/include/', 1)[1]
+        source = (INCLUDE_DIR / name).read_text(encoding='utf-8').splitlines()
+        for entry in record:
+            kind, _, values = entry.partition(':')
+            values = values.split(',')
+            if kind == 'DA':
+                lines += 1
+                what = 'line never executed'
+            elif kind == 'BRDA':
+                branches += 1
+                what = f'branch never {"false" if values[2] == "1" else "true"}'
+            else:
+                continue
+            count = values[1] if kind == 'DA' else values[3]
+            if count in ('0', '-'):
+                missed.append(f'include/{name}:{values[0]}: {what}: {source[int(values[0]) - 1].strip()}')
+    if lines == 0 or branches == 0:
+        sys.exit(f'error: {args.tracefile} has {lines} lines and {branches} branches')
+    print('\n'.join(missed + [f'{lines} lines, {branches} branches, {len(missed)} missed']))
+    if missed:
+        sys.exit('error: add a test, or exclude the line and give the reason; see tools/branch_coverage/README.md')
 
 
 def main():
@@ -236,6 +337,9 @@ def main():
     parser_combine.add_argument('lines')
     parser_combine.add_argument('branches')
     parser_combine.set_defaults(function=combine)
+    parser_check = commands.add_parser('check')
+    parser_check.add_argument('tracefile')
+    parser_check.set_defaults(function=check)
     args = parser.parse_args()
     args.function(args)
 

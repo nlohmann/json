@@ -248,7 +248,8 @@ inline void append_file(std::string& buf, std::FILE* f)
     // each doubling of the string (only a hint: the loop below reads what is
     // there)
     const std::uint64_t rest = file_rest(f);
-    if (rest > 0 && rest < buf.max_size() - buf.size() - 1)
+    if (rest > 0
+            && rest < buf.max_size() - buf.size() - 1) // LCOV_EXCL_BR_LINE (only for files near the largest size_t)
     {
         reserve_at_least(buf, buf.size() + static_cast<std::size_t>(rest) + 1);
     }

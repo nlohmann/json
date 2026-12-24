@@ -468,6 +468,13 @@ add_custom_target(ci_coverage_report
     COMMENT "Create coverage report"
 )
 
+# fail if coverage.info (ci_coverage_report) has a missed line or branch
+add_custom_target(ci_coverage_check
+    COMMAND ${Python3_EXECUTABLE} ${BRANCH_COVERAGE_TOOL} check coverage.info
+
+    COMMENT "Check that all lines and branches are covered"
+)
+
 ###############################################################################
 # Sanitizers.
 ###############################################################################
