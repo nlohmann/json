@@ -1784,7 +1784,7 @@ class binary_writer
             case value_t::discarded:
                 throw_on_discarded(j, input_format_t::bson);
 
-            // LCOV_EXCL_START
+            // LCOV_EXCL_START (the callers handle containers)
             case value_t::object:
             case value_t::array:
             default:
@@ -2014,7 +2014,7 @@ class binary_writer
             case value_t::discarded:
                 throw_on_discarded(j, input_format_t::bson);
 
-            // LCOV_EXCL_START
+            // LCOV_EXCL_START (the callers handle containers)
             case value_t::object:
             case value_t::array:
             default:

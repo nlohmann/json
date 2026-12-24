@@ -138,6 +138,8 @@ TEST_CASE("lexer class")
         CHECK((std::string(json::lexer::token_type_name(json::lexer::token_type::value_separator)) == "','"));
         CHECK((std::string(json::lexer::token_type_name(json::lexer::token_type::parse_error)) == "<parse error>"));
         CHECK((std::string(json::lexer::token_type_name(json::lexer::token_type::end_of_input)) == "end of input"));
+        CHECK((std::string(json::lexer::token_type_name(json::lexer::token_type::literal_or_value)) == "'[', '{', or a literal"));
+        CHECK((std::string(json::lexer::token_type_name(static_cast<json::lexer::token_type>(1000))) == "unknown token")); // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
     }
 
     SECTION("parse errors on first character")

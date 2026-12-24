@@ -97,7 +97,7 @@ inline const char* input_format_name(const input_format_t format) noexcept
             return "BJData";
         case input_format_t::bon8:
             return "BON8";
-        case input_format_t::json: // LCOV_EXCL_LINE
+        case input_format_t::json: // LCOV_EXCL_LINE (only called for binary formats)
         default:            // LCOV_EXCL_LINE
             JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
             return ""; // LCOV_EXCL_LINE

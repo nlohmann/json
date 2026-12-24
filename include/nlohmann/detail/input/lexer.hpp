@@ -101,10 +101,8 @@ class lexer_base
                 return "end of input";
             case token_type::literal_or_value:
                 return "'[', '{', or a literal";
-            // LCOV_EXCL_START
             default: // catch non-enum values
                 return "unknown token";
-                // LCOV_EXCL_STOP
         }
     }
 };
@@ -1115,7 +1113,7 @@ class lexer : public lexer_base<BasicJsonType>
             }
 
             // all other characters are rejected outside scan_number()
-            default:            // LCOV_EXCL_LINE
+            default:            // LCOV_EXCL_LINE (scan() only calls this function for these characters)
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
         }
 

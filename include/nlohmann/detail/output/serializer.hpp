@@ -570,7 +570,7 @@ class serializer
                 return;
             }
 
-            case value_t::object: // LCOV_EXCL_LINE
+            case value_t::object: // LCOV_EXCL_LINE (the callers handle containers)
             case value_t::array:  // LCOV_EXCL_LINE
             default:            // LCOV_EXCL_LINE
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
@@ -1287,7 +1287,7 @@ class serializer
                             break;
                         }
 
-                        default:            // LCOV_EXCL_LINE
+                        default:            // LCOV_EXCL_LINE (not an error_handler_t)
                             JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
                     }
                     break;
@@ -1359,7 +1359,7 @@ class serializer
                     break;
                 }
 
-                default:            // LCOV_EXCL_LINE
+                default:            // LCOV_EXCL_LINE (not an error_handler_t)
                     JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
             }
         }

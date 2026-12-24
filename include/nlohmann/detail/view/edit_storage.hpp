@@ -135,7 +135,7 @@ inline void reserve_moved(document_data& d)
     document_data::edit_state& e = edit_state_of(d);
     if (e.moved.size() >= 0xFFFFFFFFu) // LCOV_EXCL_BR_LINE (more than 4294967295 containers)
     {
-        throw_out_of_range(exception_id::document_too_large, "more than 4294967295 edited arrays and objects are not supported by json_document"); // LCOV_EXCL_LINE
+        throw_out_of_range(exception_id::document_too_large, "more than 4294967295 edited arrays and objects are not supported by json_document"); // LCOV_EXCL_LINE (see the condition above)
     }
     if (e.moved.size() == e.moved.capacity()
             || e.moved_cap.size() == e.moved_cap.capacity()) // LCOV_EXCL_BR_LINE (depends on the standard library)

@@ -4789,11 +4789,11 @@ struct position_source
                 first = n.off;
                 last = n.off + 4u;
                 break;
-            case node_kind::object: // LCOV_EXCL_LINE
+            case node_kind::object: // LCOV_EXCL_LINE (only called for scalars)
             case node_kind::array:
             case node_kind::link:
             default:
-                break; // LCOV_EXCL_LINE
+                break; // LCOV_EXCL_LINE (see object above)
         }
         // (a crafted image can point past the text)
         if (last == std::string::npos || last > d.size)
@@ -5974,7 +5974,7 @@ inline void reserve_moved(document_data& d)
     document_data::edit_state& e = edit_state_of(d);
     if (e.moved.size() >= 0xFFFFFFFFu) // LCOV_EXCL_BR_LINE (more than 4294967295 containers)
     {
-        throw_out_of_range(exception_id::document_too_large, "more than 4294967295 edited arrays and objects are not supported by json_document"); // LCOV_EXCL_LINE
+        throw_out_of_range(exception_id::document_too_large, "more than 4294967295 edited arrays and objects are not supported by json_document"); // LCOV_EXCL_LINE (see the condition above)
     }
     if (e.moved.size() == e.moved.capacity()
             || e.moved_cap.size() == e.moved_cap.capacity()) // LCOV_EXCL_BR_LINE (depends on the standard library)
@@ -7295,7 +7295,7 @@ class editor
     {
         if (NLOHMANN_VIEW_UNLIKELY(len >= 0xFFFFFFFFu)) // LCOV_EXCL_BR_LINE (4 GiB)
         {
-            throw_out_of_range(exception_id::document_too_large, "strings of 4 GiB or more are not supported by json_document"); // LCOV_EXCL_LINE
+            throw_out_of_range(exception_id::document_too_large, "strings of 4 GiB or more are not supported by json_document"); // LCOV_EXCL_LINE (4 GiB)
         }
         node n = plain_node(node_kind::string);
         n.flags = static_cast<std::uint8_t>(n.flags | node_flags::edited);
@@ -9076,7 +9076,7 @@ template<typename StringType>
         case index_status::not_a_number:
             throw_parse_error(exception_id::pointer_index_not_a_number, concat("array index '", s, "' is not a number"));
         case index_status::exceeds_size_type:
-            throw_out_of_range(exception_id::value_out_of_range, concat("array index ", s, " exceeds size_type")); // LCOV_EXCL_LINE
+            throw_out_of_range(exception_id::value_out_of_range, concat("array index ", s, " exceeds size_type"));
         case index_status::ok:
             NLOHMANN_VIEW_NEVER_CASE("not an error");
         case index_status::unresolved:

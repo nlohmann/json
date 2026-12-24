@@ -138,6 +138,31 @@ double make_double(uint64_t f, int e)
 }
 } // namespace
 
+TEST_CASE("find_largest_pow10")
+{
+    std::uint32_t pow10 = 0;
+
+    CHECK(nlohmann::detail::dtoa_impl::find_largest_pow10(0, pow10) == 1);
+    CHECK(pow10 == 1);
+
+    std::uint32_t expected = 1;
+    for (int digits = 1; digits <= 10; ++digits)
+    {
+        CAPTURE(digits)
+        CHECK(nlohmann::detail::dtoa_impl::find_largest_pow10(expected, pow10) == digits);
+        CHECK(pow10 == expected);
+        if (digits < 10)
+        {
+            // the largest number with this many digits
+            CHECK(nlohmann::detail::dtoa_impl::find_largest_pow10((expected * 10) - 1, pow10) == digits);
+            CHECK(pow10 == expected);
+            expected *= 10;
+        }
+    }
+    CHECK(nlohmann::detail::dtoa_impl::find_largest_pow10(4294967295u, pow10) == 10);
+    CHECK(pow10 == 1000000000);
+}
+
 TEST_CASE("digit gen")
 {
     SECTION("single precision")

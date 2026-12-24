@@ -295,7 +295,7 @@ class binary_reader
                 result = parse_bon8_internal();
                 break;
 
-            case input_format_t::json: // LCOV_EXCL_LINE
+            case input_format_t::json: // LCOV_EXCL_LINE (only created for binary formats)
             default:            // LCOV_EXCL_LINE
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
         }
@@ -1348,7 +1348,7 @@ class binary_reader
                         return true;
                     }
 
-                    default:                 // LCOV_EXCL_LINE
+                    default:                 // LCOV_EXCL_LINE (not a cbor_tag_handler_t)
                         JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
                         return false;        // LCOV_EXCL_LINE
                 }
@@ -1881,7 +1881,7 @@ class binary_reader
                 return true;
             }
 
-            default:                 // LCOV_EXCL_LINE
+            default:                 // LCOV_EXCL_LINE (the caller checks the first byte)
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
                 return false;        // LCOV_EXCL_LINE
         }
@@ -2835,7 +2835,7 @@ class binary_reader
                 return get_msgpack_ext(16, result);
             }
 
-            default:           // LCOV_EXCL_LINE
+            default:           // LCOV_EXCL_LINE (the caller checks the first byte)
                 return false;  // LCOV_EXCL_LINE
         }
     }

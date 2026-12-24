@@ -37,10 +37,11 @@ Usage:
     branch_coverage.py report --output <tracefile> <directory>...
         Merge the profiles in the directories, print the missed outcomes, and write an lcov tracefile.
     branch_coverage.py combine --output <tracefile> <lines> <branches>
-        Write a tracefile with the lines of the first and the branches and conditions of the second tracefile. Missed lines without a
-        statement, such as the signature of an inlined function, are removed.
+        Write a tracefile with the lines of the first and the branches and conditions of the second tracefile. Missed
+        lines without a statement, such as the signature of an inlined function, are removed.
     branch_coverage.py check <tracefile>
-        Print the missed lines, branches, and conditions in a tracefile, and fail if there are any.
+        Print the missed lines, branches, and conditions in a tracefile, and the lines that are excluded without a
+        reason, and fail if there are any.
 """
 
 import argparse
@@ -71,6 +72,8 @@ EXCLUDED_LINE = re.compile(r'LCOV_EXCL_(BR_)?LINE|\b(JSON|NLOHMANN_VIEW)_ASSERT\
                            r'|#\s*define\s+(JSON_INTERNAL|NLOHMANN_VIEW)_(ALWAYS|NEVER)\(')
 EXCLUDED_START = re.compile(r'LCOV_EXCL_(BR_)?START')
 EXCLUDED_STOP = re.compile(r'LCOV_EXCL_(BR_)?STOP')
+MARKER = re.compile(r'LCOV_EXCL_(BR_)?(LINE|START)')
+MARKER_WITH_REASON = re.compile(r'LCOV_EXCL_(BR_)?(LINE|START) \([^)]*\w')
 NEVER_CASE = re.compile(r'\s*(JSON_INTERNAL|NLOHMANN_VIEW)_NEVER_CASE\(')
 UNREACHABLE = re.compile(r'LCOV_EXCL_LINE|_ASSERT\(false\)|_NEVER_CASE\(')
 LABEL = re.compile(r'\s*(case\b.*[^:]|default)\s*:\s*(//.*|/\*.*)?\\?\s*$')
@@ -226,6 +229,32 @@ def excluded_lines(source):
     return result
 
 
+def marked_lines(source):
+    """Return the numbers of the lines that a comment excludes."""
+    result = set()
+    in_block = False
+    for number, line in enumerate(source, 1):
+        in_block = in_block or bool(EXCLUDED_START.search(line))
+        if in_block or MARKER.search(line):
+            result.add(number)
+        if EXCLUDED_STOP.search(line):
+            in_block = False
+    return result
+
+
+def markers_without_reason(source):
+    """Yield the numbers of the lines with a comment that excludes them, but gives no reason.
+
+    The reason also holds for the comments in the lines that follow directly.
+    """
+    previous = 0
+    for number, line in enumerate(source, 1):
+        if MARKER.search(line):
+            if previous != number - 1 and not MARKER_WITH_REASON.search(line):
+                yield number
+            previous = number
+
+
 def exclude_labels(source, excluded):
     """Add the lines of a `default:` after other labels, and of the labels of unreachable statements."""
     labels = []
@@ -297,7 +326,7 @@ def report(args):
     for (file, *position), decision in sorted(decisions.items(), key=lambda item: item[0]):
         file_decisions[file].append((position, decision))
 
-    total = missed = 0
+    total = missed = gaps = 0
     mcdc_total = mcdc_missed = 0
     with open(args.output, 'w', encoding='utf-8') as out:
         for file, branches in files.items():
@@ -305,12 +334,14 @@ def report(args):
                 continue
             source = (INCLUDE_DIR / file).read_text(encoding='utf-8').splitlines()
             excluded = excluded_lines(source)
+            marked = marked_lines(source)
             found = hit = 0
             out.write(f'SF:{INCLUDE_DIR / file}\n')
             for block, (line, column, states) in enumerate(branches):
                 if PREDICTION_DEFINITION.match(source[line - 1]):
                     sys.exit(f'error: the tests were built without the overlay: found a branch in {file}:{line}')
                 if line in excluded:
+                    gaps += states.count(False) if line in marked else 0
                     continue
                 for index, state in enumerate(states):
                     if state is None:
@@ -348,7 +379,8 @@ def report(args):
     if total == 0:
         sys.exit('error: no branches found')
     print(f'{len(path_files)} tests, {total - missed} of {total} branches covered '
-          f'({100 * (total - missed) / total:.2f} %), {missed} missed')
+          f'({100 * (total - missed) / total:.2f} %), {missed} missed, '
+          f'{gaps} more missed in lines with an LCOV_EXCL comment')
     if mcdc_total:
         print(f'MC/DC: {mcdc_total - mcdc_missed} of {mcdc_total} conditions covered '
               f'({100 * (mcdc_total - mcdc_missed) / mcdc_total:.2f} %), {mcdc_missed} missed')
@@ -421,7 +453,7 @@ def combine(args):
 
 
 def check(args):
-    """Fail if a line, a branch, or a condition in the tracefile was missed."""
+    """Fail if a line, a branch, or a condition was missed, or if a line is excluded without a reason."""
     lines = branches = mcdc = 0
     missed = []
     for record in records(args.tracefile):
@@ -445,9 +477,17 @@ def check(args):
             count = values[1] if kind == 'DA' else values[3]
             if count in ('0', '-'):
                 missed.append(f'include/{name}:{values[0]}: {what}: {source[int(values[0]) - 1].strip()}')
+    markers = 0
+    for header in sorted(INCLUDE_DIR.rglob('*.hpp')):
+        name = header.relative_to(INCLUDE_DIR).as_posix()
+        source = header.read_text(encoding='utf-8').splitlines()
+        markers += sum(1 for line in source if MARKER.search(line))
+        for number in markers_without_reason(source):
+            missed.append(f'include/{name}:{number}: excluded without a reason: {source[number - 1].strip()}')
     if lines == 0 or branches == 0 or mcdc == 0:
         sys.exit(f'error: {args.tracefile} has {lines} lines, {branches} branches, and {mcdc} conditions')
-    print('\n'.join(missed + [f'{lines} lines, {branches} branches, {mcdc} conditions, {len(missed)} missed']))
+    print('\n'.join(missed + [f'{lines} lines, {branches} branches, {mcdc} conditions, {markers} comments that exclude lines, '
+                              f'{len(missed)} problems']))
     if missed:
         sys.exit('error: add a test, or exclude the line and give the reason; see tools/branch_coverage/README.md')
 

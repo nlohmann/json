@@ -434,6 +434,9 @@ execute_process(COMMAND ${CLANG_TOOL} --print-prog-name=llvm-profdata OUTPUT_VAR
 
 # CMAKE_TEST_LAUNCHER requires CMake 3.29; VERBATIM is needed to pass it as list
 add_custom_target(ci_test_branch_coverage
+    COMMAND ${CMAKE_COMMAND} -E env CXX=${CLANG_TOOL} LLVM_COV=${LLVM_COV_TOOL} LLVM_PROFDATA=${LLVM_PROFDATA_TOOL}
+        ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/branch_coverage/test_branch_coverage.py
+
     COMMAND ${Python3_EXECUTABLE} ${BRANCH_COVERAGE_TOOL} overlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay
 
     COMMAND ${CMAKE_COMMAND}

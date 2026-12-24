@@ -6348,9 +6348,9 @@ const typename BasicJsonType::binary_t& binary_value(const BasicJsonType& j)
 }
 
 template<typename View, enable_if_t<is_json_view<View>::value, int> = 0>
-typename View::basic_json_type::binary_t binary_value(const View& /*unused*/) // LCOV_EXCL_LINE
+typename View::basic_json_type::binary_t binary_value(const View& /*unused*/) // LCOV_EXCL_LINE (a view has no binary values, but the call must compile)
 {
-    return {}; // LCOV_EXCL_LINE
+    return {}; // LCOV_EXCL_LINE (see above)
 }
 
 // the elements of j, an array, for a range-based for loop
@@ -9182,7 +9182,7 @@ std::size_t hash(const BasicJsonType& j, const std::size_t depth = 0)
             return seed;
         }
 
-        default:                   // LCOV_EXCL_LINE
+        default:                   // LCOV_EXCL_LINE (not a value_t)
             JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
             return 0;              // LCOV_EXCL_LINE
     }
@@ -9623,7 +9623,7 @@ inline const char* input_format_name(const input_format_t format) noexcept
             return "BJData";
         case input_format_t::bon8:
             return "BON8";
-        case input_format_t::json: // LCOV_EXCL_LINE
+        case input_format_t::json: // LCOV_EXCL_LINE (only called for binary formats)
         default:            // LCOV_EXCL_LINE
             JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
             return ""; // LCOV_EXCL_LINE
@@ -14535,10 +14535,8 @@ class lexer_base
                 return "end of input";
             case token_type::literal_or_value:
                 return "'[', '{', or a literal";
-            // LCOV_EXCL_START
             default: // catch non-enum values
                 return "unknown token";
-                // LCOV_EXCL_STOP
         }
     }
 };
@@ -15549,7 +15547,7 @@ class lexer : public lexer_base<BasicJsonType>
             }
 
             // all other characters are rejected outside scan_number()
-            default:            // LCOV_EXCL_LINE
+            default:            // LCOV_EXCL_LINE (scan() only calls this function for these characters)
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
         }
 
@@ -17480,9 +17478,9 @@ struct diagnostic_positions
                     // skip setting the values here.
                     break;
                 }
-                default: // LCOV_EXCL_LINE
+                default: // LCOV_EXCL_LINE (not a value_t)
                     // Handle all possible types discretely, default handler should never be reached.
-                    JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
+                    JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE (see above)
             }
         }
     }
@@ -18271,7 +18269,7 @@ class json_sax_dom_parser : public json_sax_dom_error_state
         ordered_data.members[f.ordered.dest_member].second = std::move(value);
     }
 
-    static void place_member(const frame& /*f*/, BasicJsonType&& /*value*/, std::false_type /*indexed*/) noexcept {} // LCOV_EXCL_LINE
+    static void place_member(const frame& /*f*/, BasicJsonType&& /*value*/, std::false_type /*indexed*/) noexcept {} // LCOV_EXCL_LINE (not called without an index, but must compile)
 
     /// store the members of a new object directly in it
     bool start_stored_object(std::size_t len)
@@ -20042,7 +20040,7 @@ class binary_reader
                 result = parse_bon8_internal();
                 break;
 
-            case input_format_t::json: // LCOV_EXCL_LINE
+            case input_format_t::json: // LCOV_EXCL_LINE (only created for binary formats)
             default:            // LCOV_EXCL_LINE
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
         }
@@ -21095,7 +21093,7 @@ class binary_reader
                         return true;
                     }
 
-                    default:                 // LCOV_EXCL_LINE
+                    default:                 // LCOV_EXCL_LINE (not a cbor_tag_handler_t)
                         JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
                         return false;        // LCOV_EXCL_LINE
                 }
@@ -21628,7 +21626,7 @@ class binary_reader
                 return true;
             }
 
-            default:                 // LCOV_EXCL_LINE
+            default:                 // LCOV_EXCL_LINE (the caller checks the first byte)
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
                 return false;        // LCOV_EXCL_LINE
         }
@@ -22582,7 +22580,7 @@ class binary_reader
                 return get_msgpack_ext(16, result);
             }
 
-            default:           // LCOV_EXCL_LINE
+            default:           // LCOV_EXCL_LINE (the caller checks the first byte)
                 return false;  // LCOV_EXCL_LINE
         }
     }
@@ -33299,7 +33297,7 @@ class binary_writer
             case value_t::discarded:
                 throw_on_discarded(j, input_format_t::bson);
 
-            // LCOV_EXCL_START
+            // LCOV_EXCL_START (the callers handle containers)
             case value_t::object:
             case value_t::array:
             default:
@@ -33529,7 +33527,7 @@ class binary_writer
             case value_t::discarded:
                 throw_on_discarded(j, input_format_t::bson);
 
-            // LCOV_EXCL_START
+            // LCOV_EXCL_START (the callers handle containers)
             case value_t::object:
             case value_t::array:
             default:
@@ -37788,13 +37786,11 @@ For n == 0, returns 1 and sets pow10 := 1.
 */
 inline int find_largest_pow10(const std::uint32_t n, std::uint32_t& pow10)
 {
-    // LCOV_EXCL_START
     if (n >= 1000000000)
     {
         pow10 = 1000000000;
         return 10;
     }
-    // LCOV_EXCL_STOP
     if (n >= 100000000)
     {
         pow10 = 100000000;
@@ -39413,7 +39409,7 @@ class serializer
                 return;
             }
 
-            case value_t::object: // LCOV_EXCL_LINE
+            case value_t::object: // LCOV_EXCL_LINE (the callers handle containers)
             case value_t::array:  // LCOV_EXCL_LINE
             default:            // LCOV_EXCL_LINE
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
@@ -40130,7 +40126,7 @@ class serializer
                             break;
                         }
 
-                        default:            // LCOV_EXCL_LINE
+                        default:            // LCOV_EXCL_LINE (not an error_handler_t)
                             JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
                     }
                     break;
@@ -40202,7 +40198,7 @@ class serializer
                     break;
                 }
 
-                default:            // LCOV_EXCL_LINE
+                default:            // LCOV_EXCL_LINE (not an error_handler_t)
                     JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
             }
         }
@@ -41913,7 +41909,7 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
         result["compiler"] = {{"family", "clang"}, {"version", __clang_version__}};
 #elif defined(__GNUC__) || defined(__GNUG__)
         result["compiler"] = {{"family", "gcc"}, {"version", detail::concat<string_t>(
-                    detail::to_string<string_t>(static_cast<std::size_t>(__GNUC__)), '.', // LCOV_EXCL_LINE
+                    detail::to_string<string_t>(static_cast<std::size_t>(__GNUC__)), '.', // LCOV_EXCL_LINE (GCC 16 counts no execution)
                     detail::to_string<string_t>(static_cast<std::size_t>(__GNUC_MINOR__)), '.',
                     detail::to_string<string_t>(static_cast<std::size_t>(__GNUC_PATCHLEVEL__)))
             }
@@ -42165,7 +42161,7 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
                     object = nullptr;  // silence warning, see #821
                     if (JSON_HEDLEY_UNLIKELY(JSON_INTERNAL_NEVER(t == value_t::null))) // null has a case of its own
                     {
-                        detail::throw_literal<other_error>(detail::exception_id::internal_error, "961c151d2e87f2686a955a9be24d316f1362bf21 3.12.0", nullptr); // LCOV_EXCL_LINE
+                        detail::throw_literal<other_error>(detail::exception_id::internal_error, "961c151d2e87f2686a955a9be24d316f1362bf21 3.12.0", nullptr); // LCOV_EXCL_LINE (see the condition above)
                     }
                     break;
                 }
@@ -42189,14 +42185,14 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
                 case value_t::binary:
                     binary = create<binary_t>();
                     break;
-                case value_t::null: // LCOV_EXCL_LINE
+                case value_t::null: // LCOV_EXCL_LINE (the caller handles types without storage)
                 case value_t::boolean:
                 case value_t::number_integer:
                 case value_t::number_unsigned:
                 case value_t::number_float:
                 case value_t::discarded:
                 default:
-                    break; // LCOV_EXCL_LINE
+                    break; // LCOV_EXCL_LINE (see null above)
             }
         }
 
@@ -42547,14 +42543,14 @@ public:
                     destroy_container(t);
                     break;
 
-                case value_t::null: // LCOV_EXCL_LINE
+                case value_t::null: // LCOV_EXCL_LINE (the caller handles types without storage)
                 case value_t::boolean:
                 case value_t::number_integer:
                 case value_t::number_unsigned:
                 case value_t::number_float:
                 case value_t::discarded:
                 default:
-                    break; // LCOV_EXCL_LINE
+                    break; // LCOV_EXCL_LINE (see null above)
             }
         }
     };
@@ -42593,7 +42589,7 @@ public:
                 return j.m_parent == this;
             }));
         }
-        JSON_CATCH(...) {} // LCOV_EXCL_LINE
+        JSON_CATCH(...) {} // LCOV_EXCL_LINE (only if an iterator throws)
 #endif
         static_cast<void>(check_parents);
     }
@@ -42727,9 +42723,9 @@ public:
         return is_array() ? array_capacity() : object_capacity();
     }
 #else
-    static constexpr std::size_t container_capacity() noexcept // LCOV_EXCL_LINE
+    static constexpr std::size_t container_capacity() noexcept // LCOV_EXCL_LINE (can be evaluated at compile time)
     {
-        return detail::unknown_size(); // LCOV_EXCL_LINE
+        return detail::unknown_size(); // LCOV_EXCL_LINE (see above)
     }
 #endif
 
@@ -42935,7 +42931,7 @@ public:
     ///       into this switch is worth a few percent when copying a value made
     ///       mostly of numbers
     JSON_HEDLEY_ALWAYS_INLINE
-    static void copy_leaf_value(const basic_json& src, basic_json& dst) // LCOV_EXCL_LINE
+    static void copy_leaf_value(const basic_json& src, basic_json& dst) // LCOV_EXCL_LINE (always inlined)
     {
         switch (src.m_data.m_type)
         {
@@ -43265,7 +43261,7 @@ public:
             case value_t::discarded:
                 m_data.m_type = value_t::discarded;
                 break;
-            case value_t::object: // LCOV_EXCL_LINE
+            case value_t::object: // LCOV_EXCL_LINE (the callers handle containers)
             case value_t::array:  // LCOV_EXCL_LINE
             default:              // LCOV_EXCL_LINE
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
@@ -47285,7 +47281,7 @@ public:
     ///       their inlined code at each call site small. Binary values are
     ///       rare and left to equal_general().
     JSON_HEDLEY_ALWAYS_INLINE
-    static int equal_leaf(const_reference lhs, const_reference rhs) noexcept // LCOV_EXCL_LINE
+    static int equal_leaf(const_reference lhs, const_reference rhs) noexcept // LCOV_EXCL_LINE (always inlined)
     {
 #ifdef __GNUC__
         JSON_HEDLEY_DIAGNOSTIC_PUSH

@@ -91,9 +91,9 @@ const typename BasicJsonType::binary_t& binary_value(const BasicJsonType& j)
 }
 
 template<typename View, enable_if_t<is_json_view<View>::value, int> = 0>
-typename View::basic_json_type::binary_t binary_value(const View& /*unused*/) // LCOV_EXCL_LINE
+typename View::basic_json_type::binary_t binary_value(const View& /*unused*/) // LCOV_EXCL_LINE (a view has no binary values, but the call must compile)
 {
-    return {}; // LCOV_EXCL_LINE
+    return {}; // LCOV_EXCL_LINE (see above)
 }
 
 // the elements of j, an array, for a range-based for loop
