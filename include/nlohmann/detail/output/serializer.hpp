@@ -1702,8 +1702,6 @@ class serializer
                    int > = 0 >
     void dump_integer(NumberType x)
     {
-        const auto& digits_to_99 = decimal_digit_pairs();
-
         // special case for "0"
         if (x == 0)
         {
@@ -1756,15 +1754,15 @@ class serializer
         {
             const auto digits_index = static_cast<unsigned>((abs_value % 100));
             abs_value /= 100;
-            *(--buffer_ptr) = digits_to_99[digits_index][1];
-            *(--buffer_ptr) = digits_to_99[digits_index][0];
+            *(--buffer_ptr) = digits_to_99()[digits_index][1];
+            *(--buffer_ptr) = digits_to_99()[digits_index][0];
         }
 
         if (abs_value >= 10)
         {
             const auto digits_index = static_cast<unsigned>(abs_value);
-            *(--buffer_ptr) = digits_to_99[digits_index][1];
-            *(--buffer_ptr) = digits_to_99[digits_index][0];
+            *(--buffer_ptr) = digits_to_99()[digits_index][1];
+            *(--buffer_ptr) = digits_to_99()[digits_index][0];
         }
         else
         {

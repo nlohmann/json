@@ -1726,6 +1726,18 @@ TEST_CASE_TEMPLATE("reverse iteration and member access", Json, nlohmann::json, 
         --it;
         CHECK(it == j.begin());
         CHECK(it->template get<int>() == 42);
+
+        // null has no value to dereference, even when decremented to begin_value
+        Json j_null = nullptr;
+        auto null_it = j_null.begin();
+        --null_it;
+        CHECK_THROWS_WITH_AS(null_it.operator->(), "[json.exception.invalid_iterator.214] cannot get value", nlohmann::json::invalid_iterator&);
+        const Json& cj_null = j_null;
+        auto null_cit = cj_null.cbegin();
+        --null_cit;
+        CHECK_THROWS_WITH_AS(null_cit.operator->(), "[json.exception.invalid_iterator.214] cannot get value", nlohmann::json::invalid_iterator&);
+        CHECK_THROWS_WITH_AS(j_null.rbegin().operator->(), "[json.exception.invalid_iterator.214] cannot get value", nlohmann::json::invalid_iterator&);
+        CHECK_THROWS_WITH_AS(cj_null.crbegin().operator->(), "[json.exception.invalid_iterator.214] cannot get value", nlohmann::json::invalid_iterator&);
     }
 
     SECTION("comparing iterators of different containers throws")
