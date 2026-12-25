@@ -12618,6 +12618,9 @@ last)). An under-/overflow (result_out_of_range) also declines, so the
 caller's strtold fallback supplies the well-defined ±inf/0 result the parser
 expects (side-stepping the P4168 divergence between implementations).
 
+Not used for MinGW: there, libstdc++ converts a long double as a double, and the
+result has only the precision of a double. std::strtold does not lose it.
+
 @return true if the value was parsed exactly and fully; false to fall back
 */
 template<typename FloatType>
@@ -12626,7 +12629,7 @@ bool parse_float_from_chars(const char* first, const char* last, FloatType& out)
     // JSON_HAS_CPP_17 must gate the use as well as the <charconv> include above:
     // some standard libraries (e.g. libstdc++ 15) define __cpp_lib_to_chars even
     // in C++14 mode, where <charconv> is not included.
-#if defined(JSON_HAS_CPP_17) && defined(__cpp_lib_to_chars)
+#if defined(JSON_HAS_CPP_17) && defined(__cpp_lib_to_chars) && !defined(__MINGW32__)
     const auto result = std::from_chars(first, last, out);
     return result.ec == std::errc() && result.ptr == last;
 #else
