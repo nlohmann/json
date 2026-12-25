@@ -15,6 +15,11 @@
 #include <string>
 #include <utility>
 
+// The test needs a comparison that calls operator== of the object type. Without
+// thread_local or with a recursion limit of 0, the library visits the members of
+// all objects itself, and compares those of an ordered_map in sequence.
+#if !defined(JSON_NO_THREAD_LOCAL) && JSON_RECURSION_DEPTH_LIMIT > 0
+
 namespace
 {
 // keeps the insertion order as ordered_map, but ignores it for comparisons
@@ -66,3 +71,5 @@ TEST_CASE("diff of equal objects whose members are in a different order")
     CHECK(patch[0]["path"] == path);
     CHECK(patch[0]["value"] == 2);
 }
+
+#endif

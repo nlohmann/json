@@ -30,6 +30,13 @@ using nlohmann::json_editable_view;
     #include <unistd.h>
 #endif
 
+// images are little-endian: there is no save() or load() elsewhere
+#if !(defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+    #define JSON_VIEW_TEST_IMAGES 1
+#else
+    #define JSON_VIEW_TEST_IMAGES 0
+#endif
+
 namespace
 {
 // root() cannot be called for a temporary document
@@ -60,7 +67,9 @@ void check_as_json(const std::string& text, const bool comments, const bool trai
         CHECK(unterminated.root().materialize() == expected);
         CHECK(terminated.root().dump() == expected.dump());
         CHECK(terminated.root().dump(2, ' ', true) == expected.dump(2, ' ', true));
+#if JSON_VIEW_TEST_IMAGES
         CHECK(value_of(json_document::load(terminated.save())) == expected);
+#endif
     }
 }
 
@@ -333,6 +342,7 @@ TEST_CASE("json_view documents: storage corner cases")
         json_document().shrink_to_fit();
     }
 
+#if JSON_VIEW_TEST_IMAGES
     SECTION("shrink_to_fit of a loaded image")
     {
         const json value = {{"a\n", "b\t"}, {"c", {1, 2.5}}};
@@ -354,6 +364,7 @@ TEST_CASE("json_view documents: storage corner cases")
         loaded.shrink_to_fit();
         CHECK(loaded.root().materialize() == json({"\n"}));
     }
+#endif
 }
 
 TEST_CASE("json_view edits: corner cases")
@@ -378,8 +389,10 @@ TEST_CASE("json_view edits: corner cases")
             CHECK((d.root() == expected) == equal);
             CHECK((d.root() == d.root()) == equal); // NOLINT(misc-redundant-expression)
 
+#if JSON_VIEW_TEST_IMAGES
             // infinity and NaN become null
             CHECK(value_of(json_editable_document::load(d.save())) == json::parse(expected.dump()));
+#endif
 
             // copies of the value
             json_editable_document copy = json_editable_document::parse("[1]");
@@ -443,7 +456,9 @@ TEST_CASE("json_view edits: corner cases")
                 json_editable_document by_value = json_editable_document::parse(text);
                 by_value.set(by_value.root(), to, values[from]);
                 CHECK(by_value.root().materialize() == expected);
+#if JSON_VIEW_TEST_IMAGES
                 CHECK(value_of(json_document::load(by_value.save())) == expected);
+#endif
             }
         }
     }
@@ -480,7 +495,9 @@ TEST_CASE("json_view edits: corner cases")
         }
         CHECK(d.root().materialize() == expected);
         CHECK(d.root().dump() == expected.dump());
+#if JSON_VIEW_TEST_IMAGES
         CHECK(value_of(json_document::load(d.save())) == expected);
+#endif
     }
     SECTION("assignment to a value of a container that is no longer in the document")
     {
@@ -651,6 +668,8 @@ TEST_CASE("json_view: number of object indexes")
     CHECK(data->index_slots.empty());
 }
 
+// (the Windows C runtime fails ungetc() before the first read)
+#if !defined(_WIN32)
 TEST_CASE("json_view: file without a position")
 {
     // ungetc() at the beginning of a file: ftell() can fail
@@ -663,3 +682,4 @@ TEST_CASE("json_view: file without a position")
     CHECK(document.root().dump() == "[1,2]");
     static_cast<void>(std::fclose(file)); // NOLINT(cppcoreguidelines-owning-memory)
 }
+#endif
