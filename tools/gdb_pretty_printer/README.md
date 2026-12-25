@@ -51,6 +51,9 @@ originally published as [Gist](https://gist.github.com/ssbssa/60da5339c6e6036b2a
     }
     ```
 
+Objects of an `ordered_json` value are printed as `nlohmann::ordered_map` with their keys in insertion order, and binary
+values are printed as their bytes, followed by the subtype if there is one.
+
 Requires Python 3.9+. Last tested with GDB 12.1.
 See [#1952](https://github.com/nlohmann/json/issues/1952) for more information. Please post questions there.
 
