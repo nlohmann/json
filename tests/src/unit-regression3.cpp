@@ -1139,6 +1139,12 @@ TEST_CASE("issue #6315 - std::array of a type with a deleted default constructor
     const auto not_assigned = j.get<std::array<issue_6315::no_assignment, 2>>();
     CHECK(not_assigned[0].value == 1);
     CHECK(not_assigned[1].value == 2);
+
+    // only the types above are constructed in place; other trivial types still use the loop
+    CHECK_FALSE(nlohmann::detail::is_trivial_element<issue_6315::no_default_constructor>::value);
+    CHECK_FALSE(nlohmann::detail::is_trivial_element<issue_6315::no_assignment>::value);
+    CHECK(nlohmann::detail::is_trivial_element<int>::value);
+    CHECK(nlohmann::detail::is_trivial_element<double>::value);
 }
 
 #if defined(__MINGW32__) && (defined(__x86_64__) || defined(__i386__)) && (!defined(__clang__) || __clang_major__ < 19)
