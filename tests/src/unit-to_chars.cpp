@@ -989,8 +989,14 @@ TEST_CASE("choice of the conversion")
         CHECK(long_double_json(1.5L).dump() == "1.5");
 
         // too large or too small for every format of long double
-        long_double_json _;
-        CHECK_THROWS_AS(_ = long_double_json::parse("1e99999"), long_double_json::out_of_range&);
+        // (Valgrind's emulation of 80-bit numbers reports infinity as a finite
+        // value, see "NaN and infinity dump as null" in unit-serialization.cpp)
+        const volatile long double inf_probe = std::numeric_limits<long double>::infinity();
+        if (!std::isfinite(inf_probe))
+        {
+            long_double_json _;
+            CHECK_THROWS_AS(_ = long_double_json::parse("1e99999"), long_double_json::out_of_range&);
+        }
         CHECK(long_double_json::parse("1e-99999").get<long double>() == 0.0L);
     }
 

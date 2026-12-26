@@ -101,7 +101,13 @@ bytes bson(const std::uint8_t type, const bytes& value, const std::uint8_t key =
 
 bytes text(const std::string& s)
 {
-    return {s.begin(), s.end()};
+    bytes result;
+    result.reserve(s.size());
+    for (const char c : s)
+    {
+        result.push_back(static_cast<std::uint8_t>(c));
+    }
+    return result;
 }
 } // namespace
 
