@@ -1105,6 +1105,7 @@ TEST_CASE("binary writers: values that do not take the common path")
                 json::to_bson(j, stream);
                 CHECK(to_bytes(stream.str()) == v);
             };
+            check(nullptr, 0x0A, 0);
             check((std::numeric_limits<std::int32_t>::min)(), 0x10, 4);
             check((std::numeric_limits<std::int32_t>::max)(), 0x10, 4);
             check(std::int64_t{(std::numeric_limits<std::int32_t>::min)()} - 1, 0x12, 8);

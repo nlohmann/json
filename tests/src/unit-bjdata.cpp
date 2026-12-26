@@ -2620,6 +2620,12 @@ TEST_CASE("BJData")
                 CHECK(out_str.at(0) == '{');
                 CHECK(json::from_bjdata(out_str) == j_str);
 
+                // a negative integer in a uint64 array
+                json const j_negative = json({{"_ArrayType_", "uint64"}, {"_ArraySize_", {2, 1}}, {"_ArrayData_", {1, -1}}});
+                const auto out_negative = json::to_bjdata(j_negative);
+                CHECK(out_negative.at(0) == '{');
+                CHECK(json::from_bjdata(out_negative) == j_negative);
+
                 // integer data declared as a double array
                 json const j_float = json({{"_ArrayType_", "double"}, {"_ArraySize_", {2, 1}}, {"_ArrayData_", {1, 2}}});
                 const auto out_float = json::to_bjdata(j_float);

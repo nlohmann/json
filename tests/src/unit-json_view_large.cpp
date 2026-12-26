@@ -587,6 +587,29 @@ TEST_CASE("json_view large objects")
         }
     }
 
+    SECTION("short keys with the same first character")
+    {
+        // half of all keys of two characters: the others are not found
+        std::string text = "{";
+        for (int i = 0; i < 26 * 26; i += 2)
+        {
+            text += (i != 0 ? ",\"" : "\"") + std::string{static_cast<char>('a' + (i / 26)), static_cast<char>('a' + (i % 26))} + "\":" + std::to_string(i);
+        }
+        text += "}";
+        const json_document d = json_document::parse(text);
+        const json_view v = d.root();
+        for (int i = 0; i < 26 * 26; ++i)
+        {
+            const std::string key{static_cast<char>('a' + (i / 26)), static_cast<char>('a' + (i % 26))};
+            CAPTURE(key)
+            REQUIRE(v.contains(key) == (i % 2 == 0));
+            if (i % 2 == 0)
+            {
+                CHECK(v[key].get<int>() == i);
+            }
+        }
+    }
+
     SECTION("shrink_to_fit releases the tables' spare capacity")
     {
         const auto make_text = [](int objects, int members)
@@ -627,6 +650,26 @@ TEST_CASE("json_view large objects")
                 CHECK(v[std::to_string(i)].get<int>() == i);
             }
         }
+    }
+
+    SECTION("shrink_to_fit releases the memory of decoded strings")
+    {
+        // a document with long decoded strings is used for one with a short one
+        std::string large = "[";
+        for (int i = 0; i < 1000; ++i)
+        {
+            large += (i != 0 ? ",\"\\n" : "\"\\n") + std::string(100, 'x') + '"';
+        }
+        large += "]";
+        const std::string small = R"(["\n and a few more characters than a short string has"])";
+        json_document d = json_document::parse(large);
+        d.read(small);
+        CHECK(d.memory_usage() >= 100000);
+        d.shrink_to_fit();
+        json_document fresh = json_document::parse(small);
+        fresh.shrink_to_fit();
+        CHECK(d.memory_usage() <= fresh.memory_usage());
+        CHECK(d.root() == json::parse(small));
     }
 
     SECTION("nested, reused, and in arrays")

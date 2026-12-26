@@ -299,6 +299,13 @@ TEST_CASE("UTF-8 error_handler for the binary readers and writers")
         }
     }
 
+    SECTION("ill-formed bytes behind a well-formed character")
+    {
+        const json j = valid_sequence() + "\xFF" + valid_sequence() + "\xE2\x82" + "a";
+        CHECK(json::from_cbor(json::to_cbor(j, eh::replace)) == valid_sequence() + "\xEF\xBF\xBD" + valid_sequence() + "\xEF\xBF\xBD" + "a");
+        CHECK(json::from_cbor(json::to_cbor(j, eh::ignore)) == valid_sequence() + valid_sequence() + "a");
+    }
+
     SECTION("well-formed UTF-8 is unaffected by error_handler")
     {
         const json jval = valid_sequence();

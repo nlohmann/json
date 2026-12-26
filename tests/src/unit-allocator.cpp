@@ -52,6 +52,51 @@ struct bad_allocator : std::allocator<T>
 };
 } // namespace
 
+namespace
+{
+// the elements that are allocated and not deallocated yet
+std::size_t allocated_elements = 0;
+
+template<class T>
+struct balanced_allocator : std::allocator<T>
+{
+    using std::allocator<T>::allocator;
+    balanced_allocator() = default;
+    template<class U> balanced_allocator(const balanced_allocator<U>& /*unused*/) {} // NOLINT(google-explicit-constructor,hicpp-explicit-conversions)
+
+    T* allocate(std::size_t n)
+    {
+        allocated_elements += n;
+        return std::allocator<T>::allocate(n);
+    }
+
+    void deallocate(T* p, std::size_t n)
+    {
+        allocated_elements -= n;
+        std::allocator<T>::deallocate(p, n);
+    }
+
+    template <class U>
+    struct rebind
+    {
+        using other = balanced_allocator<U>;
+    };
+};
+} // namespace
+
+TEST_CASE("as many elements are deallocated as were allocated")
+{
+    using balanced_json = nlohmann::basic_json<std::map, std::vector, std::string, bool, std::int64_t, std::uint64_t, double, balanced_allocator>;
+    {
+        const balanced_json j = balanced_json::parse(R"({"object": {}, "array": [1, "string"], "string": "a longer string that is allocated"})");
+        const balanced_json copy = j; // NOLINT(performance-unnecessary-copy-initialization)
+        const balanced_json binary = balanced_json::binary({1, 2, 3});
+        CHECK(copy == j);
+        CHECK(allocated_elements > 0);
+    }
+    CHECK(allocated_elements == 0);
+}
+
 TEST_CASE("get_allocator")
 {
     const auto alloc = nlohmann::json::get_allocator();
