@@ -2653,13 +2653,18 @@ JSON_HEDLEY_DIAGNOSTIC_POP
     #define JSON_ASSERT(x) assert(x)
 #endif
 
-// conditions that cannot fail unless there is a bug in this library: they are
-// always (never) true, but are still evaluated to be on the safe side; the test
-// suite and the fuzzers check them
+// (in a block of its own, as cpplint forgets the includes of a branch that is
+// followed by #else)
 #if defined(JSON_TEST_CHECK_CONDITIONS)
-    // (not std::abort(), as MSVC would warn about unreachable code)
     #include <csignal> // raise, SIGABRT
     #include <cstdio> // fflush, puts
+#endif
+
+// conditions that cannot fail unless there is a bug in this library: they are
+// always (never) true, but are still evaluated to be on the safe side; the test
+// suite and the fuzzers check them (not with std::abort(), as MSVC would warn
+// about unreachable code)
+#if defined(JSON_TEST_CHECK_CONDITIONS)
     #define JSON_INTERNAL_ALWAYS(x) ((x) || (static_cast<void>(std::puts("error: not always true: " #x)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)), false))
     #define JSON_INTERNAL_NEVER(x) ((x) && (static_cast<void>(std::puts("error: not always false: " #x)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)), true))
 #else
