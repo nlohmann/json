@@ -11,7 +11,9 @@ with an overlay of the headers without JSON_HEDLEY_LIKELY and similar macros.
 An outcome is not counted if
 
 - the compiler folded it in all template instances, e.g., the exit of `while (true)`,
-- it belongs to an assertion, as a failing assertion ends the program, or
+- it belongs to an assertion, as a failing assertion ends the program,
+- it is the argument of JSON_INTERNAL_ALWAYS, JSON_INTERNAL_NEVER, or their counterparts for json_view, which abort in
+  the tests if it does not have the expected value, or
 - its line is excluded with an LCOV_EXCL_LINE, LCOV_EXCL_BR_LINE, LCOV_EXCL_START/STOP, or LCOV_EXCL_BR_START/STOP
   comment.
 
@@ -45,7 +47,8 @@ IGNORED_FILES = {'nlohmann/thirdparty/hedley/hedley.hpp', 'nlohmann/thirdparty/h
 BRANCH = re.compile(r'Branch \((\d+):(\d+)\): \[(Folded|True: [^,\]]+), (Folded|False: [^\]]+)\]')
 PREDICTION = re.compile(r'\b(JSON_HEDLEY|NLOHMANN_VIEW)_(UN)?LIKELY(?=\s*\()')
 PREDICTION_DEFINITION = re.compile(r'\s*#\s*define\s+(JSON_HEDLEY|NLOHMANN_VIEW)_(UN)?LIKELY\b')
-EXCLUDED_LINE = re.compile(r'LCOV_EXCL_(BR_)?LINE|\b(JSON|NLOHMANN_VIEW)_ASSERT\s*\(')
+EXCLUDED_LINE = re.compile(r'LCOV_EXCL_(BR_)?LINE|\b(JSON|NLOHMANN_VIEW)_ASSERT\s*\('
+                           r'|#\s*define\s+(JSON_INTERNAL|NLOHMANN_VIEW)_(ALWAYS|NEVER)\(')
 EXCLUDED_START = re.compile(r'LCOV_EXCL_(BR_)?START')
 EXCLUDED_STOP = re.compile(r'LCOV_EXCL_(BR_)?STOP')
 

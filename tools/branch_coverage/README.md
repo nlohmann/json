@@ -16,9 +16,39 @@ spaces in place of these macros. Clang reads the copy, but reports the lines and
 An outcome is not counted if
 
 - the compiler folded it in all template instances, for example the exit of `while (true)`,
-- it belongs to `JSON_ASSERT` or `NLOHMANN_VIEW_ASSERT`, as a failing assertion ends the program, or
+- it belongs to `JSON_ASSERT` or `NLOHMANN_VIEW_ASSERT`, as a failing assertion ends the program,
+- it is the argument of `JSON_INTERNAL_ALWAYS`, `JSON_INTERNAL_NEVER`, or their `NLOHMANN_VIEW_` counterparts (see
+  below), or
 - its line has an `LCOV_EXCL_LINE` or `LCOV_EXCL_BR_LINE` comment, or is between `LCOV_EXCL_START` and
   `LCOV_EXCL_STOP` (or `LCOV_EXCL_BR_START` and `LCOV_EXCL_BR_STOP`). Give the reason in the comment.
+
+## Conditions that cannot fail
+
+Some conditions are always true or always false unless there is a bug in the library, but are checked to be on the safe
+side. Wrap them in a macro and give the reason in a comment:
+
+```cpp
+else if (JSON_INTERNAL_ALWAYS(parent.is_object())) // a parent is an array or an object
+if (site.doc() == nullptr || NLOHMANN_VIEW_NEVER(site.value() == nullptr)) // a site with a document has a value
+```
+
+The macros expand to the condition. The test suite and the fuzzers define `JSON_TEST_CHECK_CONDITIONS`; the program then
+aborts if the condition does not have the expected value. Only wrap the part of a condition that cannot fail, so that
+the other parts still need tests. Do not use the macros for conditions that depend on the platform, the standard
+library, or the locale.
+
+A `case` label that is never reached, but is listed because of `-Wswitch-enum`, goes to the front of its group:
+
+```cpp
+case value_t::object:
+case value_t::array:
+    JSON_INTERNAL_NEVER_CASE("the callers handle containers");
+case value_t::null:
+default:
+    break;
+```
+
+The macro falls through to the next label. With `JSON_TEST_CHECK_CONDITIONS`, the program prints the reason and aborts.
 
 ## Usage
 

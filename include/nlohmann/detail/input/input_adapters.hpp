@@ -232,8 +232,9 @@ class token_text_buffer
     {
         // nothing is allocated before the first character
         std::size_t size = m_data ? static_cast<std::size_t>(m_end - m_data.get()) : 0;
-        if (size + extra > limit() && size > head() + tail())
+        if (size + extra > limit())
         {
+            // (more than head() + tail() characters, as extra is at most tail())
             std::memmove(m_data.get() + head(), m_end - tail(), tail() * sizeof(CharType));
             m_end = m_data.get() + head() + tail();
             size = head() + tail();

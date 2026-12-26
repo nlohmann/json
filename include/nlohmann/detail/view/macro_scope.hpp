@@ -76,6 +76,42 @@
 #include <cassert> // assert
 #define NLOHMANN_VIEW_ASSERT(x) assert(x)
 
+// (in a block of its own, as cpplint forgets the includes of a branch that is
+// followed by #else)
+#if defined(JSON_TEST_CHECK_CONDITIONS)
+    #include <csignal> // raise, SIGABRT
+    #include <cstdio> // fflush, puts
+#endif
+
+// conditions that cannot fail unless there is a bug in this library: they are
+// always (never) true, but are still evaluated to be on the safe side; the test
+// suite and the fuzzers check them (not with std::abort(), as MSVC would warn
+// about unreachable code)
+#if defined(JSON_TEST_CHECK_CONDITIONS)
+    #define NLOHMANN_VIEW_ALWAYS(x) ((x) || (static_cast<void>(std::puts("error: not always true: " #x)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)), false))
+    #define NLOHMANN_VIEW_NEVER(x) ((x) && (static_cast<void>(std::puts("error: not always false: " #x)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)), true))
+#else
+    #define NLOHMANN_VIEW_ALWAYS(x) (x)
+    #define NLOHMANN_VIEW_NEVER(x) (x)
+#endif
+
+#if defined(__clang__)
+    #define NLOHMANN_VIEW_FALL_THROUGH [[clang::fallthrough]]
+#elif defined(__GNUC__) && __GNUC__ >= 7
+    #define NLOHMANN_VIEW_FALL_THROUGH __attribute__((__fallthrough__))
+#else
+    #define NLOHMANN_VIEW_FALL_THROUGH static_cast<void>(0)
+#endif
+
+// case labels that are never reached unless there is a bug in this library: they
+// are listed for -Wswitch-enum and fall through to the next label; the argument
+// is the reason
+#if defined(JSON_TEST_CHECK_CONDITIONS)
+    #define NLOHMANN_VIEW_NEVER_CASE(reason) static_cast<void>(std::puts("error: reached a case that is never reached: " reason)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)); NLOHMANN_VIEW_FALL_THROUGH
+#else
+    #define NLOHMANN_VIEW_NEVER_CASE(reason) NLOHMANN_VIEW_FALL_THROUGH
+#endif
+
 // the parser stores a node's first word at once where the layout of `node` is
 // known to be little-endian (MSVC targets are); elsewhere field by field
 #if (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) || defined(_MSC_VER)

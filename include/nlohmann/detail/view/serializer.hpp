@@ -1004,7 +1004,7 @@ class view_serializer
                         room(n->len);
                         copy(src + n->off, n->len);
                     }
-                    else if (enabled(SourceNumbers && Editable) && !nonfinite_token(*n))
+                    else if (enabled(SourceNumbers) && NLOHMANN_VIEW_ALWAYS(enabled(Editable)) && !nonfinite_token(*n)) // only editable documents have edited nodes
                     {
                         room(n->len);
                         copy_long(w, m_doc.str(*n), n->len);
@@ -1040,7 +1040,7 @@ class view_serializer
                     const bool object = n->kind == node_kind::object;
                     // (read-only documents, compact output) a pair of floats,
                     // like the coordinates of GeoJSON, without a frame
-                    if (enabled(!Editable && !Pretty && !SourceNumbers && fast_double::value) && n->next == 3 && n->len == 2
+                    if (enabled(!Editable) && enabled(!Pretty) && enabled(!SourceNumbers) && enabled(fast_double::value) && n->next == 3 && n->len == 2
                             && n[1].kind == node_kind::number_float && n[2].kind == node_kind::number_float)
                     {
                         room(2 * 64);
@@ -1408,7 +1408,7 @@ class view_serializer
         const unsigned zeros = last_zeros != 0 ? (static_cast<unsigned>(count_leading_zeros(last_zeros)) / 8) - 4
                                : 4 + (static_cast<unsigned>(count_leading_zeros(before_zeros)) / 8);
         const unsigned frac_digits = n.extra >> 8u;
-        return end - (zeros < frac_digits ? zeros : frac_digits - 1);
+        return end - (NLOHMANN_VIEW_ALWAYS(zeros < frac_digits) ? zeros : frac_digits - 1); // locate_token() leaves integral values to the full conversion
     }
 #endif
 

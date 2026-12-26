@@ -651,7 +651,7 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
                 default:
                 {
                     object = nullptr;  // silence warning, see #821
-                    if (JSON_HEDLEY_UNLIKELY(t == value_t::null))
+                    if (JSON_HEDLEY_UNLIKELY(JSON_INTERNAL_NEVER(t == value_t::null))) // null has a case of its own
                     {
                         detail::throw_literal<other_error>(detail::exception_id::internal_error, "961c151d2e87f2686a955a9be24d316f1362bf21 3.12.0", nullptr); // LCOV_EXCL_LINE
                     }
@@ -868,10 +868,7 @@ public:
         // t must be value_t::array or value_t::object
         void destroy_container(value_t t) noexcept
         {
-            if (
-                (t == value_t::object && object == nullptr) ||
-                (t == value_t::array && array == nullptr)
-            )
+            if (t == value_t::object ? object == nullptr : array == nullptr)
             {
                 // not initialized (e.g., due to exception in the ctor)
                 return;
@@ -1468,6 +1465,7 @@ public:
 
             case value_t::object:
             case value_t::array:
+                JSON_INTERNAL_NEVER_CASE("the callers handle containers");
             case value_t::null:
             case value_t::discarded:
             default:
@@ -2312,7 +2310,7 @@ public:
                 // so that a value nested too deeply to descend into compares
                 // exactly as one that is not.
                 if (result != compare_result::equal &&
-                        !(unordered_compares_equal && result == compare_result::unordered))
+                        (!unordered_compares_equal || result != compare_result::unordered))
                 {
                     return result;
                 }
@@ -7575,6 +7573,7 @@ public:
 
                 case patch_operations::move:
                 case patch_operations::copy:
+                    JSON_INTERNAL_NEVER_CASE("the caller handles move and copy");
                 case patch_operations::invalid:
                 default:
                     return false;
@@ -8245,7 +8244,7 @@ public:
             // everything below them, so doing that at every level would take
             // quadratic time in the nesting depth - equal ones yield no
             // operations anyway.
-            if ((!s.is_structured() || !t.is_structured()) && s == t)
+            if (!s.is_structured() && s == t)
             {
                 return;
             }

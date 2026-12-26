@@ -199,6 +199,42 @@
 #include <cassert> // assert
 #define NLOHMANN_VIEW_ASSERT(x) assert(x)
 
+// (in a block of its own, as cpplint forgets the includes of a branch that is
+// followed by #else)
+#if defined(JSON_TEST_CHECK_CONDITIONS)
+    #include <csignal> // raise, SIGABRT
+    #include <cstdio> // fflush, puts
+#endif
+
+// conditions that cannot fail unless there is a bug in this library: they are
+// always (never) true, but are still evaluated to be on the safe side; the test
+// suite and the fuzzers check them (not with std::abort(), as MSVC would warn
+// about unreachable code)
+#if defined(JSON_TEST_CHECK_CONDITIONS)
+    #define NLOHMANN_VIEW_ALWAYS(x) ((x) || (static_cast<void>(std::puts("error: not always true: " #x)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)), false))
+    #define NLOHMANN_VIEW_NEVER(x) ((x) && (static_cast<void>(std::puts("error: not always false: " #x)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)), true))
+#else
+    #define NLOHMANN_VIEW_ALWAYS(x) (x)
+    #define NLOHMANN_VIEW_NEVER(x) (x)
+#endif
+
+#if defined(__clang__)
+    #define NLOHMANN_VIEW_FALL_THROUGH [[clang::fallthrough]]
+#elif defined(__GNUC__) && __GNUC__ >= 7
+    #define NLOHMANN_VIEW_FALL_THROUGH __attribute__((__fallthrough__))
+#else
+    #define NLOHMANN_VIEW_FALL_THROUGH static_cast<void>(0)
+#endif
+
+// case labels that are never reached unless there is a bug in this library: they
+// are listed for -Wswitch-enum and fall through to the next label; the argument
+// is the reason
+#if defined(JSON_TEST_CHECK_CONDITIONS)
+    #define NLOHMANN_VIEW_NEVER_CASE(reason) static_cast<void>(std::puts("error: reached a case that is never reached: " reason)), static_cast<void>(std::fflush(nullptr)), static_cast<void>(std::raise(SIGABRT)); NLOHMANN_VIEW_FALL_THROUGH
+#else
+    #define NLOHMANN_VIEW_NEVER_CASE(reason) NLOHMANN_VIEW_FALL_THROUGH
+#endif
+
 // the parser stores a node's first word at once where the layout of `node` is
 // known to be little-endian (MSVC targets are); elsewhere field by field
 #if (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) || defined(_MSC_VER)
@@ -567,7 +603,7 @@ struct document_data
         const std::uintptr_t huge = std::uintptr_t {2} << 20u;
         const auto first = (reinterpret_cast<std::uintptr_t>(p) + huge - 1) & ~(huge - 1); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         const auto last = (reinterpret_cast<std::uintptr_t>(p) + size) & ~(huge - 1); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-        if (last > first)
+        if (NLOHMANN_VIEW_ALWAYS(last > first)) // the blocks have at least 4 MiB
         {
             static_cast<void>(::madvise(reinterpret_cast<void*>(first), last - first, MADV_HUGEPAGE)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
         }
@@ -1332,7 +1368,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char
 template<bool NulIsEnd = false>
 inline const unsigned char* skip_line_comment(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && *p != '\n' && *p != '\r' && !(NulIsEnd && *p == 0))
+    while (p != e && *p != '\n' && *p != '\r' && (!NulIsEnd || *p != 0))
     {
         ++p;
     }
@@ -1345,7 +1381,7 @@ inline const unsigned char* skip_line_comment(const unsigned char* p, const unsi
 template<bool NulIsEnd = false>
 inline const unsigned char* find_block_comment_end(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && !(NulIsEnd && *p == 0) && !(*p == '*' && p + 1 != e && p[1] == '/'))
+    while (p != e && (!NulIsEnd || *p != 0) && (*p != '*' || p + 1 == e || p[1] != '/'))
     {
         ++p;
     }
@@ -2348,7 +2384,7 @@ root_done:
             {
                 return false;
             }
-            if (p != e && !(NulIsEnd && *p == 0))
+            if (p != e && (!NulIsEnd || *p != 0))
             {
                 return fail(error_code::trailing_characters);
             }
@@ -2676,7 +2712,7 @@ indent_done:
             // parse() rejects floats that overflow; only numbers whose magnitude
             // could reach the largest FloatType (1e308 for double, 1e38 for
             // float) need the conversion
-            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::int64_t>(int_digits) + exponent > std::numeric_limits<FloatType>::max_exponent10 - 8 && kind == node_kind::number_float))
+            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::int64_t>(int_digits) + exponent > std::numeric_limits<FloatType>::max_exponent10 - 8 && NLOHMANN_VIEW_ALWAYS(kind == node_kind::number_float))) // integers have at most 20 digits and no exponent
             {
                 if (builder::float_overflows(s, p))
                 {
@@ -4155,7 +4191,7 @@ bool certainly_equal(const view_side<BasicJsonType, ViewA>& a, const view_side<B
         return true; // (the same node of the same document: documents have distinct nodes; a document with edits is walked, as an edit can have written a NaN, which is not equal to itself)
     }
     path.resume = nullptr;
-    if (path.next < path.length && path.nodes[path.next].a == na && path.nodes[path.next].b == nb)
+    if (path.next < path.length && path.nodes[path.next].a == na && NLOHMANN_VIEW_ALWAYS(path.nodes[path.next].b == nb)) // each value is compared with one other value
     {
         path.resume = &path.nodes[path.next];
         ++path.next; // (the walk found these different already)
@@ -4180,7 +4216,7 @@ template<typename BasicJsonType, typename ViewA, typename ViewB>
 void resume_array(const lockstep_path& path, const view_side<BasicJsonType, ViewA>& a, const view_side<BasicJsonType, ViewB>& b,
                   typename view_side<BasicJsonType, ViewA>::cursor& cursor_a, typename view_side<BasicJsonType, ViewB>::cursor& cursor_b, std::size_t& next) noexcept
 {
-    if (path.resume != nullptr && path.resume->element_a != nullptr && path.resume->a == a.value_node() && path.resume->b == b.value_node())
+    if (NLOHMANN_VIEW_ALWAYS(path.resume != nullptr && path.resume->element_a != nullptr && path.resume->a == a.value_node() && path.resume->b == b.value_node())) // arrays of the same size that differ are recorded
     {
         cursor_a.pos = path.resume->element_a;
         cursor_b.pos = path.resume->element_b;
@@ -4197,9 +4233,11 @@ void resume_array(const lockstep_path& /*path*/, const A& /*a*/, const B& /*b*/,
 template<typename BasicJsonType, typename ViewA, typename ViewB>
 bool floats_equal(const view_side<BasicJsonType, ViewA>& a, const view_side<BasicJsonType, ViewB>& b)
 {
+    const bool same_token = a.value_node()->extra == b.value_node()->extra && a.float_token() == b.float_token();
     // float_token_is_nan() reads at most the node length of the token, which is not null terminated
     // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
-    return (a.value_node()->extra == b.value_node()->extra && a.float_token() == b.float_token() && !(view_side<BasicJsonType, ViewA>::nav::editable() && float_token_is_nan(*a.value_node(), a.float_token().data()))) || std::equal_to<typename BasicJsonType::number_float_t>()(a.floating(), b.floating());
+    return (same_token && (!view_side<BasicJsonType, ViewA>::nav::editable() || !float_token_is_nan(*a.value_node(), a.float_token().data())))
+           || std::equal_to<typename BasicJsonType::number_float_t>()(a.floating(), b.floating());
 }
 
 template<typename A, typename B>
@@ -4298,7 +4336,7 @@ bool equal(const A& a0, const B& b0)
         // (values that differ in type or in the size of an array need no walk)
         const value_t first = a0.type();
         const value_t second = b0.type();
-        if (first != second && !(is_number(first) && is_number(second)) && first != value_t::discarded && second != value_t::discarded)
+        if (first != second && (!is_number(first) || !is_number(second)) && first != value_t::discarded && second != value_t::discarded)
         {
             return false;
         }
@@ -4322,7 +4360,7 @@ bool equal(const A& a0, const B& b0)
         if (ta == value_t::discarded || tb == value_t::discarded)
         {
             // basic_json decides (JSON_USE_LEGACY_DISCARDED_VALUE_COMPARISON)
-            if (ta != tb || !(BasicJsonType(value_t::discarded) == BasicJsonType(value_t::discarded)))
+            if (ta != tb || NLOHMANN_VIEW_ALWAYS(!(BasicJsonType(value_t::discarded) == BasicJsonType(value_t::discarded)))) // discarded values are never equal
             {
                 return false;
             }
@@ -4732,7 +4770,7 @@ struct position_source
                         last = n.off + std::size_t{n.len} + 1;
                     }
                 }
-                else if ((n.flags & node_flags::storage) == node_flags::escaped && n.next != 0)
+                else if (NLOHMANN_VIEW_ALWAYS((n.flags & node_flags::storage) == node_flags::escaped) && n.next != 0) // strings of edits are new
                 {
                     // next is the offset of the opening quote plus one
                     first = n.next - 1;
@@ -4742,7 +4780,7 @@ struct position_source
             case node_kind::number_integer:
             case node_kind::number_unsigned:
             case node_kind::number_float:
-                if ((n.flags & node_flags::storage) == 0)
+                if (NLOHMANN_VIEW_ALWAYS((n.flags & node_flags::storage) == 0)) // numbers of edits are new
                 {
                     first = n.off;
                     last = n.off + number_length(n);
@@ -4834,9 +4872,10 @@ BasicJsonType materialize_sax(const document_data& d, const node* n)
             return BasicJsonType((n->flags & node_flags::is_true) != 0);
         case node_kind::null:
             return BasicJsonType(nullptr);
+        case node_kind::link:
+            NLOHMANN_VIEW_NEVER_CASE("navigation resolves links");
         case node_kind::object:
         case node_kind::array:
-        case node_kind::link: // (never: navigation resolves links)
         default:
             break;
     }
@@ -4940,8 +4979,9 @@ BasicJsonType materialize_sax(const document_data& d, const node* n)
             case node_kind::boolean:
                 sax.boolean((n->flags & node_flags::is_true) != 0);
                 break;
+            case node_kind::link:
+                NLOHMANN_VIEW_NEVER_CASE("navigation resolves links");
             case node_kind::null:
-            case node_kind::link: // (never: navigation resolves links)
             default:
                 // false positive: the parser's frame stack points into its own storage (never null)
                 // @infer-ignore NULLPTR_DEREFERENCE
@@ -5079,8 +5119,9 @@ NLOHMANN_VIEW_ALWAYS_INLINE void construct_leaf(BasicJsonType* slot, const docum
         case node_kind::array:
             construct_over_null(slot, value_t::array);
             break;
+        case node_kind::link:
+            NLOHMANN_VIEW_NEVER_CASE("navigation resolves links");
         case node_kind::null:
-        case node_kind::link: // (never: navigation resolves links)
         default:
             break; // (the slot is null)
     }
@@ -5113,8 +5154,9 @@ NLOHMANN_VIEW_ALWAYS_INLINE void append_leaf(ArrayType& arr, const document_data
         case node_kind::array:
             arr.emplace_back(value_t::array);
             break;
+        case node_kind::link:
+            NLOHMANN_VIEW_NEVER_CASE("navigation resolves links");
         case node_kind::null:
-        case node_kind::link: // (never: navigation resolves links)
         default:
             arr.emplace_back();
             break;
@@ -5219,13 +5261,14 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
                 open[depth++] = frame{nav::first(d, n), nav::end(d, n), container, object};
                 break;
             }
+            case node_kind::link:
+                NLOHMANN_VIEW_NEVER_CASE("navigation resolves links");
             case node_kind::string:
             case node_kind::number_integer:
             case node_kind::number_unsigned:
             case node_kind::number_float:
             case node_kind::boolean:
             case node_kind::null:
-            case node_kind::link: // (never: navigation resolves links)
             default:
                 construct_leaf(slot, d, *n);
                 break;
@@ -5432,7 +5475,7 @@ bool value_path(const document_data& d, const node* target, std::vector<std::str
         }
         stack.back().pos = document_data::after(entry);
         ++stack.back().index;
-        if (is_container(*child) && (nav::editable() || (target > child && target < child + child->next)))
+        if (is_container(*child) && (nav::editable() || (NLOHMANN_VIEW_ALWAYS(target > child) && target < child + child->next))) // the values before the target are walked first
         {
             tokens.push_back(token);
             stack.push_back(frame{nav::first(d, child), nav::end(d, child), 0, child->kind == node_kind::object});
@@ -5522,7 +5565,7 @@ void value_range(const document_data& d, const node* n, std::size_t& start, std:
 template<typename Unused = void>
 std::string diagnostics(const error_site site)
 {
-    if (site.doc() == nullptr || site.value() == nullptr)
+    if (site.doc() == nullptr || NLOHMANN_VIEW_NEVER(site.value() == nullptr)) // a site with a document has a value
     {
         return "";
     }
@@ -5560,7 +5603,7 @@ std::string diagnostics(const error_site site)
     {
         value_range<false>(d, site.value(), start, end);
     }
-    if (start != std::string::npos && end != std::string::npos)
+    if (start != std::string::npos && NLOHMANN_VIEW_ALWAYS(end != std::string::npos)) // both positions are set together
     {
         context += concat("(bytes ", std::to_string(start), "-", std::to_string(end), ") ");
     }
@@ -5997,7 +6040,7 @@ inline node* block_of(document_data& d, node* n, std::size_t extra)
     node* o = h + 1;
     // (the bound on o keeps the copy inside the block even if the elements
     // disagreed with the element count)
-    for (const node* c = d.first_child_edited(n), *e = d.child_end_edited(n), *const full = h + used; c != e && o != full;)
+    for (const node* c = d.first_child_edited(n), *e = d.child_end_edited(n), *const full = h + used; c != e && NLOHMANN_VIEW_ALWAYS(o != full);) // the element count is correct
     {
         if (object)
         {
@@ -6025,26 +6068,26 @@ inline node* find_parent(const document_data& d, const node* target)
     const node* c = d.nodes;
     if (lt(target, lo) || !lt(target, hi))
     {
-        if (!d.edits)
+        if (NLOHMANN_VIEW_NEVER(!d.edits))
         {
             return nullptr; // LCOV_EXCL_LINE (nodes outside the index exist only after edits)
         }
         auto it = d.edits->regions.upper_bound(target);
-        if (it == d.edits->regions.begin())
+        if (NLOHMANN_VIEW_NEVER(it == d.edits->regions.begin()))
         {
             return nullptr; // LCOV_EXCL_LINE (an array/object with elements is in the index or a new value)
         }
         --it;
         lo = it->first;
         hi = lo + lo->next;
-        if (!lt(target, hi))
+        if (NLOHMANN_VIEW_NEVER(!lt(target, hi)))
         {
             return nullptr; // LCOV_EXCL_LINE (a single-node value, reached through a link)
         }
         // the root of a new value is the element sequence of its owner, or a linked value
         c = it->second != nullptr ? it->second : lo;
     }
-    if (target == lo)
+    if (NLOHMANN_VIEW_NEVER(target == lo))
     {
         return nullptr; // LCOV_EXCL_LINE (the root, or a new value's root, which is linked)
     }
@@ -6096,7 +6139,7 @@ inline node* find_layout_parent(const document_data& d, const node* target)
     if (lt(target, lo) || !lt(target, d.nodes + d.node_count))
     {
         auto it = d.edits->regions.upper_bound(target);
-        if (it == d.edits->regions.begin())
+        if (NLOHMANN_VIEW_NEVER(it == d.edits->regions.begin()))
         {
             return nullptr; // LCOV_EXCL_LINE (an array/object with elements is in the index or a new value)
         }
@@ -6940,7 +6983,7 @@ class editor
     /// the node of a view of this document
     node* own(const View& v)
     {
-        if (NLOHMANN_VIEW_UNLIKELY(v.m_doc != &m_doc || v.m_node == nullptr))
+        if (NLOHMANN_VIEW_UNLIKELY(v.m_doc != &m_doc || NLOHMANN_VIEW_NEVER(v.m_node == nullptr))) // a view of a document has a value
         {
             throw_invalid_iterator(exception_id::iterator_from_other_value, "view does not belong to this document");
         }
@@ -7018,7 +7061,7 @@ class editor
                 node* const p = parent_known ? parent : find_parent(m_doc, slot);
                 if (p != nullptr)
                 {
-                    if ((p->flags & node_flags::moved) == 0 || moved_capacity(m_doc, p) == 0)
+                    if ((p->flags & node_flags::moved) == 0 || NLOHMANN_VIEW_ALWAYS(moved_capacity(m_doc, p) == 0)) // the slot would be linked
                     {
                         block_of(m_doc, p, 0);
                     }
@@ -7296,11 +7339,12 @@ class editor
                 r.flags = static_cast<std::uint8_t>(r.flags | (n.flags & node_flags::is_true));
                 return r;
             }
-            case value_t::null:
             case value_t::object:
             case value_t::array:
             case value_t::binary:
             case value_t::discarded:
+                NLOHMANN_VIEW_NEVER_CASE("the callers handle containers, and documents have no binary or discarded values");
+            case value_t::null:
             default:
                 return plain_node(node_kind::null);
         }
@@ -7332,9 +7376,10 @@ class editor
             }
             case value_t::binary:
                 throw_type_error(exception_id::document_binary_value, "cannot store a binary value in a json_document", "");
-            case value_t::discarded:
             case value_t::object:
             case value_t::array:
+                NLOHMANN_VIEW_NEVER_CASE("the callers handle containers");
+            case value_t::discarded:
             default:
                 throw_type_error(exception_id::type_mismatch, "type must be a value, but is ", "discarded");
         }
@@ -7706,9 +7751,10 @@ inline void compact_nodes(const document_data& d, std::size_t arena_size, std::v
             case value_t::boolean:
                 r.flags = static_cast<std::uint8_t>(v->flags & (node_flags::is_true | node_flags::is_new));
                 break;
-            case value_t::null:
             case value_t::binary:
             case value_t::discarded:
+                NLOHMANN_VIEW_NEVER_CASE("documents have no binary or discarded values");
+            case value_t::null:
             default:
                 r.flags = is_new;
                 break;
@@ -7882,7 +7928,7 @@ inline bool plain_float_token(const unsigned char* s, std::size_t len, std::uint
         return false;
     }
     const unsigned char* const p = s + negative;
-    return !(int_digits > 1 && *p == '0') && p[int_digits] == '.' && all_digits(p, int_digits) && all_digits(p + int_digits + 1, frac_digits);
+    return (int_digits <= 1 || *p != '0') && p[int_digits] == '.' && all_digits(p, int_digits) && all_digits(p + int_digits + 1, frac_digits);
 }
 
 /// whether [s, s + len) is a JSON number (the grammar the parser accepts)
@@ -8234,7 +8280,7 @@ inline bool check_image(const node* nodes, std::size_t count, const unsigned cha
         }
         if (i == count)
         {
-            return stack.empty() && (!full || check_contents(text, arena, source_strings, decoded_strings, floats));
+            return NLOHMANN_VIEW_ALWAYS(stack.empty()) && (!full || check_contents(text, arena, source_strings, decoded_strings, floats)); // no container ends after the last node
         }
         if (i != 0 && stack.empty())
         {
@@ -9033,8 +9079,9 @@ template<typename StringType>
             throw_parse_error(exception_id::pointer_index_not_a_number, concat("array index '", s, "' is not a number"));
         case index_status::exceeds_size_type:
             throw_out_of_range(exception_id::value_out_of_range, concat("array index ", s, " exceeds size_type")); // LCOV_EXCL_LINE
-        case index_status::unresolved:
         case index_status::ok:
+            NLOHMANN_VIEW_NEVER_CASE("not an error");
+        case index_status::unresolved:
         default:
             throw_out_of_range(exception_id::pointer_unresolved, concat("unresolved reference token '", s, "'"));
     }
@@ -10126,7 +10173,7 @@ class view_serializer
                         room(n->len);
                         copy(src + n->off, n->len);
                     }
-                    else if (enabled(SourceNumbers && Editable) && !nonfinite_token(*n))
+                    else if (enabled(SourceNumbers) && NLOHMANN_VIEW_ALWAYS(enabled(Editable)) && !nonfinite_token(*n)) // only editable documents have edited nodes
                     {
                         room(n->len);
                         copy_long(w, m_doc.str(*n), n->len);
@@ -10162,7 +10209,7 @@ class view_serializer
                     const bool object = n->kind == node_kind::object;
                     // (read-only documents, compact output) a pair of floats,
                     // like the coordinates of GeoJSON, without a frame
-                    if (enabled(!Editable && !Pretty && !SourceNumbers && fast_double::value) && n->next == 3 && n->len == 2
+                    if (enabled(!Editable) && enabled(!Pretty) && enabled(!SourceNumbers) && enabled(fast_double::value) && n->next == 3 && n->len == 2
                             && n[1].kind == node_kind::number_float && n[2].kind == node_kind::number_float)
                     {
                         room(2 * 64);
@@ -10530,7 +10577,7 @@ class view_serializer
         const unsigned zeros = last_zeros != 0 ? (static_cast<unsigned>(count_leading_zeros(last_zeros)) / 8) - 4
                                : 4 + (static_cast<unsigned>(count_leading_zeros(before_zeros)) / 8);
         const unsigned frac_digits = n.extra >> 8u;
-        return end - (zeros < frac_digits ? zeros : frac_digits - 1);
+        return end - (NLOHMANN_VIEW_ALWAYS(zeros < frac_digits) ? zeros : frac_digits - 1); // locate_token() leaves integral values to the full conversion
     }
 #endif
 
@@ -10774,12 +10821,13 @@ NLOHMANN_VIEW_ALWAYS_INLINE T arithmetic_value(const document_data& d, const nod
             return static_cast<T>(float_value<typename BasicJsonType::number_float_t>(d, n));
         case value_t::boolean:
             return boolean_as<T>(d, n, rejects_boolean<T, BasicJsonType> {});
+        case value_t::binary:
+        case value_t::discarded:
+            NLOHMANN_VIEW_NEVER_CASE("documents have no binary or discarded values");
         case value_t::null:
         case value_t::object:
         case value_t::array:
         case value_t::string:
-        case value_t::binary:
-        case value_t::discarded:
         default:
             throw_type_error(error_site(&d, &n), exception_id::type_mismatch, "type must be number, but is ", value_type_name(static_cast<value_t>(n.kind)));
     }
@@ -11022,12 +11070,13 @@ class basic_json_view
             case value_t::array:
             case value_t::object:
                 return m_node->len;
+            case value_t::binary:
+                NLOHMANN_VIEW_NEVER_CASE("documents have no binary values");
             case value_t::string:
             case value_t::boolean:
             case value_t::number_integer:
             case value_t::number_unsigned:
             case value_t::number_float:
-            case value_t::binary:
             default:
                 return 1;
         }
@@ -11044,12 +11093,13 @@ class basic_json_view
             case value_t::array:
             case value_t::object:
                 return m_node->len == 0;
+            case value_t::binary:
+                NLOHMANN_VIEW_NEVER_CASE("documents have no binary values");
             case value_t::string:
             case value_t::boolean:
             case value_t::number_integer:
             case value_t::number_unsigned:
             case value_t::number_float:
-            case value_t::binary:
             default:
                 return false;
         }
@@ -11947,7 +11997,7 @@ class basic_json_document
     /// whether the document holds its own copy of the text
     bool owns_source() const noexcept
     {
-        return m_data && ((!m_data->owned.empty() && m_data->src == m_data->owned.data()) || !m_data->owned_image.empty());
+        return m_data && ((!m_data->owned.empty() && NLOHMANN_VIEW_ALWAYS(m_data->src == m_data->owned.data())) || !m_data->owned_image.empty()); // cleared when another text is read
     }
 
     /// number of index nodes (values plus object keys)
@@ -11987,8 +12037,8 @@ class basic_json_document
         // unchanged
         // (the decoded strings of a loaded image stay in the image)
         const bool arena_in_use = d.base[1] == d.arena.data();
-        const bool shrink_arena = d.arena.capacity() > d.arena.size();
-        decltype(d.arena) arena(shrink_arena && arena_in_use ? d.arena : decltype(d.arena)());
+        const bool shrink_arena = arena_in_use && d.arena.capacity() > d.arena.size();
+        decltype(d.arena) arena(shrink_arena ? d.arena : decltype(d.arena)());
         // (edits link to the nodes of the index, which then stays in place)
         const bool shrink_nodes = d.nodes != d.inline_nodes && d.node_count != d.node_capacity && d.edits == nullptr;
         const bool into_header = d.node_count <= d.inline_capacity;
@@ -12009,10 +12059,7 @@ class basic_json_document
         if (shrink_arena)
         {
             d.arena.swap(arena);
-            if (arena_in_use)
-            {
-                d.base[1] = d.arena.data();
-            }
+            d.base[1] = d.arena.data();
         }
         if (d.indexes.capacity() > d.indexes.size())
         {
@@ -12620,6 +12667,10 @@ class tuple_element<N, ::nlohmann::detail::view::view_item<View>> // NOLINT(cert
 #undef NLOHMANN_VIEW_NODISCARD
 #undef NLOHMANN_VIEW_THROW
 #undef NLOHMANN_VIEW_ASSERT
+#undef NLOHMANN_VIEW_ALWAYS
+#undef NLOHMANN_VIEW_NEVER
+#undef NLOHMANN_VIEW_NEVER_CASE
+#undef NLOHMANN_VIEW_FALL_THROUGH
 #undef NLOHMANN_VIEW_LITTLE_ENDIAN
 #undef NLOHMANN_VIEW_REPEAT16
 #undef NLOHMANN_VIEW_REPEAT_SECOND_8

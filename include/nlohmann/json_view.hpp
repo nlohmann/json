@@ -236,12 +236,13 @@ class basic_json_view
             case value_t::array:
             case value_t::object:
                 return m_node->len;
+            case value_t::binary:
+                NLOHMANN_VIEW_NEVER_CASE("documents have no binary values");
             case value_t::string:
             case value_t::boolean:
             case value_t::number_integer:
             case value_t::number_unsigned:
             case value_t::number_float:
-            case value_t::binary:
             default:
                 return 1;
         }
@@ -258,12 +259,13 @@ class basic_json_view
             case value_t::array:
             case value_t::object:
                 return m_node->len == 0;
+            case value_t::binary:
+                NLOHMANN_VIEW_NEVER_CASE("documents have no binary values");
             case value_t::string:
             case value_t::boolean:
             case value_t::number_integer:
             case value_t::number_unsigned:
             case value_t::number_float:
-            case value_t::binary:
             default:
                 return false;
         }
@@ -1161,7 +1163,7 @@ class basic_json_document
     /// whether the document holds its own copy of the text
     bool owns_source() const noexcept
     {
-        return m_data && ((!m_data->owned.empty() && m_data->src == m_data->owned.data()) || !m_data->owned_image.empty());
+        return m_data && ((!m_data->owned.empty() && NLOHMANN_VIEW_ALWAYS(m_data->src == m_data->owned.data())) || !m_data->owned_image.empty()); // cleared when another text is read
     }
 
     /// number of index nodes (values plus object keys)
@@ -1201,8 +1203,8 @@ class basic_json_document
         // unchanged
         // (the decoded strings of a loaded image stay in the image)
         const bool arena_in_use = d.base[1] == d.arena.data();
-        const bool shrink_arena = d.arena.capacity() > d.arena.size();
-        decltype(d.arena) arena(shrink_arena && arena_in_use ? d.arena : decltype(d.arena)());
+        const bool shrink_arena = arena_in_use && d.arena.capacity() > d.arena.size();
+        decltype(d.arena) arena(shrink_arena ? d.arena : decltype(d.arena)());
         // (edits link to the nodes of the index, which then stays in place)
         const bool shrink_nodes = d.nodes != d.inline_nodes && d.node_count != d.node_capacity && d.edits == nullptr;
         const bool into_header = d.node_count <= d.inline_capacity;
@@ -1223,10 +1225,7 @@ class basic_json_document
         if (shrink_arena)
         {
             d.arena.swap(arena);
-            if (arena_in_use)
-            {
-                d.base[1] = d.arena.data();
-            }
+            d.base[1] = d.arena.data();
         }
         if (d.indexes.capacity() > d.indexes.size())
         {

@@ -863,7 +863,7 @@ bool certainly_equal(const view_side<BasicJsonType, ViewA>& a, const view_side<B
         return true; // (the same node of the same document: documents have distinct nodes; a document with edits is walked, as an edit can have written a NaN, which is not equal to itself)
     }
     path.resume = nullptr;
-    if (path.next < path.length && path.nodes[path.next].a == na && path.nodes[path.next].b == nb)
+    if (path.next < path.length && path.nodes[path.next].a == na && NLOHMANN_VIEW_ALWAYS(path.nodes[path.next].b == nb)) // each value is compared with one other value
     {
         path.resume = &path.nodes[path.next];
         ++path.next; // (the walk found these different already)
@@ -888,7 +888,7 @@ template<typename BasicJsonType, typename ViewA, typename ViewB>
 void resume_array(const lockstep_path& path, const view_side<BasicJsonType, ViewA>& a, const view_side<BasicJsonType, ViewB>& b,
                   typename view_side<BasicJsonType, ViewA>::cursor& cursor_a, typename view_side<BasicJsonType, ViewB>::cursor& cursor_b, std::size_t& next) noexcept
 {
-    if (path.resume != nullptr && path.resume->element_a != nullptr && path.resume->a == a.value_node() && path.resume->b == b.value_node())
+    if (NLOHMANN_VIEW_ALWAYS(path.resume != nullptr && path.resume->element_a != nullptr && path.resume->a == a.value_node() && path.resume->b == b.value_node())) // arrays of the same size that differ are recorded
     {
         cursor_a.pos = path.resume->element_a;
         cursor_b.pos = path.resume->element_b;
@@ -905,9 +905,11 @@ void resume_array(const lockstep_path& /*path*/, const A& /*a*/, const B& /*b*/,
 template<typename BasicJsonType, typename ViewA, typename ViewB>
 bool floats_equal(const view_side<BasicJsonType, ViewA>& a, const view_side<BasicJsonType, ViewB>& b)
 {
+    const bool same_token = a.value_node()->extra == b.value_node()->extra && a.float_token() == b.float_token();
     // float_token_is_nan() reads at most the node length of the token, which is not null terminated
     // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
-    return (a.value_node()->extra == b.value_node()->extra && a.float_token() == b.float_token() && !(view_side<BasicJsonType, ViewA>::nav::editable() && float_token_is_nan(*a.value_node(), a.float_token().data()))) || std::equal_to<typename BasicJsonType::number_float_t>()(a.floating(), b.floating());
+    return (same_token && (!view_side<BasicJsonType, ViewA>::nav::editable() || !float_token_is_nan(*a.value_node(), a.float_token().data())))
+           || std::equal_to<typename BasicJsonType::number_float_t>()(a.floating(), b.floating());
 }
 
 template<typename A, typename B>
@@ -1006,7 +1008,7 @@ bool equal(const A& a0, const B& b0)
         // (values that differ in type or in the size of an array need no walk)
         const value_t first = a0.type();
         const value_t second = b0.type();
-        if (first != second && !(is_number(first) && is_number(second)) && first != value_t::discarded && second != value_t::discarded)
+        if (first != second && (!is_number(first) || !is_number(second)) && first != value_t::discarded && second != value_t::discarded)
         {
             return false;
         }
@@ -1030,7 +1032,7 @@ bool equal(const A& a0, const B& b0)
         if (ta == value_t::discarded || tb == value_t::discarded)
         {
             // basic_json decides (JSON_USE_LEGACY_DISCARDED_VALUE_COMPARISON)
-            if (ta != tb || !(BasicJsonType(value_t::discarded) == BasicJsonType(value_t::discarded)))
+            if (ta != tb || NLOHMANN_VIEW_ALWAYS(!(BasicJsonType(value_t::discarded) == BasicJsonType(value_t::discarded)))) // discarded values are never equal
             {
                 return false;
             }

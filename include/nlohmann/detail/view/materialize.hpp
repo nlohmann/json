@@ -165,7 +165,7 @@ struct position_source
                         last = n.off + std::size_t{n.len} + 1;
                     }
                 }
-                else if ((n.flags & node_flags::storage) == node_flags::escaped && n.next != 0)
+                else if (NLOHMANN_VIEW_ALWAYS((n.flags & node_flags::storage) == node_flags::escaped) && n.next != 0) // strings of edits are new
                 {
                     // next is the offset of the opening quote plus one
                     first = n.next - 1;
@@ -175,7 +175,7 @@ struct position_source
             case node_kind::number_integer:
             case node_kind::number_unsigned:
             case node_kind::number_float:
-                if ((n.flags & node_flags::storage) == 0)
+                if (NLOHMANN_VIEW_ALWAYS((n.flags & node_flags::storage) == 0)) // numbers of edits are new
                 {
                     first = n.off;
                     last = n.off + number_length(n);
@@ -267,9 +267,10 @@ BasicJsonType materialize_sax(const document_data& d, const node* n)
             return BasicJsonType((n->flags & node_flags::is_true) != 0);
         case node_kind::null:
             return BasicJsonType(nullptr);
+        case node_kind::link:
+            NLOHMANN_VIEW_NEVER_CASE("navigation resolves links");
         case node_kind::object:
         case node_kind::array:
-        case node_kind::link: // (never: navigation resolves links)
         default:
             break;
     }
@@ -373,8 +374,9 @@ BasicJsonType materialize_sax(const document_data& d, const node* n)
             case node_kind::boolean:
                 sax.boolean((n->flags & node_flags::is_true) != 0);
                 break;
+            case node_kind::link:
+                NLOHMANN_VIEW_NEVER_CASE("navigation resolves links");
             case node_kind::null:
-            case node_kind::link: // (never: navigation resolves links)
             default:
                 // false positive: the parser's frame stack points into its own storage (never null)
                 // @infer-ignore NULLPTR_DEREFERENCE
@@ -512,8 +514,9 @@ NLOHMANN_VIEW_ALWAYS_INLINE void construct_leaf(BasicJsonType* slot, const docum
         case node_kind::array:
             construct_over_null(slot, value_t::array);
             break;
+        case node_kind::link:
+            NLOHMANN_VIEW_NEVER_CASE("navigation resolves links");
         case node_kind::null:
-        case node_kind::link: // (never: navigation resolves links)
         default:
             break; // (the slot is null)
     }
@@ -546,8 +549,9 @@ NLOHMANN_VIEW_ALWAYS_INLINE void append_leaf(ArrayType& arr, const document_data
         case node_kind::array:
             arr.emplace_back(value_t::array);
             break;
+        case node_kind::link:
+            NLOHMANN_VIEW_NEVER_CASE("navigation resolves links");
         case node_kind::null:
-        case node_kind::link: // (never: navigation resolves links)
         default:
             arr.emplace_back();
             break;
@@ -652,13 +656,14 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
                 open[depth++] = frame{nav::first(d, n), nav::end(d, n), container, object};
                 break;
             }
+            case node_kind::link:
+                NLOHMANN_VIEW_NEVER_CASE("navigation resolves links");
             case node_kind::string:
             case node_kind::number_integer:
             case node_kind::number_unsigned:
             case node_kind::number_float:
             case node_kind::boolean:
             case node_kind::null:
-            case node_kind::link: // (never: navigation resolves links)
             default:
                 construct_leaf(slot, d, *n);
                 break;

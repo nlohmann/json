@@ -7,6 +7,7 @@
 
 # additional flags
 CXXFLAGS += -std=c++11
+CPPFLAGS += -DJSON_TEST_CHECK_CONDITIONS
 CPPFLAGS += -I ../single_include
 
 FUZZER_ENGINE = src/fuzzer-driver_afl.cpp
