@@ -968,11 +968,16 @@ TEST_CASE("An iterator that throws while the parent pointers are checked")
     j.push_back(1);
 
     // the move constructor sets the parent pointers (first increment), and
-    // assert_invariant() checks them (second increment) and must not throw
+    // assert_invariant() checks them (second increment, only if assertions are
+    // enabled) and must not throw
     increment_hook = throw_in_second_increment;
     const hooked_json moved(std::move(j));
     increment_hook = nullptr;
+#if defined(NDEBUG)
+    CHECK(increments == 1);
+#else
     CHECK(increments == 2);
+#endif
     CHECK(moved.size() == 1);
 }
 #endif

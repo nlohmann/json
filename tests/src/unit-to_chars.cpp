@@ -1151,7 +1151,8 @@ TEST_CASE("decimals of up to 17 digits")
     }
 }
 
-#if defined(JSON_HAS_CPP_17) && defined(__cpp_lib_to_chars)
+// (the library does not use std::from_chars on MinGW)
+#if defined(JSON_HAS_CPP_17) && defined(__cpp_lib_to_chars) && !defined(__MINGW32__)
 TEST_CASE("std::from_chars must read the whole token")
 {
     // the lexer only passes complete numbers

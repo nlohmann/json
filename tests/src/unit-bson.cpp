@@ -2585,7 +2585,7 @@ namespace
 // had 2 GiB or more
 struct inflated_output
 {
-    std::vector<std::uint8_t> data;
+    std::vector<std::uint8_t> data{}; // NOLINT(readability-redundant-member-init)
     std::array<std::uint8_t, 512> scratch{{}};
     std::size_t excess = 0; // what is added to the size
     std::size_t excess_call = 0; // the call of written() that reports it
