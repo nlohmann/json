@@ -1962,6 +1962,9 @@ TEST_CASE("UBJSON")
 
             SECTION("byte out of range")
             {
+                // 0x7F is the last byte in range
+                CHECK(json::from_ubjson(std::vector<uint8_t>({'C', 0x7F})) == "\x7F");
+
                 std::vector<uint8_t> const v = {'C', 130};
                 json _;
                 CHECK_THROWS_WITH_AS(_ = json::from_ubjson(v), "[json.exception.parse_error.113] parse error at byte 2: syntax error while parsing UBJSON char: byte after 'C' must be in range 0x00..0x7F; last byte: 0x82", json::parse_error&);

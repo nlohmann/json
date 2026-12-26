@@ -209,6 +209,12 @@ TEST_CASE("custom number types: integers beyond 64 bits")
         CHECK(wide_json::to_cbor(make_int(two_64 - 1)) == std::vector<std::uint8_t>({0x1B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}));
         CHECK(wide_json::to_cbor(make_int(-two_64)) == std::vector<std::uint8_t>({0x3B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}));
         CHECK(wide_json::to_cbor(make_uint(max_uint64)) == std::vector<std::uint8_t>({0x1B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}));
+
+        // small values are written by the same function
+        CHECK(wide_json::to_cbor(make_int(0)) == std::vector<std::uint8_t>({0x00}));
+        CHECK(wide_json::to_cbor(make_int(-1)) == std::vector<std::uint8_t>({0x20}));
+        CHECK(wide_json::to_cbor(make_int(4294967295)) == std::vector<std::uint8_t>({0x1A, 0xFF, 0xFF, 0xFF, 0xFF}));
+        CHECK(wide_json::to_cbor(make_int(4294967296)) == std::vector<std::uint8_t>({0x1B, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00}));
     }
 
     SECTION("MessagePack")
@@ -223,6 +229,11 @@ TEST_CASE("custom number types: integers beyond 64 bits")
         CHECK(wide_json::to_msgpack(make_int(two_64 - 1)) == std::vector<std::uint8_t>({0xCF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}));
         CHECK(wide_json::to_msgpack(make_int(min_int64)) == std::vector<std::uint8_t>({0xD3, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}));
         CHECK(wide_json::to_msgpack(make_uint(max_uint64)) == std::vector<std::uint8_t>({0xCF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}));
+
+        // small values are written by the same function
+        CHECK(wide_json::to_msgpack(make_int(0)) == std::vector<std::uint8_t>({0x00}));
+        CHECK(wide_json::to_msgpack(make_int(-32)) == std::vector<std::uint8_t>({0xE0}));
+        CHECK(wide_json::to_msgpack(make_int(-33)) == std::vector<std::uint8_t>({0xD0, 0xDF}));
     }
 
     SECTION("BSON")

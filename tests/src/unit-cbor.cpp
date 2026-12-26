@@ -3511,6 +3511,23 @@ TEST_CASE("examples from RFC 8949 Appendix A")
         CHECK(json::to_cbor(json::binary(std::vector<uint8_t> {}, 8589934590)) == std::vector<uint8_t> {0xdb, 0x00, 0x00, 0x00, 0x01, 0xff, 0xff, 0xff, 0xfe, 0x40});
         CHECK(!json::from_cbor(json::to_cbor(json::binary(std::vector<uint8_t> {}, 8589934590)), true, true, json::cbor_tag_handler_t::ignore).get_binary().has_subtype());
         CHECK(json::from_cbor(json::to_cbor(json::binary(std::vector<uint8_t> {}, 8589934590)), true, true, json::cbor_tag_handler_t::store).get_binary().subtype() == 8589934590);
+
+        // the largest subtype of each size
+        CHECK(json::to_cbor(json::binary(std::vector<uint8_t> {}, 255)) == std::vector<uint8_t> {0xd8, 0xff, 0x40});
+        CHECK(json::to_cbor(json::binary(std::vector<uint8_t> {}, 65535)) == std::vector<uint8_t> {0xd9, 0xff, 0xff, 0x40});
+        CHECK(json::to_cbor(json::binary(std::vector<uint8_t> {}, 4294967295)) == std::vector<uint8_t> {0xda, 0xff, 0xff, 0xff, 0xff, 0x40});
+
+        // a tagged byte string with each size of the length
+        for (const auto& head : std::vector<std::vector<uint8_t>>
+    {
+        {0x41}, {0x58, 0x01}, {0x59, 0x00, 0x01}, {0x5a, 0x00, 0x00, 0x00, 0x01}, {0x5b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}
+    })
+        {
+            std::vector<uint8_t> tagged = {0xd8, 0x42};
+            tagged.insert(tagged.end(), head.begin(), head.end());
+            tagged.push_back(0xca);
+            CHECK(json::from_cbor(tagged, true, true, json::cbor_tag_handler_t::store) == json::binary({0xca}, 0x42));
+        }
     }
 
     SECTION("arrays")

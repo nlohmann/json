@@ -197,6 +197,17 @@ TEST_CASE("json_view parser corner cases")
         }
     }
 
+    SECTION("every character after a number")
+    {
+        for (int c = 1; c < 256; ++c)
+        {
+            const std::string after(1, static_cast<char>(c));
+            check_as_json("1" + after + "5");
+            check_as_json("1.5" + after + "5");
+            check_as_json("[1" + after + "5]");
+        }
+    }
+
     SECTION("text that is not ASCII")
     {
         for (const char* text :
