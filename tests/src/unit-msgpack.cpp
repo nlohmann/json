@@ -2381,3 +2381,13 @@ TEST_CASE("MessagePack arrays of one element from contiguous and non-contiguous 
         CHECK(from_contiguous.events == from_bytewise.events);
     }
 }
+
+TEST_CASE("MessagePack containers with the largest size are discarded without exceptions")
+{
+    // with a 32-bit std::size_t, this size is the one for an unknown size, and
+    // the reader returns false; otherwise, the input ends early
+    const std::vector<std::uint8_t> array = {0xDD, 0xFF, 0xFF, 0xFF, 0xFF};
+    CHECK(json::from_msgpack(array, true, false).is_discarded());
+    const std::vector<std::uint8_t> map = {0xDF, 0xFF, 0xFF, 0xFF, 0xFF};
+    CHECK(json::from_msgpack(map, true, false).is_discarded());
+}

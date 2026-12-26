@@ -12,6 +12,7 @@
 using nlohmann::json;
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -878,4 +879,162 @@ TEST_CASE("output adapters")
         // (the character counts as written, so there is nothing left for the destructor)
     }
 #endif
+}
+
+TEST_CASE("binary writers: values that do not take the common path")
+{
+    SECTION("top-level values that BSON cannot store")
+    {
+        for (const auto& value : std::vector<json> {nullptr, true, -1, 1u, 1.5, "s", json::array(), json::binary({1})})
+        {
+            CAPTURE(value)
+            CHECK_THROWS_AS(json::to_bson(value), json::type_error&);
+        }
+    }
+
+    SECTION("invalid UTF-8 in BSON")
+    {
+        const json j = {{"a", "\xFF"}};
+        CHECK_THROWS_AS(json::to_bson(j, json::error_handler_t::strict), json::type_error&);
+        const json valid = {{"a", "b"}};
+        CHECK(json::from_bson(json::to_bson(valid, json::error_handler_t::strict)) == valid);
+        CHECK(json::from_bson(json::to_bson(j, json::error_handler_t::replace)) == json({{"a", "\xEF\xBF\xBD"}}));
+        CHECK(json::from_bson(json::to_bson(j, json::error_handler_t::ignore)) == json({{"a", ""}}));
+    }
+
+    SECTION("arrays of more floating-point numbers than fit into one reservation")
+    {
+        json j = json::array();
+        for (int i = 0; i < 10000; ++i)
+        {
+            j.push_back(i + 0.1);
+        }
+        CHECK(json::from_cbor(json::to_cbor(j)) == j);
+        CHECK(json::from_msgpack(json::to_msgpack(j)) == j);
+        CHECK(json::from_ubjson(json::to_ubjson(j, true, true)) == j);
+        CHECK(json::from_bjdata(json::to_bjdata(j, true, true)) == j);
+        CHECK(json::from_bson(json::to_bson({{"a", j}}))["a"] == j);
+    }
+
+    SECTION("BSON written to a stream with each error handler")
+    {
+        // (short and long names take different paths)
+        const json j = {{"k\xC3\xA4y", "v\xC3\xA4lue"}, {std::string(5000, 'n'), "value"}, {"a", {"x", {{"b", "y"}}}}};
+        const std::vector<std::uint8_t> expected = json::to_bson(j);
+        for (const auto error_handler :
+                {
+                    json::error_handler_t::keep, json::error_handler_t::strict, json::error_handler_t::replace, json::error_handler_t::ignore
+                })
+        {
+            std::ostringstream stream;
+            json::to_bson(j, stream, error_handler);
+            CHECK(to_bytes(stream.str()) == expected);
+        }
+    }
+
+    SECTION("strings longer than one reservation with a strict error handler")
+    {
+        const json j = std::string(100000, 'x');
+        CHECK(json::from_cbor(json::to_cbor(j, json::error_handler_t::strict)) == j);
+        CHECK(json::from_msgpack(json::to_msgpack(j, json::error_handler_t::strict)) == j);
+        CHECK(json::from_ubjson(json::to_ubjson(j, false, false, json::error_handler_t::strict)) == j);
+    }
+
+    SECTION("BJData: typed array of large unsigned numbers")
+    {
+        const json j = {(std::numeric_limits<std::uint64_t>::max)(), (std::numeric_limits<std::uint64_t>::max)()};
+        const auto v = json::to_bjdata(j, true, true);
+        CHECK(v[2] == 'M');
+        CHECK(json::from_bjdata(v) == j);
+    }
+
+    SECTION("BJData: objects that are almost an ND-array")
+    {
+        const auto round_trip = [](const json & j)
+        {
+            return json::from_bjdata(json::to_bjdata(j, true, true));
+        };
+        const auto nd_array = [](const char* type, const json & data)
+        {
+            return json({{"_ArrayType_", type}, {"_ArraySize_", {data.size() / 2, 2}}, {"_ArrayData_", data}});
+        };
+
+        // written as object: members are missing, or a value does not fit the type
+        for (const auto& j : std::vector<json>
+    {
+        {{"_ArrayType_", "uint8"}, {"a", 1}, {"b", 2}},
+        {{"_ArrayType_", "uint8"}, {"_ArraySize_", {1, 1}}, {"b", 2}},
+        nd_array("uint8", {1, 2, 3, 300u}), nd_array("uint8", {1, 2, 3, -1}), nd_array("int8", {1, 2, 3, 200u}), nd_array("single", {1.5, 0.1}), nd_array("single", {1.5, 1e300}), nd_array("single", {1.5, -1e300})
+        })
+        {
+            CAPTURE(j)
+            CHECK(json::to_bjdata(j, true, true)[0] == '{');
+            CHECK(round_trip(j) == j);
+        }
+
+        // written as ND-array
+        const double infinity = std::numeric_limits<double>::infinity();
+        const json special = nd_array("single", {1.5, infinity, -infinity, std::numeric_limits<double>::quiet_NaN()});
+        CHECK(json::to_bjdata(special, true, true)[0] == '[');
+
+        // more elements than fit into one reservation
+        const json large = nd_array("uint16", std::vector<int>(20000, 1000));
+        CHECK(json::to_bjdata(large, true, true)[0] == '[');
+        CHECK(round_trip(large) == large);
+    }
+}
+
+namespace
+{
+// a string that only counts, to write more than fits into memory
+class counting_string
+{
+  public:
+    void push_back(char /*unused*/) noexcept
+    {
+        ++length;
+    }
+
+    void append(const char* /*unused*/, std::size_t count) noexcept
+    {
+        length += count;
+    }
+
+    std::size_t size() const noexcept
+    {
+        return length;
+    }
+
+    void reserve(std::size_t count) noexcept
+    {
+        reserved = count;
+    }
+
+    std::size_t last_reserve() const noexcept
+    {
+        return reserved;
+    }
+
+  private:
+    std::size_t length = 0;
+    std::size_t reserved = 0;
+};
+} // namespace
+
+TEST_CASE("string sink reserves up to 64 MiB ahead")
+{
+    counting_string sink;
+    nlohmann::detail::output_dump_string_adapter<char, counting_string> adapter(sink);
+    const char c = 'x';
+    constexpr std::size_t mebibyte = 1048576;
+
+    adapter.write_characters(&c, 1000);
+    CHECK(sink.last_reserve() == mebibyte);
+    adapter.write_characters(&c, 70 * mebibyte);
+    CHECK(sink.last_reserve() == (70 * mebibyte) + 1000);
+
+    // from here on, the string grows on its own
+    adapter.write_characters(&c, mebibyte);
+    CHECK(sink.last_reserve() == (70 * mebibyte) + 1000);
+    CHECK(sink.size() == (71 * mebibyte) + 1000);
 }

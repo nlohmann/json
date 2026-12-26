@@ -945,6 +945,36 @@ TEST_CASE("choice of the conversion")
         CHECK(std::string(buf.data(), end) == "1.3421821e+08");
     }
 
+    SECTION("long double: numbers with and without a decimal point and an exponent")
+    {
+        // (the digits depend on the format of long double; 1e25 is exact, and thus has no decimal point, with 64 or more bits)
+        using long_double_json = nlohmann::json::with_float_t<long double>;
+        for (const long double value :
+                {
+                    0.0L, 1.5L, 12.0L, 1e25L, -1e25L, 1.5e25L, 1e40L, 1e300L, 1e-300L
+                })
+        {
+            const long_double_json j = value;
+            const std::string dumped = j.dump();
+            CAPTURE(dumped)
+            CHECK(dumped.find_first_of(".e") != std::string::npos);
+            CHECK(long_double_json::parse(dumped) == j);
+        }
+        CHECK(long_double_json(12.0L).dump() == "12.0");
+        CHECK(long_double_json(1.5L).dump() == "1.5");
+
+        // too large or too small for every format of long double
+        // (Valgrind's emulation of 80-bit numbers reports infinity as a finite
+        // value, see "NaN and infinity dump as null" in unit-serialization.cpp)
+        const volatile long double inf_probe = std::numeric_limits<long double>::infinity();
+        if (!std::isfinite(inf_probe))
+        {
+            long_double_json _;
+            CHECK_THROWS_AS(_ = long_double_json::parse("1e99999"), long_double_json::out_of_range&);
+        }
+        CHECK(long_double_json::parse("1e-99999").get<long double>() == 0.0L);
+    }
+
     SECTION("long double with the format of a double: Zmij")
     {
         // (on platforms where long double is wider, Grisu2 does not apply either: the snprintf fallback does)

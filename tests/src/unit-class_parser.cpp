@@ -1896,6 +1896,22 @@ TEST_CASE("parser class")
             CHECK(j == json({{"keep", 1}}));
         }
 
+        SECTION("value rejected inside a container whose key was rejected")
+        {
+            for (const char* const text :
+                    {
+                        R"({"skip": [1, 2], "keep": 2})", R"({"skip": {"a": 1}, "keep": 2})", R"({"skip": [[1], {"a": 1}], "keep": 2})"
+                    })
+            {
+                CAPTURE(text)
+                const json j_rejected = json::parse(text, [](int /*depth*/, json::parse_event_t event, const json & parsed)
+                {
+                    return !(event == json::parse_event_t::key && parsed == json("skip")) && !(event == json::parse_event_t::value && parsed == json(1));
+                });
+                CHECK(j_rejected == json({{"keep", 2}}));
+            }
+        }
+
         SECTION("callback still called inside a container whose key was rejected (#5643)")
         {
             // rejecting a key does not discard its value's container at the
@@ -3497,3 +3513,90 @@ TEST_CASE("parse error message of a long token")
     }
 }
 #endif
+
+TEST_CASE("callback that rejects a single event")
+{
+    // reject every event of every document once; reading from contiguous
+    // memory and from a list must give the same result
+    const std::vector<std::string> documents =
+    {
+        "1", "[]", "{}", "[1]", "[[1,2],3]", R"({"a":1})", R"({"a":{"b":[1,{"c":2}]},"d":[]})", R"([{"a":1,"a":[2],"a":{"b":3}},"x"])", R"({"a":[1],"a":2,"a":[[3]]})"
+    };
+
+    for (const auto& document : documents)
+    {
+        CAPTURE(document)
+        const std::list<char> list(document.begin(), document.end());
+
+        for (int rejected = 0; rejected < 40; ++rejected)
+        {
+            CAPTURE(rejected)
+            int events = 0;
+            const json::parser_callback_t callback = [&events, rejected](int /*depth*/, json::parse_event_t /*event*/, json& /*parsed*/) noexcept
+            {
+                return events++ != rejected;
+            };
+
+            const json from_memory = json::parse(document, callback);
+            const int number_of_events = events;
+            events = 0;
+            const json from_list = json::parse(list.begin(), list.end(), callback);
+            CHECK(events == number_of_events);
+            CHECK(from_memory.dump() == from_list.dump());
+
+            // a rejected value is removed from its parent
+            CHECK((from_memory.is_discarded() || from_memory.dump().find("discarded") == std::string::npos)); // NOLINT(abseil-string-find-str-contains)
+            if (rejected >= number_of_events)
+            {
+                CHECK(from_memory == json::parse(document));
+            }
+        }
+    }
+}
+
+TEST_CASE("parser: contiguous_parser without input")
+{
+    // sax_parse_contiguous() does not use it for empty input
+    nlohmann::detail::json_sax_acceptor<json> sax;
+    const unsigned char byte = 0;
+    nlohmann::detail::contiguous_parser<json, nlohmann::detail::json_sax_acceptor<json>, true> parser(&byte, &byte, &sax);
+    CHECK_FALSE(parser.parse());
+    CHECK_FALSE(parser.aborted());
+}
+
+namespace
+{
+class reserve_state_access : public nlohmann::detail::json_sax_dom_error_state
+{
+  public:
+    reserve_state_access() noexcept
+        : json_sax_dom_error_state(true)
+    {}
+
+    using json_sax_dom_error_state::reserve_count;
+};
+} // namespace
+
+TEST_CASE("parser: elements to reserve for the position of the input")
+{
+    reserve_state_access state;
+
+    // no position: not bounded by the input
+    state.set_input_position(nullptr);
+    CHECK(state.reserve_count(5) == 5);
+
+    // the credit is used up as long as no input is read
+    std::size_t position = 0;
+    state.set_input_position(&position);
+    std::size_t reserved = 0;
+    for (int i = 0; i < 2000; ++i)
+    {
+        reserved += state.reserve_count(100000);
+    }
+    CHECK(reserved < 200000000);
+    CHECK(state.reserve_count(1000) == 0);
+
+    // it saturates instead of overflowing
+    position = (std::numeric_limits<std::size_t>::max)();
+    CHECK(state.reserve_count(1000) == 1000);
+}

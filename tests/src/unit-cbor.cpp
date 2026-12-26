@@ -3944,3 +3944,36 @@ TEST_CASE("CBOR large strings and binaries (chunked reader)")
         }
     }
 }
+
+TEST_CASE("CBOR input that ends early is discarded without exceptions")
+{
+    // the readers return false here, whereas they throw in most other tests
+    const std::vector<std::vector<std::uint8_t>> inputs =
+    {
+        {0xB8}, {0xB9, 0x00}, {0xBA, 0x00}, {0xBB, 0x00},                 // no number of members
+        {0x98}, {0x99, 0x00}, {0x9A, 0x00}, {0x9B, 0x00},                 // no number of elements
+        {0x9B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF},           // too many elements
+        {0xBB, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF},           // too many members
+        {0x7F, 0x61, 0x61, 0x61},                                         // the second chunk is incomplete
+        {0x7F, 0x61, 0x61, 0x01} // the second chunk is no string
+    };
+
+    for (const auto& input : inputs)
+    {
+        CAPTURE(input)
+        CHECK(json::from_cbor(input, true, false).is_discarded());
+    }
+
+    // chunks are only checked for valid UTF-8 with some error handlers
+    const std::vector<std::vector<std::uint8_t>> chunks =
+    {
+        {0x7F, 0x61, 0x61, 0x61},            // the second chunk is incomplete
+        {0x7F, 0x61, 0x61, 0x61, 0xFF, 0xFF} // the second chunk is not UTF-8
+    };
+
+    for (const auto& input : chunks)
+    {
+        CAPTURE(input)
+        CHECK(json::from_cbor(input, true, false, json::cbor_tag_handler_t::error, json::error_handler_t::strict).is_discarded());
+    }
+}

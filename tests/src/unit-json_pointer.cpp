@@ -508,6 +508,9 @@ TEST_CASE("JSON pointers")
             CHECK_THROWS_WITH_AS(json({{"/list/0", 1}, {"/list/x", 2}}).unflatten(),
             "[json.exception.parse_error.109] parse error: array index 'x' is not a number", json::parse_error&);
 
+            // an index that would wrap to 1 in 64 bits
+            CHECK_THROWS_AS(json({{"/list/0", 1}, {"/list/18446744073709551617", 2}}).unflatten(), json::out_of_range&);
+
             // "-" is a valid reference token, so it is still reported as unresolved
             CHECK_THROWS_WITH_AS(json({{"/list/0", 1}, {"/list/-", 2}}).unflatten(),
             "[json.exception.out_of_range.404] unresolved reference token '-'", json::out_of_range&);
@@ -1173,6 +1176,7 @@ TEST_CASE("unescaping compacts overlapping runs")
         {"~01~10~00", "~1/0~0"},
         {"~1abcdefgh~0ijklmnop~1", "/abcdefgh~ijklmnop/"},
         {"~2~1~", "~2/~"},
+        {"a~2b", "a~2b"},
         {std::string("~0a\0b~1c", 8), std::string("~a\0b/c", 6)},
         {"~1" + std::string(256, 'x') + "~0", "/" + std::string(256, 'x') + "~"}
     };
@@ -1905,5 +1909,97 @@ TEST_CASE("unflatten of keys with many reference tokens")
         const json nested_ones = json::object({{shape_keys(1, 1000, "0")[0], 1}}).unflatten();
         CHECK(nested_ones.is_array());
         CHECK(nested_ones.back().is_object());
+    }
+}
+
+TEST_CASE("flatten and unflatten arrays with more than ten elements")
+{
+    json array = json::array();
+    for (int i = 0; i < 101; ++i)
+    {
+        array.push_back({i});
+    }
+    const json flat = array.flatten();
+    CHECK(flat.size() == 101);
+    CHECK(flat["/100/0"] == 100);
+    CHECK(flat.unflatten() == array);
+}
+
+TEST_CASE("unflatten with invalid array indices")
+{
+    // ordered_json keeps the order, so that the value at "/0" makes the root an array
+    using nlohmann::ordered_json;
+    const auto unflatten = [](const char* key)
+    {
+        ordered_json flat = ordered_json::object();
+        flat["/0"] = 1;
+        flat[key] = 2;
+        return flat.unflatten();
+    };
+
+    CHECK(unflatten("/1") == ordered_json({1, 2}));
+    CHECK_THROWS_WITH_AS(unflatten("/"), "[json.exception.out_of_range.404] unresolved reference token ''", ordered_json::out_of_range&);
+    CHECK_THROWS_WITH_AS(unflatten("/+1"), "[json.exception.parse_error.109] parse error: array index '+1' is not a number", ordered_json::parse_error&);
+    CHECK_THROWS_WITH_AS(unflatten("/1a"), "[json.exception.out_of_range.404] unresolved reference token '1a'", ordered_json::out_of_range&);
+    CHECK_THROWS_WITH_AS(unflatten("/abcdefghij"), "[json.exception.parse_error.109] parse error: array index 'abcdefghij' is not a number", ordered_json::parse_error&);
+    CHECK_THROWS_WITH_AS(unflatten("/01"), "[json.exception.parse_error.106] parse error: array index '01' must not begin with '0'", ordered_json::parse_error&);
+}
+
+TEST_CASE("unflatten below a primitive value")
+{
+    const std::vector<json> values = {"s", true, -1, 1u, 1.5, json::binary({1, 2}), json::parse("[", nullptr, false)};
+    for (const auto& value : values)
+    {
+        CAPTURE(value)
+        const json flat = {{"/a", value}, {"/a/b", 1}};
+        CHECK_THROWS_AS(flat.unflatten(), json::type_error&);
+    }
+}
+
+TEST_CASE("unflatten with a value at the beginning of a longer key")
+{
+    // ordered_json keeps the order, so that the shorter key comes second
+    using nlohmann::ordered_json;
+    for (const std::size_t length :
+            {
+                1u, 100u
+            })
+    {
+        CAPTURE(length)
+        const std::string key = "/" + std::string(length, 'k') + "/0";
+        ordered_json flat = ordered_json::object();
+        flat[key + "/0/0"] = 1;
+        flat[key] = 2;
+        flat[key + "/0/1"] = 3;
+        CHECK_THROWS_WITH_AS(flat.unflatten(), "[json.exception.type_error.313] invalid value to unflatten", ordered_json::type_error&);
+    }
+}
+
+TEST_CASE("unflatten does not depend on the order of the keys")
+{
+    // the tokens are prefixes of each other
+    using nlohmann::ordered_json;
+    const json small = json::parse(R"({"a": {"a": [[1, 2], {"0a": 3, "ab": [4]}], "aa": [5, [6, [7]]]}, "ab": [[[8]], 9], "a0": {"0": 10}, "aba": 11})");
+    // long prefixes are handled differently from short ones
+    const std::string long_key(100, 'k');
+    const json document = {{"a", small}, {long_key, {{"a", small}, {long_key, {small, small}}, {long_key + "a", {1, small}}}}};
+    const json flat = document.flatten();
+    std::vector<std::string> keys;
+    for (const auto& element : flat.items())
+    {
+        keys.push_back(element.key());
+    }
+
+    std::mt19937 gen(42); // NOLINT(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed): reproducible
+    for (int i = 0; i < 100; ++i)
+    {
+        std::shuffle(keys.begin(), keys.end(), gen);
+        ordered_json shuffled = ordered_json::object();
+        for (const auto& key : keys)
+        {
+            shuffled[key] = flat.at(key).get<int>();
+        }
+        CAPTURE(shuffled)
+        CHECK(json::parse(shuffled.unflatten().dump()) == json::parse(flat.unflatten().dump()));
     }
 }

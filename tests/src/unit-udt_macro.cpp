@@ -1558,3 +1558,17 @@ TEST_CASE_TEMPLATE("NLOHMANN_DEFINE_TYPE_* dispatch is unaffected by user macros
         CHECK(obj2.own == 7);
     }
 }
+
+TEST_CASE_TEMPLATE("null is deserialized to the default values with the WITH_DEFAULT macros", T, // NOLINT(readability-math-missing-parentheses)
+                   persons::person_with_private_data_2,
+                   persons::person_with_private_data_4,
+                   persons::derived_person_with_private_data_2,
+                   persons::derived_person_with_private_data_4,
+                   persons::person_without_private_data_3,
+                   persons::person_without_private_data_6,
+                   persons::derived_person_without_private_data_3,
+                   persons::derived_person_without_private_data_6)
+{
+    CHECK(json(nullptr).get<T>() == T());
+    CHECK(nlohmann::ordered_json(nullptr).get<T>() == T());
+}
