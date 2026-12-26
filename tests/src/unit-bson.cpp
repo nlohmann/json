@@ -2622,7 +2622,8 @@ class inflated_sink
     void overwrite(std::size_t pos, std::uint32_t value)
     {
         // (the position is wrong if the excess was added to it)
-        if (pos < m_output->data.size())
+        const std::size_t size = m_output->data.size();
+        if (size >= sizeof(value) && pos <= size - sizeof(value))
         {
             std::memcpy(&m_output->data[pos], &value, sizeof(value));
         }
