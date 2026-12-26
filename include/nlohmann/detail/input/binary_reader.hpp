@@ -61,6 +61,12 @@ inline bool little_endianness(int num = 1) noexcept
     return *reinterpret_cast<char*>(&num) == 1;
 }
 
+/// a + b, or the largest value if the sum is too large
+inline std::size_t saturated_add(const std::size_t a, const std::size_t b) noexcept
+{
+    return b > (std::numeric_limits<std::size_t>::max)() - a ? (std::numeric_limits<std::size_t>::max)() : a + b;
+}
+
 /*!
 @brief largest element count accepted for a UBJSON container of a valueless type
 
@@ -295,7 +301,7 @@ class binary_reader
                 result = parse_bon8_internal();
                 break;
 
-            case input_format_t::json: // LCOV_EXCL_LINE
+            case input_format_t::json: // LCOV_EXCL_LINE (only created for binary formats)
             default:            // LCOV_EXCL_LINE
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
         }
@@ -573,9 +579,7 @@ class binary_reader
         // the declared size bounds where the document ends: an embedded
         // document must end before the terminator of the document that contains it
         const auto unsigned_size = static_cast<std::size_t>(document_size);
-        const std::size_t document_end = unsigned_size > (std::numeric_limits<std::size_t>::max)() - document_start
-                                         ? (std::numeric_limits<std::size_t>::max)()
-                                         : document_start + unsigned_size;
+        const std::size_t document_end = saturated_add(document_start, unsigned_size);
         if (JSON_HEDLEY_UNLIKELY(!container_stack.empty() && document_end >= container_stack.back().end_position))
         {
             return bson_document_size_error("document size ", document_size, " exceeds the size of the enclosing document");
@@ -1348,7 +1352,7 @@ class binary_reader
                         return true;
                     }
 
-                    default:                 // LCOV_EXCL_LINE
+                    default:                 // LCOV_EXCL_LINE (not a cbor_tag_handler_t)
                         JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
                         return false;        // LCOV_EXCL_LINE
                 }
@@ -1881,7 +1885,7 @@ class binary_reader
                 return true;
             }
 
-            default:                 // LCOV_EXCL_LINE
+            default:                 // LCOV_EXCL_LINE (the caller checks the first byte)
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
                 return false;        // LCOV_EXCL_LINE
         }
@@ -1919,7 +1923,7 @@ class binary_reader
     {
         NumberType result{};
         std::memcpy(&result, data, sizeof(NumberType));
-        if (is_little_endian)
+        if (is_little_endian) // LCOV_EXCL_BR_LINE (big-endian targets only)
         {
             byte_swap(result);
         }
@@ -2835,7 +2839,7 @@ class binary_reader
                 return get_msgpack_ext(16, result);
             }
 
-            default:           // LCOV_EXCL_LINE
+            default:           // LCOV_EXCL_LINE (the caller checks the first byte)
                 return false;  // LCOV_EXCL_LINE
         }
     }

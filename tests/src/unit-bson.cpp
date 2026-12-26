@@ -19,8 +19,10 @@
 #include <nlohmann/json.hpp>
 using nlohmann::json;
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <list>
@@ -2565,4 +2567,118 @@ TEST_CASE("BSON written in one pass and in two passes")
         }
     }
 #endif
+}
+
+TEST_CASE("BSON: sum of a position and a document size")
+{
+    // the sum is only too large for std::size_t on 32-bit targets
+    using nlohmann::detail::saturated_add;
+    constexpr std::size_t max = (std::numeric_limits<std::size_t>::max)();
+    CHECK(saturated_add(1, 2) == 3);
+    CHECK(saturated_add(max - 2, 2) == max);
+    CHECK(saturated_add(max - 1, 2) == max);
+}
+
+namespace
+{
+// the output of a writer that reports a larger size once, as if the document
+// had 2 GiB or more
+struct inflated_output
+{
+    std::vector<std::uint8_t> data{}; // NOLINT(readability-redundant-member-init)
+    std::array<std::uint8_t, 512> scratch{{}};
+    std::size_t excess = 0; // what is added to the size
+    std::size_t excess_call = 0; // the call of written() that reports it
+    std::size_t calls = 0;
+    bool rewound = false;
+};
+
+// (binary_writer keeps a copy of its sink)
+class inflated_sink
+{
+  public:
+    explicit inflated_sink(inflated_output& output) : m_output(&output) {}
+
+    void write_character(std::uint8_t c)
+    {
+        m_output->data.push_back(c);
+    }
+
+    void write_characters(const std::uint8_t* s, std::size_t length)
+    {
+        m_output->data.insert(m_output->data.end(), s, s + length);
+    }
+
+    std::uint8_t* reserve(std::size_t length)
+    {
+        return length <= m_output->scratch.size() ? m_output->scratch.data() : nullptr;
+    }
+
+    void commit(std::size_t length)
+    {
+        write_characters(m_output->scratch.data(), length);
+    }
+
+    void overwrite(std::size_t pos, std::uint32_t value)
+    {
+        // (the position is wrong if the excess was added to it)
+        const std::size_t size = m_output->data.size();
+        if (size >= sizeof(value) && pos <= size - sizeof(value))
+        {
+            std::memcpy(&m_output->data[pos], &value, sizeof(value));
+        }
+    }
+
+    void rewind(std::size_t pos)
+    {
+        m_output->data.resize((std::min)(pos, m_output->data.size()));
+        m_output->rewound = true;
+    }
+
+    std::size_t written() const
+    {
+        const bool inflated = !m_output->rewound && ++m_output->calls == m_output->excess_call;
+        return m_output->data.size() + (inflated ? m_output->excess : 0);
+    }
+
+  private:
+    inflated_output* m_output;
+};
+} // namespace
+
+TEST_CASE("BSON: documents that seem to have 2 GiB or more while they are written")
+{
+    // A document is written in one pass, until its size does not fit 32 bits.
+    // Then the output is dropped, and the size is calculated first. No such
+    // document is needed for this: the output reports a larger size.
+    const auto limit = static_cast<std::size_t>((std::numeric_limits<std::int32_t>::max)());
+    const std::vector<json> values =
+    {
+        json{{"a", 1}}, json{{"a", {1, 2}}}, json{{"a", json::object()}}, json{{"a", {json::object()}}}
+    };
+
+    for (const auto& j : values)
+    {
+        CAPTURE(j)
+        const auto expected = json::to_bson(j);
+        std::size_t rewinds = 0;
+
+        // (the first call returns the start of the document)
+        for (std::size_t call = 2; call < 20; ++call)
+        {
+            for (std::size_t excess = limit - 40; excess <= limit + 1; ++excess)
+            {
+                inflated_output output;
+                output.excess = excess;
+                output.excess_call = call;
+                nlohmann::detail::binary_writer<json, std::uint8_t, inflated_sink>(inflated_sink(output)).write_bson(j);
+                if (output.rewound)
+                {
+                    ++rewinds;
+                    CHECK(output.data == expected);
+                }
+            }
+        }
+        CHECK(rewinds > 0);
+    }
 }

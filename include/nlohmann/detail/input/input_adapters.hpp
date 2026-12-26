@@ -97,7 +97,7 @@ inline const char* input_format_name(const input_format_t format) noexcept
             return "BJData";
         case input_format_t::bon8:
             return "BON8";
-        case input_format_t::json: // LCOV_EXCL_LINE
+        case input_format_t::json: // LCOV_EXCL_LINE (only called for binary formats)
         default:            // LCOV_EXCL_LINE
             JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
             return ""; // LCOV_EXCL_LINE
@@ -684,7 +684,8 @@ class input_stream_adapter
         // without the virtual call
         const char* const first = streambuf_access::get_ptr(sb);
         const auto available = static_cast<std::size_t>(streambuf_access::get_end(sb) - first);
-        if (JSON_HEDLEY_LIKELY(count * sizeof(T) <= available && count * sizeof(T) <= static_cast<std::size_t>((std::numeric_limits<int>::max)())))
+        if (JSON_HEDLEY_LIKELY(count * sizeof(T) <= available
+                               && count * sizeof(T) <= static_cast<std::size_t>((std::numeric_limits<int>::max)()))) // LCOV_EXCL_BR_LINE (2 GiB)
         {
             std::memcpy(dest, first, count * sizeof(T));
             streambuf_access::bump(sb, static_cast<int>(count * sizeof(T)));

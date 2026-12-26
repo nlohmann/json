@@ -528,13 +528,11 @@ For n == 0, returns 1 and sets pow10 := 1.
 */
 inline int find_largest_pow10(const std::uint32_t n, std::uint32_t& pow10)
 {
-    // LCOV_EXCL_START
     if (n >= 1000000000)
     {
         pow10 = 1000000000;
         return 10;
     }
-    // LCOV_EXCL_STOP
     if (n >= 100000000)
     {
         pow10 = 100000000;
@@ -1140,7 +1138,8 @@ inline char* write_decimal(char* first, std::uint64_t digits, int exp) noexcept
     // (else: 16, b0 is the one digit that is not 0)
     // the digits as text at text + leading, then '0's, so that fixed-size
     // moves need not check how many digits there are
-    std::array<char, 64> text; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): written before read
+    // (not initialized: MSVC would write the zeros, too)
+    std::array<char, 64> text; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): written before read; LCOV_EXCL_LINE (GCC counts no execution without an initializer)
     store_msb_first(text.data(), b0 + 0x3030303030303030u);
     store_msb_first(text.data() + 8, b1 + 0x3030303030303030u);
     store_msb_first(text.data() + 16, b2 + 0x3030303030303030u);

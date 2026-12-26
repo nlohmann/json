@@ -138,6 +138,31 @@ double make_double(uint64_t f, int e)
 }
 } // namespace
 
+TEST_CASE("find_largest_pow10")
+{
+    std::uint32_t pow10 = 0;
+
+    CHECK(nlohmann::detail::dtoa_impl::find_largest_pow10(0, pow10) == 1);
+    CHECK(pow10 == 1);
+
+    std::uint32_t expected = 1;
+    for (int digits = 1; digits <= 10; ++digits)
+    {
+        CAPTURE(digits)
+        CHECK(nlohmann::detail::dtoa_impl::find_largest_pow10(expected, pow10) == digits);
+        CHECK(pow10 == expected);
+        if (digits < 10)
+        {
+            // the largest number with this many digits
+            CHECK(nlohmann::detail::dtoa_impl::find_largest_pow10((expected * 10) - 1, pow10) == digits);
+            CHECK(pow10 == expected);
+            expected *= 10;
+        }
+    }
+    CHECK(nlohmann::detail::dtoa_impl::find_largest_pow10(4294967295u, pow10) == 10);
+    CHECK(pow10 == 1000000000);
+}
+
 TEST_CASE("digit gen")
 {
     SECTION("single precision")
@@ -1125,3 +1150,16 @@ TEST_CASE("decimals of up to 17 digits")
         CHECK(written(12000000000000000u, -15) == "12.0");
     }
 }
+
+// (the library does not use std::from_chars on MinGW)
+#if defined(JSON_HAS_CPP_17) && defined(__cpp_lib_to_chars) && !defined(__MINGW32__)
+TEST_CASE("std::from_chars must read the whole token")
+{
+    // the lexer only passes complete numbers
+    const std::string token = "1.5x";
+    double value = 0;
+    CHECK(nlohmann::detail::parse_float_from_chars(token.data(), token.data() + 3, value));
+    CHECK(value == 1.5);
+    CHECK_FALSE(nlohmann::detail::parse_float_from_chars(token.data(), token.data() + token.size(), value));
+}
+#endif

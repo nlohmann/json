@@ -187,3 +187,9 @@ TEST_CASE("multiplication of 64-bit integers without a 128-bit type")
     }
     CHECK(json::parse("0.1").dump() == "0.1");
 }
+
+TEST_CASE("BJData ND-array dimension that does not fit std::size_t")
+{
+    const json j = {{"_ArrayType_", "uint8"}, {"_ArraySize_", {UINT64_C(4294967296)}}, {"_ArrayData_", json::array()}};
+    CHECK(json::from_bjdata(json::to_bjdata(j)) == j);
+}

@@ -639,12 +639,13 @@ class editor
         return n;
     }
 
+  NLOHMANN_VIEW_PRIVATE_UNLESS_TESTED:
     /// a string (or key) in the edit arena
     node string_node(const char* s, std::size_t len)
     {
         if (NLOHMANN_VIEW_UNLIKELY(len >= 0xFFFFFFFFu))
         {
-            throw_out_of_range(exception_id::document_too_large, "strings of 4 GiB or more are not supported by json_document"); // LCOV_EXCL_LINE
+            throw_out_of_range(exception_id::document_too_large, "strings of 4 GiB or more are not supported by json_document");
         }
         node n = plain_node(node_kind::string);
         n.flags = static_cast<std::uint8_t>(n.flags | node_flags::edited);
@@ -653,6 +654,7 @@ class editor
         return n;
     }
 
+  private:
     /// a scalar of a view (of any document) as a node of this document
     node copy_scalar(const document_data& from, const node& n)
     {

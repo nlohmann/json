@@ -906,6 +906,18 @@ TEST_CASE("json_view images: errors")
         CHECK(sizes(8, 0) == prefix + "sizes out of range");                 // no nodes
         CHECK(sizes(8, 1000) == prefix + "sizes out of range");              // more nodes than bytes
         CHECK(sizes(8, 0xFFFFFFF0u) == prefix + "sizes out of range");
+        {
+            // room for that many nodes: only the header is read before the
+            // sizes are rejected (2^37 bytes; 32 with a 32-bit std::size_t: too short)
+            bad = image;
+            set_header_field(bad, 8, 0xFFFFFFF0u);
+            const std::size_t claimed_size = ((std::numeric_limits<std::size_t>::max)() >> 27u) + 1;
+            CHECK(exception_of([&]
+            {
+                const json_document d = json_document::load(bad.data(), claimed_size);
+                static_cast<void>(d);
+            }) == prefix + (claimed_size < 64 ? "too short" : "sizes out of range"));
+        }
         CHECK(sizes(16, 0xFFFFFFF0u) == prefix + "sizes out of range");      // text size
         CHECK(sizes(16, header_field(image, 16) + 1) == prefix + "sizes out of range");
         CHECK(sizes(16, image.size()) == prefix + "sizes out of range");
@@ -1591,6 +1603,17 @@ TEST_CASE("json_view images: every field of every node damaged")
         }
     }
     CHECK(accepted != 0);
+}
+
+TEST_CASE("json_view image: the size of a document")
+{
+    using nlohmann::detail::view::check_image_sizes;
+    constexpr std::uint64_t limit = nlohmann::detail::view::image_limit;
+    const char* const message = "[json.exception.out_of_range.416] images of 4 GiB or more are not supported by json_document";
+    CHECK_NOTHROW(check_image_sizes(limit - 1, limit - 1, limit - 1));
+    CHECK_THROWS_WITH_AS(check_image_sizes(limit, 0, 0), message, json::out_of_range&);
+    CHECK_THROWS_WITH_AS(check_image_sizes(0, limit, 0), message, json::out_of_range&);
+    CHECK_THROWS_WITH_AS(check_image_sizes(0, 0, limit), message, json::out_of_range&);
 }
 #endif
 

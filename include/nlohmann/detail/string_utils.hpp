@@ -36,7 +36,13 @@ StringType to_string(std::size_t value)
     StringType result;
     int_to_string(result, value);
     return result;
-} // LCOV_EXCL_LINE (exception cleanup only)
+}
+
+/// the decimal point of a locale, or "." if it has none (which the C standard does not allow)
+inline const char* decimal_point_or_default(const char* decimal_point) noexcept
+{
+    return (decimal_point == nullptr || *decimal_point == '\0') ? "." : decimal_point;
+}
 
 /// @return a byte as two uppercase hexadecimal digits
 inline std::string hex_byte(const std::uint8_t byte)
@@ -46,7 +52,7 @@ inline std::string hex_byte(const std::uint8_t byte)
     result[0] = nibble_to_hex[byte / 16];
     result[1] = nibble_to_hex[byte % 16];
     return result;
-} // LCOV_EXCL_LINE (exception cleanup only)
+}
 
 /*!
 @brief write a UTF-16 code unit as four lowercase hexadecimal digits
@@ -391,7 +397,7 @@ inline StringType sanitize_utf8(const StringType& s, const error_handler_t error
     }
 
     return result;
-} // LCOV_EXCL_LINE (exception cleanup only)
+}
 
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END

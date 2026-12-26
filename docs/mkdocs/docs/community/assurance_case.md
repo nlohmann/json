@@ -81,5 +81,6 @@ measures that counter them. The measures are described in detail in [Quality ass
 | Uncontrolled resource consumption ([CWE-400](https://cwe.mitre.org/data/definitions/400.html)) | allocations based on announced sizes are capped; OSS-Fuzz with memory limits                     |
 | Undefined behavior in general ([CWE-758](https://cwe.mitre.org/data/definitions/758.html)) | UndefinedBehaviorSanitizer; runtime assertions; Clang-Tidy, Cppcheck, Clang Static Analyzer, Infer |
 
-In addition, every line of the library is covered by the unit tests, and all parsers are fuzz-tested around the clock
-by [OSS-Fuzz](https://github.com/google/oss-fuzz/tree/master/projects/json).
+In addition, every line, branch, and condition of the library is
+[covered by a test or excluded with a reason](quality_assurance.md#test-coverage), and all parsers are fuzz-tested around
+the clock by [OSS-Fuzz](https://github.com/google/oss-fuzz/tree/master/projects/json).

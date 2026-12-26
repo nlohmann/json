@@ -189,11 +189,11 @@ struct position_source
                 first = n.off;
                 last = n.off + 4u;
                 break;
-            case node_kind::object: // LCOV_EXCL_LINE
+            case node_kind::object: // LCOV_EXCL_LINE (only called for scalars)
             case node_kind::array:
             case node_kind::link:
             default:
-                break; // LCOV_EXCL_LINE
+                break; // LCOV_EXCL_LINE (see object above)
         }
         // (a crafted image can point past the text)
         if (last == std::string::npos || last > d.size)

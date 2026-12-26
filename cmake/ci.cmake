@@ -402,8 +402,9 @@ add_custom_target(ci_test_recursion_depth_limit_0
 ###############################################################################
 
 # The line coverage is measured with GCC and gcov. The branch coverage is measured with Clang, because gcov counts a
-# branch once per inlined copy and per template instance; see tools/branch_coverage/branch_coverage.py. On CI, both
-# targets run in separate jobs, and a third job combines their results with ci_coverage_report.
+# branch once per inlined copy and per template instance; see tools/branch_coverage/branch_coverage.py. The same target
+# measures MC/DC (modified condition/decision coverage), which requires Clang 18 and LCOV 2.2. On CI, both targets run
+# in separate jobs, and a third job combines their results with ci_coverage_report.
 
 add_custom_target(ci_test_coverage
     COMMAND CXX=g++ ${CMAKE_COMMAND}
@@ -433,11 +434,14 @@ execute_process(COMMAND ${CLANG_TOOL} --print-prog-name=llvm-profdata OUTPUT_VAR
 
 # CMAKE_TEST_LAUNCHER requires CMake 3.29; VERBATIM is needed to pass it as list
 add_custom_target(ci_test_branch_coverage
+    COMMAND ${CMAKE_COMMAND} -E env CXX=${CLANG_TOOL} LLVM_COV=${LLVM_COV_TOOL} LLVM_PROFDATA=${LLVM_PROFDATA_TOOL}
+        ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/branch_coverage/test_branch_coverage.py
+
     COMMAND ${Python3_EXECUTABLE} ${BRANCH_COVERAGE_TOOL} overlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay
 
     COMMAND ${CMAKE_COMMAND}
         -DCMAKE_BUILD_TYPE=Debug -GNinja -DCMAKE_CXX_COMPILER=${CLANG_TOOL}
-        "-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping -ivfsoverlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay/overlay.json"
+        "-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping -fcoverage-mcdc -ivfsoverlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay/overlay.json"
         "-DCMAKE_TEST_LAUNCHER=${Python3_EXECUTABLE}$<SEMICOLON>${BRANCH_COVERAGE_TOOL}$<SEMICOLON>run$<SEMICOLON>${PROJECT_BINARY_DIR}/profiles"
         -DJSON_BuildTests=ON
         -S${PROJECT_SOURCE_DIR} -B${PROJECT_BINARY_DIR}/build_branch_coverage
@@ -446,7 +450,7 @@ add_custom_target(ci_test_branch_coverage
 
     COMMAND ${CMAKE_COMMAND}
         -DCMAKE_BUILD_TYPE=Debug -GNinja -DCMAKE_CXX_COMPILER=${CLANG_TOOL}
-        "-DCMAKE_CXX_FLAGS=-m32 -fprofile-instr-generate -fcoverage-mapping -ivfsoverlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay/overlay.json"
+        "-DCMAKE_CXX_FLAGS=-m32 -fprofile-instr-generate -fcoverage-mapping -fcoverage-mcdc -ivfsoverlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay/overlay.json"
         "-DCMAKE_TEST_LAUNCHER=${Python3_EXECUTABLE}$<SEMICOLON>${BRANCH_COVERAGE_TOOL}$<SEMICOLON>run$<SEMICOLON>${PROJECT_BINARY_DIR}/profiles32"
         -DJSON_BuildTests=ON -DJSON_32bitTest=ONLY
         -S${PROJECT_SOURCE_DIR} -B${PROJECT_BINARY_DIR}/build_branch_coverage32
@@ -456,16 +460,23 @@ add_custom_target(ci_test_branch_coverage
     COMMAND ${Python3_EXECUTABLE} ${BRANCH_COVERAGE_TOOL} report
         --llvm-cov ${LLVM_COV_TOOL} --llvm-profdata ${LLVM_PROFDATA_TOOL} --output branches.info profiles profiles32
 
-    COMMENT "Compile and test with branch coverage"
+    COMMENT "Compile and test with branch and MC/DC coverage"
     VERBATIM
 )
 
 # combine lines.info (ci_test_coverage) and branches.info (ci_test_branch_coverage)
 add_custom_target(ci_coverage_report
     COMMAND ${Python3_EXECUTABLE} ${BRANCH_COVERAGE_TOOL} combine --output coverage.info lines.info branches.info
-    COMMAND ${GENHTML_TOOL} --title "JSON for Modern C++" --legend --demangle-cpp --output-directory html --show-details --branch-coverage --ignore-errors inconsistent coverage.info
+    COMMAND ${GENHTML_TOOL} --title "JSON for Modern C++" --legend --demangle-cpp --output-directory html --show-details --branch-coverage --mcdc-coverage --ignore-errors inconsistent coverage.info
 
     COMMENT "Create coverage report"
+)
+
+# fail if coverage.info (ci_coverage_report) has a missed line, branch, or condition
+add_custom_target(ci_coverage_check
+    COMMAND ${Python3_EXECUTABLE} ${BRANCH_COVERAGE_TOOL} check coverage.info
+
+    COMMENT "Check that all lines, branches, and conditions are covered"
 )
 
 ###############################################################################

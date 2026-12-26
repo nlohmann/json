@@ -1204,3 +1204,29 @@ TEST_CASE("json_view edits: check_utf8 agrees with the byte-wise check")
     CHECK(errors > 1000);
 }
 #endif
+
+TEST_CASE("json_view edits: room for one more moved container")
+{
+    // two vectors grow together, although each can have more room than asked for
+    using nlohmann::detail::view::document_data;
+    using nlohmann::detail::view::reserve_moved;
+    const std::unique_ptr<document_data, document_data::deleter> d(document_data::create(0));
+    auto& edits = nlohmann::detail::view::edit_state_of(*d);
+    edits.moved.reserve(8);
+    CHECK(edits.moved_cap.capacity() == 0);
+    reserve_moved(*d);
+    CHECK(edits.moved_cap.capacity() > 0);
+
+    const auto capacity = edits.moved.capacity();
+    reserve_moved(*d);
+    CHECK(edits.moved.capacity() == capacity);
+}
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("json_view edits: the number of moved containers")
+{
+    using nlohmann::detail::view::check_moved_count;
+    CHECK_NOTHROW(check_moved_count(0xFFFFFFFEu));
+    CHECK_THROWS_WITH_AS(check_moved_count(0xFFFFFFFFu), "[json.exception.out_of_range.416] more than 4294967295 edited arrays and objects are not supported by json_document", json::out_of_range&);
+}
+#endif

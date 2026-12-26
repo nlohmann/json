@@ -430,12 +430,6 @@ class view_side
         return float_value<number_float_t>(*m_view.m_doc, *m_view.m_node);
     }
 
-    /// the token of a float
-    string_view_t float_token() const noexcept
-    {
-        return string_view_t(m_view.m_doc->str(*m_view.m_node), m_view.m_node->len);
-    }
-
     /// a number as a basic_json value (no allocation); only called for numbers
     BasicJsonType scalar() const
     {
@@ -900,18 +894,7 @@ template<typename A, typename B, typename CursorA, typename CursorB>
 void resume_array(const lockstep_path& /*path*/, const A& /*a*/, const B& /*b*/, CursorA& /*cursor_a*/, CursorB& /*cursor_b*/, std::size_t& /*next*/) noexcept
 {}
 
-/// whether two floats are equal (the tokens of two views: equal text and digit layout is an equal value; they
-/// only differ in a damaged image)
-template<typename BasicJsonType, typename ViewA, typename ViewB>
-bool floats_equal(const view_side<BasicJsonType, ViewA>& a, const view_side<BasicJsonType, ViewB>& b)
-{
-    const bool same_token = a.value_node()->extra == b.value_node()->extra && a.float_token() == b.float_token();
-    // float_token_is_nan() reads at most the node length of the token, which is not null terminated
-    // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
-    return (same_token && (!view_side<BasicJsonType, ViewA>::nav::editable() || !float_token_is_nan(*a.value_node(), a.float_token().data())))
-           || std::equal_to<typename BasicJsonType::number_float_t>()(a.floating(), b.floating());
-}
-
+/// whether two floats are equal (certainly_equal() has found the equal tokens of two views before)
 template<typename A, typename B>
 bool floats_equal(const A& a, const B& b)
 {

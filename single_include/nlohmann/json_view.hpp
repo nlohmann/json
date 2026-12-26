@@ -235,6 +235,14 @@
     #define NLOHMANN_VIEW_NEVER_CASE(reason) NLOHMANN_VIEW_FALL_THROUGH
 #endif
 
+// allow accessing some private functions (needed by the test suite), as
+// JSON_PRIVATE_UNLESS_TESTED, which json.hpp undefines at its end
+#if defined(JSON_TESTS_PRIVATE)
+    #define NLOHMANN_VIEW_PRIVATE_UNLESS_TESTED public
+#else
+    #define NLOHMANN_VIEW_PRIVATE_UNLESS_TESTED private
+#endif
+
 // the parser stores a node's first word at once where the layout of `node` is
 // known to be little-endian (MSVC targets are); elsewhere field by field
 #if (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) || defined(_MSC_VER)
@@ -968,6 +976,21 @@ NLOHMANN_VIEW_ALWAYS_INLINE unsigned copy_plain_run16(const unsigned char* p, ch
 }
 #endif
 
+// The decisions of the CPU checks below are functions of their own, so that
+// the tests can check them with values that no CPU of the CI reports.
+
+/// whether CPUID leaf 1 exists (@a found) and its ECX reports SSSE3 (bit 9)
+constexpr bool ssse3_from(bool found, unsigned ecx1) noexcept
+{
+    return found && (ecx1 & (1u << 9u)) != 0;
+}
+
+/// the value that is kept for the answer of a CPU check (0: not asked yet)
+constexpr int cpu_state_of(bool supported) noexcept
+{
+    return supported ? 2 : 1;
+}
+
 #if NLOHMANN_VIEW_SSSE3_DISPATCH
 /// whether the CPU has SSSE3 (CPUID leaf 1, ECX bit 9)
 inline bool cpu_ssse3() noexcept
@@ -978,7 +1001,7 @@ inline bool cpu_ssse3() noexcept
 #elif defined(_MSC_VER) && !defined(__clang__)
     std::array<int, 4> regs {{}};
     __cpuid(regs.data(), 1);
-    return (static_cast<unsigned>(regs[2]) & (1u << 9u)) != 0;
+    return ssse3_from(true, static_cast<unsigned>(regs[2])); // every x86-64 CPU has leaf 1
 #elif defined(__MINGW32__)
 #if !defined(__clang__) || __clang_major__ >= 6
     __builtin_cpu_init();
@@ -989,22 +1012,30 @@ inline bool cpu_ssse3() noexcept
     unsigned ebx = 0;
     unsigned ecx = 0;
     unsigned edx = 0;
-    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & (1u << 9u)) != 0;
+    const bool found = __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0;
+    return ssse3_from(found, ecx);
 #endif
 }
 
-/// whether the CPU has SSSE3, asked once: the answer is kept in an atomic
-/// that is initialized at compile time, so that neither a guard of a local
-/// static nor a global constructor is needed (threads that ask at the same
-/// time all store the same answer)
+/// the answer of cpu_ssse3(), asked once (0: not asked yet, 1: no, 2: yes):
+/// an atomic that is initialized at compile time, so that neither a guard of a
+/// local static nor a global constructor is needed; the tests store 1 to check
+/// the portable UTF-8 check on CPUs with SSSE3, and 0 to ask again
+NLOHMANN_VIEW_ALWAYS_INLINE std::atomic<int>& cpu_ssse3_state() noexcept
+{
+    static std::atomic<int> known{0};
+    return known;
+}
+
+/// whether the CPU has SSSE3 (threads that ask at the same time all store the
+/// same answer)
 NLOHMANN_VIEW_ALWAYS_INLINE bool cpu_has_ssse3() noexcept
 {
-    static std::atomic<int> known{0}; // 0: not asked yet, 1: no, 2: yes
-    int state = known.load(std::memory_order_relaxed);
+    int state = cpu_ssse3_state().load(std::memory_order_relaxed);
     if (NLOHMANN_VIEW_UNLIKELY(state == 0))
     {
-        state = cpu_ssse3() ? 2 : 1;
-        known.store(state, std::memory_order_relaxed);
+        state = cpu_state_of(cpu_ssse3());
+        cpu_ssse3_state().store(state, std::memory_order_relaxed);
     }
     return state == 2;
 }
@@ -1533,6 +1564,15 @@ struct parse_failure
     std::size_t offset = 0; ///< byte offset of the offending character
 };
 
+/// throw if an index of n nodes has no room for another one
+inline void check_node_limit(const std::uint64_t n, const std::uint64_t limit)
+{
+    if (NLOHMANN_VIEW_UNLIKELY(n >= limit))
+    {
+        document_data::throw_bad_alloc();
+    }
+}
+
 /// FloatType: the number_float_t of the document, whose overflow parse() rejects
 /// Store: false for accept(): the grammar, number, string and UTF-8 checks run as for parse(), but no node is written
 template<typename FloatType, bool Comments, bool TrailingCommas, bool NulIsEnd, bool Sentinel, bool Store>
@@ -1662,12 +1702,7 @@ class builder
     {
         // (n nodes are written; at the limit there is no room for another one)
         const std::uint64_t limit = document_data::max_nodes();
-        // LCOV_EXCL_START (a node array that fills the address space)
-        if (NLOHMANN_VIEW_UNLIKELY(n >= limit))
-        {
-            document_data::throw_bad_alloc();
-        }
-        // LCOV_EXCL_STOP
+        check_node_limit(n, limit);
         const std::uint64_t done = static_cast<std::uint64_t>(at - m_begin) + 1;
         const std::uint64_t guess = static_cast<std::uint64_t>(n) * static_cast<std::uint64_t>(m_end - m_begin + 1) / done;
         const std::uint64_t grown = guess + (guess / 4) + 64; // a variable: GCC calls a cast of the sum useless where std::uint64_t is std::size_t
@@ -3758,12 +3793,6 @@ class view_side
         return float_value<number_float_t>(*m_view.m_doc, *m_view.m_node);
     }
 
-    /// the token of a float
-    string_view_t float_token() const noexcept
-    {
-        return string_view_t(m_view.m_doc->str(*m_view.m_node), m_view.m_node->len);
-    }
-
     /// a number as a basic_json value (no allocation); only called for numbers
     BasicJsonType scalar() const
     {
@@ -4228,18 +4257,7 @@ template<typename A, typename B, typename CursorA, typename CursorB>
 void resume_array(const lockstep_path& /*path*/, const A& /*a*/, const B& /*b*/, CursorA& /*cursor_a*/, CursorB& /*cursor_b*/, std::size_t& /*next*/) noexcept
 {}
 
-/// whether two floats are equal (the tokens of two views: equal text and digit layout is an equal value; they
-/// only differ in a damaged image)
-template<typename BasicJsonType, typename ViewA, typename ViewB>
-bool floats_equal(const view_side<BasicJsonType, ViewA>& a, const view_side<BasicJsonType, ViewB>& b)
-{
-    const bool same_token = a.value_node()->extra == b.value_node()->extra && a.float_token() == b.float_token();
-    // float_token_is_nan() reads at most the node length of the token, which is not null terminated
-    // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
-    return (same_token && (!view_side<BasicJsonType, ViewA>::nav::editable() || !float_token_is_nan(*a.value_node(), a.float_token().data())))
-           || std::equal_to<typename BasicJsonType::number_float_t>()(a.floating(), b.floating());
-}
-
+/// whether two floats are equal (certainly_equal() has found the equal tokens of two views before)
 template<typename A, typename B>
 bool floats_equal(const A& a, const B& b)
 {
@@ -4563,7 +4581,7 @@ NLOHMANN_JSON_NAMESPACE_END
 
 #include <algorithm> // max, min
 #include <cstddef> // size_t
-#include <cstdint> // uint8_t, uint32_t
+#include <cstdint> // uint8_t, uint32_t, uintptr_t
 #include <cstring> // memcpy
 #include <functional> // less
 #include <memory> // unique_ptr
@@ -4794,11 +4812,11 @@ struct position_source
                 first = n.off;
                 last = n.off + 4u;
                 break;
-            case node_kind::object: // LCOV_EXCL_LINE
+            case node_kind::object: // LCOV_EXCL_LINE (only called for scalars)
             case node_kind::array:
             case node_kind::link:
             default:
-                break; // LCOV_EXCL_LINE
+                break; // LCOV_EXCL_LINE (see object above)
         }
         // (a crafted image can point past the text)
         if (last == std::string::npos || last > d.size)
@@ -5774,12 +5792,10 @@ struct throwing_sax
         return true;
     }
 
-    // LCOV_EXCL_START (throw_parse_failure parses JSON only)
     bool binary(binary_t& /*unused*/)
     {
         return true;
     }
-    // LCOV_EXCL_STOP
 
     bool start_object(std::size_t /*unused*/)
     {
@@ -5837,7 +5853,6 @@ template<typename BasicJsonType>
     }
     throwing_sax<BasicJsonType> sax;
     const bool accepted = BasicJsonType::sax_parse(src, src + size, &sax, input_format_t::json, true, ignore_comments, ignore_trailing_commas);
-    // LCOV_EXCL_START (only if parse() accepts what the view rejects: a bug)
     static_cast<void>(accepted);
 
     position_t pos;
@@ -5854,7 +5869,6 @@ template<typename BasicJsonType>
     }
     pos.chars_read_current_line = off + 1 - line_start;
     NLOHMANN_VIEW_THROW(parse_error::create(exception_id::syntax_error, pos, "syntax error while parsing value", nullptr));
-    // LCOV_EXCL_STOP
 }
 
 }  // namespace view
@@ -5971,17 +5985,31 @@ inline std::size_t moved_capacity(const document_data& d, const node* n) noexcep
     return d.edits->moved_cap[n->off];
 }
 
+/// throw if the index of one more moved container does not fit node::off
+inline void check_moved_count(const std::size_t count)
+{
+    if (count >= 0xFFFFFFFFu)
+    {
+        throw_out_of_range(exception_id::document_too_large, "more than 4294967295 edited arrays and objects are not supported by json_document");
+    }
+}
+
+/// whether p is one of the n nodes at first; p can point into another
+/// allocation, so the addresses are compared as integers
+inline bool in_nodes(const node* p, const node* first, const std::size_t n) noexcept
+{
+    return reinterpret_cast<std::uintptr_t>(p) - reinterpret_cast<std::uintptr_t>(first) < n * sizeof(node);
+}
+
 /// Make room for one more moved container. This is the part of set_moved()
 /// that can throw: a caller that changes a node before it calls set_moved()
 /// calls this first, so that a failure leaves the node as it was.
 inline void reserve_moved(document_data& d)
 {
     document_data::edit_state& e = edit_state_of(d);
-    if (e.moved.size() >= 0xFFFFFFFFu)
-    {
-        throw_out_of_range(exception_id::document_too_large, "more than 4294967295 edited arrays and objects are not supported by json_document"); // LCOV_EXCL_LINE
-    }
-    if (e.moved.size() == e.moved.capacity() || e.moved_cap.size() == e.moved_cap.capacity())
+    check_moved_count(e.moved.size());
+    if (e.moved.size() == e.moved.capacity()
+            || e.moved_cap.size() == e.moved_cap.capacity())
     {
         // both grow before either changes, so that the push_backs cannot throw
         // (both conditions are needed: reserve() may allocate more than asked,
@@ -6095,7 +6123,7 @@ inline node* find_parent(const document_data& d, const node* target)
     {
         if (!is_container(*c))
         {
-            return nullptr; // LCOV_EXCL_LINE (the value is inside c)
+            return nullptr;
         }
         const bool object = c->kind == node_kind::object;
         const node* down = nullptr;
@@ -6107,7 +6135,7 @@ inline node* find_parent(const document_data& d, const node* target)
             {
                 return const_cast<node*>(c); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to the document
             }
-            if (is_container(*v) && !lt(v, lo) && lt(v, target) && lt(target, v + v->next))
+            if (is_container(*v) && in_nodes(v, lo, static_cast<std::size_t>(target - lo)) && in_nodes(target, v, v->next))
             {
                 down = v;
                 break;
@@ -6136,7 +6164,7 @@ inline node* find_layout_parent(const document_data& d, const node* target)
 {
     const std::less<const node*> lt{};
     const node* lo = d.nodes;
-    if (lt(target, lo) || !lt(target, d.nodes + d.node_count))
+    if (!in_nodes(target, lo, d.node_count))
     {
         auto it = d.edits->regions.upper_bound(target);
         if (NLOHMANN_VIEW_NEVER(it == d.edits->regions.begin()))
@@ -6335,7 +6363,7 @@ inline void build_object_index(document_data& d, node* obj)
 {
     if (d.indexes.size() >= 0xFFFFu)
     {
-        return; // LCOV_EXCL_LINE (the number must fit `extra`; more large objects are searched linearly)
+        return; // (the number must fit `extra`; more large objects are searched linearly)
     }
     std::size_t cap = 16;
     while (cap < 2 * static_cast<std::size_t>(obj->len))
@@ -7294,12 +7322,13 @@ class editor
         return n;
     }
 
+  NLOHMANN_VIEW_PRIVATE_UNLESS_TESTED:
     /// a string (or key) in the edit arena
     node string_node(const char* s, std::size_t len)
     {
         if (NLOHMANN_VIEW_UNLIKELY(len >= 0xFFFFFFFFu))
         {
-            throw_out_of_range(exception_id::document_too_large, "strings of 4 GiB or more are not supported by json_document"); // LCOV_EXCL_LINE
+            throw_out_of_range(exception_id::document_too_large, "strings of 4 GiB or more are not supported by json_document");
         }
         node n = plain_node(node_kind::string);
         n.flags = static_cast<std::uint8_t>(n.flags | node_flags::edited);
@@ -7308,6 +7337,7 @@ class editor
         return n;
     }
 
+  private:
     /// a scalar of a view (of any document) as a node of this document
     node copy_scalar(const document_data& from, const node& n)
     {
@@ -7785,6 +7815,15 @@ inline void compact_nodes(const document_data& d, std::size_t arena_size, std::v
 }
 
 #if NLOHMANN_VIEW_LITTLE_ENDIAN // (the image format is little-endian: no save() elsewhere)
+/// throw if a part of a document is too large for the image format
+inline void check_image_sizes(const std::uint64_t text_size, const std::uint64_t arena_size, const std::uint64_t count)
+{
+    if (NLOHMANN_VIEW_UNLIKELY(text_size >= image_limit || arena_size >= image_limit || count >= image_limit))
+    {
+        throw_out_of_range(exception_id::document_too_large, "images of 4 GiB or more are not supported by json_document");
+    }
+}
+
 /// the document as an image
 inline std::vector<std::uint8_t> save_image(const document_data& d)
 {
@@ -7800,12 +7839,7 @@ inline std::vector<std::uint8_t> save_image(const document_data& d)
     const std::size_t count = d.edits ? compacted.size() : d.node_count;
     const std::size_t text_size = d.size + text_tail.size();
     const std::size_t total_arena = arena_size + arena_tail.size();
-    if (NLOHMANN_VIEW_UNLIKELY(text_size >= image_limit || total_arena >= image_limit || count >= image_limit))
-    {
-        // LCOV_EXCL_START (4 GiB)
-        throw_out_of_range(exception_id::document_too_large, "images of 4 GiB or more are not supported by json_document");
-        // LCOV_EXCL_STOP
-    }
+    check_image_sizes(text_size, total_arena, count);
     image_header h{};
     h.magic = {{'N', 'J', 'V', 'I'}};
     h.version = image_version;
@@ -8389,7 +8423,8 @@ inline void load_image(document_data& d, const std::uint8_t* image, std::size_t 
         throw_invalid_image("unknown format");
     }
     const std::size_t room = size - sizeof(h);
-    if (h.node_count == 0 || h.node_count > room / sizeof(node) || h.node_count >= image_limit || h.text_size >= image_limit || h.arena_size >= image_limit)
+    if (h.node_count == 0 || h.node_count > room / sizeof(node)
+            || h.node_count >= image_limit || h.text_size >= image_limit || h.arena_size >= image_limit)
     {
         throw_invalid_image("sizes out of range");
     }
@@ -9078,7 +9113,7 @@ template<typename StringType>
         case index_status::not_a_number:
             throw_parse_error(exception_id::pointer_index_not_a_number, concat("array index '", s, "' is not a number"));
         case index_status::exceeds_size_type:
-            throw_out_of_range(exception_id::value_out_of_range, concat("array index ", s, " exceeds size_type")); // LCOV_EXCL_LINE
+            throw_out_of_range(exception_id::value_out_of_range, concat("array index ", s, " exceeds size_type"));
         case index_status::ok:
             NLOHMANN_VIEW_NEVER_CASE("not an error");
         case index_status::unresolved:
@@ -10682,7 +10717,7 @@ class view_serializer
     {
         const string_t dumped = BasicJsonType(string_t(reinterpret_cast<const char*>(s), n)).dump(); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         static_cast<void>(dumped);
-    } // LCOV_EXCL_LINE (dump() throws: the callers pass only ill-formed UTF-8)
+    }
 
     /// write the escape sequence of a quote, a backslash or a control
     /// character (the only bytes a run of plain output stops at)
@@ -12671,6 +12706,7 @@ class tuple_element<N, ::nlohmann::detail::view::view_item<View>> // NOLINT(cert
 #undef NLOHMANN_VIEW_NEVER
 #undef NLOHMANN_VIEW_NEVER_CASE
 #undef NLOHMANN_VIEW_FALL_THROUGH
+#undef NLOHMANN_VIEW_PRIVATE_UNLESS_TESTED
 #undef NLOHMANN_VIEW_LITTLE_ENDIAN
 #undef NLOHMANN_VIEW_REPEAT16
 #undef NLOHMANN_VIEW_REPEAT_SECOND_8
