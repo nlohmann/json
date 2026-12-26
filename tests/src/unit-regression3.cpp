@@ -42,6 +42,7 @@ using nlohmann::ordered_json;
     using namespace nlohmann::literals; // NOLINT(google-build-using-namespace)
 #endif
 
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <list>
@@ -1086,6 +1087,59 @@ TEST_CASE("issue #6111 - Reading a map with enum keys from a wrong type says 'ty
                          "[json.exception.type_error.302] type must be array or object, but is number", nlohmann::json::type_error&);
 }
 #endif
+
+namespace issue_6315
+{
+struct no_default_constructor
+{
+    no_default_constructor() = delete;
+    explicit no_default_constructor(int v) : value(v) {}
+
+    int value;
+};
+
+struct no_assignment
+{
+    no_assignment() = default;
+    no_assignment(const no_assignment&) = default;
+    no_assignment(no_assignment&&) = default;
+    no_assignment& operator=(const no_assignment&) = delete;
+    no_assignment& operator=(no_assignment&&) = delete;
+    ~no_assignment() = default;
+
+    int value;
+};
+
+inline void from_json(const nlohmann::json& j, no_assignment& t)
+{
+    j.get_to(t.value);
+}
+} // namespace issue_6315
+
+namespace nlohmann
+{
+template<>
+struct adl_serializer<issue_6315::no_default_constructor>
+{
+    static issue_6315::no_default_constructor from_json(const json& j)
+    {
+        return issue_6315::no_default_constructor(j.get<int>());
+    }
+};
+} // namespace nlohmann
+
+TEST_CASE("issue #6315 - std::array of a type with a deleted default constructor or assignment operator")
+{
+    const nlohmann::json j = {1, 2};
+
+    const auto constructed = j.get<std::array<issue_6315::no_default_constructor, 2>>();
+    CHECK(constructed[0].value == 1);
+    CHECK(constructed[1].value == 2);
+
+    const auto not_assigned = j.get<std::array<issue_6315::no_assignment, 2>>();
+    CHECK(not_assigned[0].value == 1);
+    CHECK(not_assigned[1].value == 2);
+}
 
 #if defined(__MINGW32__) && (defined(__x86_64__) || defined(__i386__)) && (!defined(__clang__) || __clang_major__ < 19)
 TEST_CASE("issue #6234 - <intrin.h> can be included after json.hpp with MinGW-w64")
