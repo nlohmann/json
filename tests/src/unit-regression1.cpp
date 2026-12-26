@@ -1360,6 +1360,24 @@ TEST_CASE("regression tests 1")
         }
     }
 
+    SECTION("the state of a stream after parsing")
+    {
+        // a stream that is read to its end is at the end; other bits are cleared
+        for (const auto state :
+                {
+                    std::ios_base::goodbit, std::ios_base::failbit, std::ios_base::badbit
+                })
+        {
+            std::istringstream stream("[1] ");
+            stream.setstate(state);
+            json _;
+            CHECK_NOTHROW(_ = json::parse(stream));
+            CHECK(_ == json({1}));
+            CHECK(stream.eof());
+            CHECK(!stream.fail());
+        }
+    }
+
     SECTION("issue #805 - copy constructor is used with std::initializer_list constructor.")
     {
         nocopy n;

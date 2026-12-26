@@ -490,4 +490,17 @@ TEST_CASE("pointer access")
         CHECK(value.get_ptr<const json::number_float_t*>() == nullptr);
         CHECK(value.get_ptr<const json::binary_t*>() != nullptr);
     }
+
+    SECTION("get() with a pointer type")
+    {
+        json value = {1, 2};
+        CHECK(value.get<json::array_t*>() == value.get_ptr<json::array_t*>());
+        CHECK(value.get<const json::array_t*>() == value.get_ptr<const json::array_t*>());
+        CHECK(value.get<json::object_t*>() == nullptr);
+
+        const json const_value = {1, 2};
+        CHECK(const_value.get<const json::array_t*>() == const_value.get_ptr<const json::array_t*>());
+        CHECK(const_value.get<const json::array_t*>() != nullptr);
+        CHECK(const_value.get<const json::object_t*>() == nullptr);
+    }
 }

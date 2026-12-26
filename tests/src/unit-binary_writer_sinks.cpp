@@ -329,22 +329,24 @@ void reference_msgpack_integer(std::vector<std::uint8_t>& out, const json& j)
     }
 }
 
-// integers at every boundary of the CBOR and MessagePack sizes, signed and
-// unsigned
+// integers at every boundary of the CBOR and MessagePack sizes and with every
+// number of bits, signed and unsigned
 std::vector<json> boundary_integers()
 {
     std::vector<json> result;
-    const std::array<std::uint64_t, 38> boundaries =
+    std::vector<std::uint64_t> boundaries =
     {
-        {
-            0, 1, 22, 23, 24, 25, 31, 32, 33, 126, 127, 128, 129, 254, 255, 256, 257,
-            32766, 32767, 32768, 32769, 65534, 65535, 65536, 65537,
-            2147483646ULL, 2147483647ULL, 2147483648ULL, 2147483649ULL,
-            4294967294ULL, 4294967295ULL, 4294967296ULL, 4294967297ULL,
-            9223372036854775806ULL, 9223372036854775807ULL, 9223372036854775808ULL,
-            18446744073709551614ULL, 18446744073709551615ULL
-        }
+        0, 1, 22, 23, 24, 25, 31, 32, 33, 126, 127, 128, 129, 254, 255, 256, 257,
+        32766, 32767, 32768, 32769, 65534, 65535, 65536, 65537,
+        2147483646ULL, 2147483647ULL, 2147483648ULL, 2147483649ULL,
+        4294967294ULL, 4294967295ULL, 4294967296ULL, 4294967297ULL,
+        9223372036854775806ULL, 9223372036854775807ULL, 9223372036854775808ULL,
+        18446744073709551614ULL, 18446744073709551615ULL
     };
+    for (unsigned int bits = 1; bits < 64; ++bits)
+    {
+        boundaries.push_back(std::uint64_t{1} << bits);
+    }
     for (const std::uint64_t u : boundaries)
     {
         result.emplace_back(u);

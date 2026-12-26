@@ -80,6 +80,26 @@ bool f(A a, B b, U u = U())
 }
 } // namespace
 
+TEST_CASE("order of values and scalars that are less, equal, or greater")
+{
+    for (const int lhs :
+            {
+                1, 2, 3
+            })
+    {
+        const int rhs = 2;
+        CAPTURE(lhs)
+        CHECK((json(lhs) < rhs) == (lhs < rhs));
+        CHECK((json(lhs) <= rhs) == (lhs <= rhs));
+        CHECK((json(lhs) > rhs) == (lhs > rhs));
+        CHECK((json(lhs) >= rhs) == (lhs >= rhs));
+        CHECK((lhs < json(rhs)) == (lhs < rhs));
+        CHECK((lhs <= json(rhs)) == (lhs <= rhs));
+        CHECK((lhs > json(rhs)) == (lhs > rhs));
+        CHECK((lhs >= json(rhs)) == (lhs >= rhs));
+    }
+}
+
 TEST_CASE("lexicographical comparison operators")
 {
     constexpr auto f_ = false;

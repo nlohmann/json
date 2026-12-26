@@ -877,6 +877,13 @@ TEST_CASE("json_view images: errors")
             static_cast<void>(d);
         }) == prefix + "too short");
 
+        // only a header: long enough to be read, but without the nodes it announces
+        CHECK(exception_of([&]
+        {
+            const json_document d = json_document::load(image.data(), 64);
+            static_cast<void>(d);
+        }) == prefix + "sizes out of range");
+
         // an image that is moved into the document is checked as well
         CHECK(exception_of([&]
         {
