@@ -888,8 +888,8 @@ TEST_CASE("output adapters")
 namespace
 {
 // what follows the space that exact_sink provides
-constexpr std::size_t guard_size = 64;
-constexpr std::uint8_t guard = 0xA5;
+constexpr std::size_t behind_size = 64;
+constexpr std::uint8_t behind_value = 0xA5;
 
 // an output that provides exactly the space that a writer asks for, and checks
 // that nothing is written behind it
@@ -919,7 +919,7 @@ class exact_sink
     std::uint8_t* reserve(std::size_t length)
     {
         m_output->reserved = length;
-        m_output->space.assign(length + guard_size, guard);
+        m_output->space.assign(length + behind_size, behind_value);
         return m_output->space.data();
     }
 
@@ -929,7 +929,7 @@ class exact_sink
         const auto end = m_output->space.begin() + static_cast<std::ptrdiff_t>(m_output->reserved);
         CHECK(std::all_of(end, m_output->space.end(), [](std::uint8_t c)
         {
-            return c == guard;
+            return c == behind_value;
         }));
         m_output->data.insert(m_output->data.end(), m_output->space.begin(), m_output->space.begin() + static_cast<std::ptrdiff_t>(length));
     }

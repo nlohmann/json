@@ -221,7 +221,7 @@ TEST_CASE("BON8")
                             std::int64_t{2147483647}, std::int64_t{2147483648}, (std::numeric_limits<std::int64_t>::max)(),
                             std::int64_t{-1}, std::int64_t{-10}, std::int64_t{-11}, std::int64_t{-1930}, std::int64_t{-1931},
                             std::int64_t{-264074}, std::int64_t{-264075}, std::int64_t{-33818506}, std::int64_t{-33818507},
-                            std::int64_t{-2147483647} - 1, std::int64_t{-2147483649}, (std::numeric_limits<std::int64_t>::min)()
+                            std::int64_t{-2147483647} - 1, std::int64_t{-2147483647} - 2, (std::numeric_limits<std::int64_t>::min)()
                         })
                 {
                     CAPTURE(i)
