@@ -57,7 +57,7 @@ jobs:
             var hasPatch = artifacts.data.artifacts.some((artifact) => artifact.name == "amalgamation-patch");
             core.setOutput('has_patch', String(hasPatch));
       # Extract the untrusted PR artifact into a dedicated empty directory and
-      # read only the two expected files by fixed path afterwards. This avoids a
+      # read only the expected file by fixed path afterwards. This avoids a
       # malicious archive overwriting workspace files or escaping via ../ paths.
       - if: steps.download.outputs.found == 'true'
         run: unzip -o pr.zip -d ./pr_artifact
@@ -69,19 +69,27 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             var fs = require('fs');
-            // Both values come from a fork-triggered workflow and are therefore
-            // attacker-controlled. Validate them strictly before use to prevent
-            // Markdown/mention injection and bogus REST API filters.
-            const author = fs.readFileSync('./pr_artifact/author', 'utf8').trim();
-            if (!/^[A-Za-z0-9-]{1,39}$/.test(author)) {
-              core.setFailed(`Refusing to proceed: untrusted author value '${author}' is not a valid GitHub username.`);
-              return;
-            }
+            // The PR number comes from a fork-triggered workflow and is therefore
+            // attacker-controlled. Validate its format, and then check that the
+            // PR really belongs to the triggering run before commenting on it.
             const issue_number = Number(fs.readFileSync('./pr_artifact/number', 'utf8').trim());
             if (!Number.isInteger(issue_number) || issue_number <= 0) {
               core.setFailed('Refusing to proceed: untrusted PR number is not a positive integer.');
               return;
             }
+            // head_sha is trusted event data. (workflow_run.pull_requests cannot
+            // be used instead: it is empty for pull requests from forks.) This
+            // also skips outdated runs; the run of the newer commit will report.
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: issue_number
+            });
+            if (pr.head.sha !== context.payload.workflow_run.head_sha) {
+              core.notice(`The triggering run does not belong to the current head of PR ${issue_number}; not commenting.`);
+              return;
+            }
+            const author = pr.user.login;
             const opts = github.rest.issues.listForRepo.endpoint.merge({
               owner: context.repo.owner,
               repo: context.repo.repo,
