@@ -10,6 +10,7 @@
 
 #include "doctest_compatibility.h"
 
+#define JSON_TESTS_PRIVATE
 #include <nlohmann/json_view.hpp>
 using nlohmann::json;
 using nlohmann::json_document;
@@ -28,6 +29,8 @@ using nlohmann::json_editable_view;
 #include <vector>
 
 #if defined(__unix__) || defined(__APPLE__)
+    #include <stdlib.h> // mkstemp // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers)
+    #include <sys/types.h> // off_t
     #include <unistd.h>
 #endif
 
@@ -272,6 +275,37 @@ TEST_CASE("json_view input corner cases")
         CHECK(std::fclose(file) == 0); // NOLINT(cppcoreguidelines-owning-memory)
     }
 
+    SECTION("C stream of the largest file")
+    {
+        // The size of the file is only a hint, and must not be used if no
+        // string can be that long. The file is sparse, and reading it fails at
+        // once, as it is only open for writing. Not every file system supports
+        // the size (with a 64-bit off_t, tmpfs does).
+        const off_t size = (std::numeric_limits<off_t>::max)();
+        for (const char* const pattern :
+                {
+                    "/dev/shm/json_view_XXXXXX", "/tmp/json_view_XXXXXX"
+                })
+        {
+            std::string name = pattern;
+            const int descriptor = ::mkstemp(&name[0]); // NOLINT(android-cloexec-mkstemp,readability-container-data-pointer): data() is const in C++11
+            if (descriptor == -1)
+            {
+                continue;
+            }
+            CHECK(::close(descriptor) == 0);
+            std::FILE* const file = std::fopen(name.c_str(), "w"); // NOLINT(cppcoreguidelines-owning-memory)
+            CHECK(::unlink(name.c_str()) == 0);
+            REQUIRE(file != nullptr);
+            // (libc++ allows longer strings than that on some targets)
+            if (::ftruncate(::fileno(file), size) == 0 && std::string().max_size() - 1 <= static_cast<std::uint64_t>(size))
+            {
+                CHECK(json_document::parse(file, false).is_discarded());
+            }
+            CHECK(std::fclose(file) == 0); // NOLINT(cppcoreguidelines-owning-memory)
+        }
+    }
+
     SECTION("C stream without a file")
     {
         std::string text = "[\"" + std::string(500000, 'x') + "\"]";
@@ -367,6 +401,21 @@ TEST_CASE("json_view documents: storage corner cases")
     }
 #endif
 }
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("json_view edits: strings of 4 GiB")
+{
+    using nlohmann::detail::view::document_data;
+    const std::unique_ptr<document_data, document_data::deleter> d(document_data::create(0));
+    nlohmann::detail::view::editor<json, json_editable_view> edits(*d);
+
+    const std::string text = "text";
+    CHECK(edits.string_node(text.data(), text.size()).len == 4);
+
+    // the length is checked before the text is read
+    CHECK_THROWS_WITH_AS(edits.string_node(text.data(), 0xFFFFFFFFu), "[json.exception.out_of_range.416] strings of 4 GiB or more are not supported by json_document", json::out_of_range&);
+}
+#endif
 
 TEST_CASE("json_view edits: corner cases")
 {

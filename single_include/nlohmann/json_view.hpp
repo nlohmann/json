@@ -235,6 +235,14 @@
     #define NLOHMANN_VIEW_NEVER_CASE(reason) NLOHMANN_VIEW_FALL_THROUGH
 #endif
 
+// allow accessing some private functions (needed by the test suite), as
+// JSON_PRIVATE_UNLESS_TESTED, which json.hpp undefines at its end
+#if defined(JSON_TESTS_PRIVATE)
+    #define NLOHMANN_VIEW_PRIVATE_UNLESS_TESTED public
+#else
+    #define NLOHMANN_VIEW_PRIVATE_UNLESS_TESTED private
+#endif
+
 // the parser stores a node's first word at once where the layout of `node` is
 // known to be little-endian (MSVC targets are); elsewhere field by field
 #if (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) || defined(_MSC_VER)
@@ -7314,12 +7322,13 @@ class editor
         return n;
     }
 
+  NLOHMANN_VIEW_PRIVATE_UNLESS_TESTED:
     /// a string (or key) in the edit arena
     node string_node(const char* s, std::size_t len)
     {
-        if (NLOHMANN_VIEW_UNLIKELY(len >= 0xFFFFFFFFu)) // LCOV_EXCL_BR_LINE (4 GiB)
+        if (NLOHMANN_VIEW_UNLIKELY(len >= 0xFFFFFFFFu))
         {
-            throw_out_of_range(exception_id::document_too_large, "strings of 4 GiB or more are not supported by json_document"); // LCOV_EXCL_LINE (4 GiB)
+            throw_out_of_range(exception_id::document_too_large, "strings of 4 GiB or more are not supported by json_document");
         }
         node n = plain_node(node_kind::string);
         n.flags = static_cast<std::uint8_t>(n.flags | node_flags::edited);
@@ -7328,6 +7337,7 @@ class editor
         return n;
     }
 
+  private:
     /// a scalar of a view (of any document) as a node of this document
     node copy_scalar(const document_data& from, const node& n)
     {
@@ -8723,8 +8733,7 @@ inline void append_file(std::string& buf, std::FILE* f)
     // each doubling of the string (only a hint: the loop below reads what is
     // there)
     const std::uint64_t rest = file_rest(f);
-    if (rest > 0
-            && rest < buf.max_size() - buf.size() - 1) // LCOV_EXCL_BR_LINE (only for files near the largest size_t)
+    if (rest > 0 && rest < buf.max_size() - buf.size() - 1)
     {
         reserve_at_least(buf, buf.size() + static_cast<std::size_t>(rest) + 1);
     }
@@ -12697,6 +12706,7 @@ class tuple_element<N, ::nlohmann::detail::view::view_item<View>> // NOLINT(cert
 #undef NLOHMANN_VIEW_NEVER
 #undef NLOHMANN_VIEW_NEVER_CASE
 #undef NLOHMANN_VIEW_FALL_THROUGH
+#undef NLOHMANN_VIEW_PRIVATE_UNLESS_TESTED
 #undef NLOHMANN_VIEW_LITTLE_ENDIAN
 #undef NLOHMANN_VIEW_REPEAT16
 #undef NLOHMANN_VIEW_REPEAT_SECOND_8
