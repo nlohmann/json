@@ -1314,3 +1314,25 @@ TEST_CASE("comparison of scalars (inline fast path)")
         CHECK(json::object() < json::array());
     }
 }
+
+TEST_CASE("equality of strings and object keys of each length")
+{
+    // lengths 0-3, 4-7, 8-32 and more than 32 use different code
+    for (std::size_t n = 0; n <= 40; ++n)
+    {
+        CAPTURE(n)
+        const std::string s(n, 'a');
+        CHECK(json(s) == json(s));
+        CHECK(json({{s, 1}}) == json({{s, 1}}));
+        CHECK(json(s) != json(s + "a"));
+
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            CAPTURE(i)
+            std::string t = s;
+            t[i] = 'b';
+            CHECK(json(s) != json(t));
+            CHECK(json({{s, 1}}) != json({{t, 1}}));
+        }
+    }
+}

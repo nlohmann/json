@@ -8,8 +8,10 @@
 
 #pragma once
 
-#include <cstdint> // uint64_t
-#include <cstring> // memcpy
+#include <cstddef> // size_t
+#include <cstdint> // uint32_t, uint64_t
+#include <cstring> // memcmp, memcpy
+#include <string> // string
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64)) && (!defined(__SIZEOF_INT128__) || (!defined(__GNUC__) && !defined(__clang__)))
     #include <intrin0.h> // __umulh, _umul128, _BitScanForward64, _BitScanReverse64
 #endif
@@ -218,6 +220,67 @@ JSON_HEDLEY_ALWAYS_INLINE std::uint64_t read_eight_bytes(const unsigned char* b)
 JSON_HEDLEY_ALWAYS_INLINE std::uint64_t read_eight_bytes(const char* p) noexcept
 {
     return read_eight_bytes(reinterpret_cast<const unsigned char*>(p)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+}
+
+/// whether the @a n bytes at @a x and @a y are equal; short texts (keys,
+/// numbers, most strings) are compared by overlapping 8-byte or 4-byte loads
+/// instead of a library call, which is slower up to about 32 bytes
+JSON_HEDLEY_ALWAYS_INLINE bool bytes_equal(const char* x, const char* y, std::size_t n) noexcept
+{
+    // the byte order does not matter for equality
+    const auto load8 = [](const char* p)
+    {
+        std::uint64_t v = 0;
+        std::memcpy(&v, p, sizeof(v));
+        return v;
+    };
+    const auto load4 = [](const char* p)
+    {
+        std::uint32_t v = 0;
+        std::memcpy(&v, p, sizeof(v));
+        return v;
+    };
+    if (n >= 8)
+    {
+        if (JSON_HEDLEY_UNLIKELY(n > 32))
+        {
+            return std::memcmp(x, y, n) == 0;
+        }
+        // 8-byte chunks, then the last (possibly overlapping) 8 bytes
+        for (std::size_t i = 0; i + 8 < n; i += 8)
+        {
+            if (load8(x + i) != load8(y + i))
+            {
+                return false;
+            }
+        }
+        return load8(x + n - 8) == load8(y + n - 8);
+    }
+    if (n >= 4)
+    {
+        return load4(x) == load4(y) && load4(x + n - 4) == load4(y + n - 4);
+    }
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        if (x[i] != y[i])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// whether two object keys are equal; a std::string is compared with
+/// bytes_equal, which is faster than memcmp for short keys
+template<typename StringType>
+inline bool strings_equal(const StringType& a, const StringType& b)
+{
+    return a == b;
+}
+
+inline bool strings_equal(const std::string& a, const std::string& b) noexcept
+{
+    return a.size() == b.size() && bytes_equal(a.data(), b.data(), a.size());
 }
 
 }  // namespace detail

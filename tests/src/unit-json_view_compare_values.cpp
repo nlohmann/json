@@ -46,11 +46,16 @@ TEST_CASE("json_view comparison of differing values")
         CHECK(!same("[true]", "[false]"));
         CHECK(!same(R"({"a":false,"b":[1]})", R"({"a":true,"b":[1]})"));
         CHECK(same(R"({"a":true,"b":[1]})", R"({"a":true,"b":[1]})"));
-        // strings and keys of equal length that differ in the first eight bytes (they are compared in words)
+        // strings and keys of equal length that differ in the first eight bytes (they are compared in 8-byte chunks)
         CHECK(!same(R"("abcdefghijklmnopqrstuvwxyz")", R"("Xbcdefghijklmnopqrstuvwxyz")"));
         CHECK(!same(R"(["abcdefghijklmnopq",1])", R"(["abcdefghXjklmnopq",1])"));
         CHECK(!same(R"({"abcdefghijklmnopq":1})", R"({"Xbcdefghijklmnopq":1})"));
         CHECK(!same(R"({"abcdefghijklmnopq":[1]})", R"({"abcdefghijklmnopX":[1]})"));
+        // strings and keys of more than 32 bytes (they are compared with memcmp)
+        CHECK(same(R"(["abcdefghijklmnopqrstuvwxyz0123456789ABCD",1])", R"(["abcdefghijklmnopqrstuvwxyz0123456789ABCD",1])"));
+        CHECK(!same(R"(["abcdefghijklmnopqrstuvwxyz0123456789ABCD",1])", R"(["abcdefghijklmnopqrstuvwxyz0123456789ABCX",1])"));
+        CHECK(same(R"({"abcdefghijklmnopqrstuvwxyz0123456789ABCD":1})", R"({"abcdefghijklmnopqrstuvwxyz0123456789ABCD":1})"));
+        CHECK(!same(R"({"abcdefghijklmnopqrstuvwxyz0123456789ABCD":1})", R"({"abcdefghijklmnopqrstuvwxyz0123456789ABCX":1})"));
         // floats of one layout and different tokens are the same value
         CHECK(same("[1.5e0, 2]", "[1.5E0, 2]"));
         CHECK(same("[1.5e0, 2]", "[1.5e+0, 2]"));
