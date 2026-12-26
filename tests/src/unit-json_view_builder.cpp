@@ -796,8 +796,14 @@ TEST_CASE("json_view builder: CPU detection")
         {
             const std::string run(length, 'x');
             check_string(run + piece);
-            check_string(run + piece + run);
-            check_string(piece + run + piece);
+            std::string text = run;
+            text += piece;
+            text += run;
+            check_string(text);
+            text = piece;
+            text += run;
+            text += piece;
+            check_string(text);
         }
     }
     nlohmann::detail::view::cpu_ssse3_state().store(0);
