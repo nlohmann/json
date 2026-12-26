@@ -688,7 +688,8 @@ TEST_CASE("json_view exceptions name the path and the bytes of the value")
 }
 #endif
 
-#if !defined(JSON_NOEXCEPTION)
+// (images are only available on little-endian targets)
+#if !defined(JSON_NOEXCEPTION) && !(defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
 TEST_CASE("json_view source positions of damaged images")
 {
     // values that begin at the end of the text pass the check of the bounds
