@@ -30,7 +30,9 @@ using nlohmann::json;
 #include "round_trip_corpus.hpp"
 #include "test_utils.hpp"
 #include "sax_countdown.hpp"
+#include "sax_event_loggers.hpp"
 using utils::SaxCountdown;
+using utils::SaxEventLogger;
 
 namespace
 {
@@ -1323,6 +1325,146 @@ TEST_CASE("BSON array element names")
     CHECK(json::from_bson(json::to_bson(valid), true, true, json::error_handler_t::strict) == valid);
 }
 #endif
+
+TEST_CASE("BSON arrays of scalars from contiguous and non-contiguous input")
+{
+    // contiguous input reads the numbers, booleans, and nulls of an array in
+    // one loop, other input element by element; both must give the same events,
+    // value, or error for the complete document, for every truncation of it,
+    // and with every byte changed, and stop at every event a handler rejects
+    std::vector<std::vector<std::uint8_t>> elements =
+    {
+        {0x01, '0', 0, 0x9A, 0x99, 0x99, 0x99, 0x99, 0x99, 0xF1, 0x3F},   // double
+        {0x10, '1', 0, 0xFE, 0xFF, 0xFF, 0xFF},                           // int32
+        {0x10, '2', 0, 7, 0, 0, 0},
+        {0x12, '3', 0, 1, 2, 3, 4, 5, 6, 7, 0x88},                        // int64
+        {0x11, '4', 0, 1, 2, 3, 4, 5, 6, 7, 0x88},                        // uint64
+        {0x08, '5', 0, 1}, {0x08, '6', 0, 0}, {0x0A, 0},                  // booleans, and null without a name
+        {0x0A, '1', '2', '3', '4', '5', '6', '7', 0},                     // names of 7, 8, and 9 bytes
+        {0x12, '1', '2', '3', '4', '5', '6', '7', 0, 1, 0, 0, 0, 0, 0, 0, 0},
+        {0x12, '1', '2', '3', '4', '5', '6', '7', '8', 0, 1, 0, 0, 0, 0, 0, 0, 0},
+        {0x10, '1', '2', '3', '4', '5', '6', '7', '8', '9', 0, 1, 0, 0, 0},
+        {0x10, 0xC3, 0xA9, 0, 1, 0, 0, 0}, {0x10, 0xC3, 0, 1, 0, 0, 0},   // a name that is ill-formed UTF-8
+        {0x02, 'a', 0, 2, 0, 0, 0, 's', 0},                               // string
+        {0x04, 'b', 0, 12, 0, 0, 0, 0x10, '0', 0, 5, 0, 0, 0, 0},         // array
+        {0x03, 'c', 0, 8, 0, 0, 0, 0x0A, 'n', 0, 0},                      // object
+        {0x08, 'd', 0, 5}, {0x0A, 'e', 0}
+    };
+    // a document {"a": [elements], "z": null}
+    const auto document = [](const std::vector<std::vector<std::uint8_t>>& array)
+    {
+        std::vector<std::uint8_t> body;
+        for (const auto& element : array)
+        {
+            body.insert(body.end(), element.begin(), element.end());
+        }
+        const std::size_t array_size = body.size() + 5;
+        const std::size_t size = 4 + 3 + array_size + 3 + 1;
+        std::vector<std::uint8_t> result = {static_cast<std::uint8_t>(size & 0xFFu), static_cast<std::uint8_t>(size >> 8u), 0, 0, 0x04, 'a', 0,
+                                            static_cast<std::uint8_t>(array_size & 0xFFu), static_cast<std::uint8_t>(array_size >> 8u), 0, 0
+                                           };
+        result.insert(result.end(), body.begin(), body.end());
+        result.insert(result.end(), {0, 0x0A, 'z', 0, 0});
+        return result;
+    };
+
+    std::string mismatches;
+    const auto check = [&mismatches](const std::vector<std::uint8_t>& input, const std::string & name)
+    {
+        const std::list<std::uint8_t> bytewise(input.begin(), input.end());
+        SaxEventLogger from_contiguous;
+        SaxEventLogger from_bytewise;
+        const bool accepted = json::sax_parse(input, &from_contiguous, json::input_format_t::bson);
+        if (accepted != json::sax_parse(bytewise.begin(), bytewise.end(), &from_bytewise, json::input_format_t::bson)
+                || from_contiguous.events != from_bytewise.events)
+        {
+            mismatches += name + " ";
+        }
+        for (const auto handler :
+                {
+                    json::error_handler_t::keep, json::error_handler_t::strict
+                })
+        {
+            const json value = json::from_bson(input, true, false, handler);
+            const json expected = json::from_bson(bytewise.begin(), bytewise.end(), true, false, handler);
+            // (compared as text: a value with a NaN is not equal to itself)
+            if (value.type() != expected.type() || value.dump(-1, ' ', false, json::error_handler_t::replace) != expected.dump(-1, ' ', false, json::error_handler_t::replace))
+            {
+                mismatches += "value " + name + " ";
+            }
+#if !defined(JSON_NOEXCEPTION)
+            std::string error;
+            std::string expected_error;
+            try
+            {
+                const json unused = json::from_bson(input, true, true, handler);
+            }
+            catch (const json::exception& e)
+            {
+                error = e.what();
+            }
+            try
+            {
+                const json unused = json::from_bson(bytewise.begin(), bytewise.end(), true, true, handler);
+            }
+            catch (const json::exception& e)
+            {
+                expected_error = e.what();
+            }
+            if (error != expected_error)
+            {
+                mismatches += "error " + name + " ";
+            }
+#endif
+        }
+    };
+
+    const std::vector<std::uint8_t> bson = document(elements);
+    const json value = json::from_bson(bson);
+    CHECK(value["a"].dump() == R"([1.1,-2,7,-8644934341102468607,9801809732607083009,true,false,null,null,1,1,1,1,1,"s",[5],{"n":null},true,null])");
+
+    for (std::size_t i = 0; i <= bson.size(); ++i)
+    {
+        check(std::vector<std::uint8_t>(bson.begin(), bson.begin() + static_cast<std::ptrdiff_t>(i)), "size " + std::to_string(i));
+        for (const char byte :
+                {
+                    '\x00', '\x01', '\x02', '\x08', '\x0A', '\x10', '\x11', '\x12', '\x7F', '\xFF'
+                })
+        {
+            if (i < bson.size())
+            {
+                std::vector<std::uint8_t> changed = bson;
+                changed[i] = static_cast<std::uint8_t>(byte);
+                check(changed, "byte " + std::to_string(i) + "=" + std::to_string(static_cast<int>(changed[i])));
+            }
+        }
+    }
+
+    // arrays that end after each number of elements, with sizes that are too small or too large
+    while (!elements.empty())
+    {
+        elements.pop_back();
+        std::vector<std::uint8_t> input = document(elements);
+        check(input, "elements " + std::to_string(elements.size()));
+        const std::uint8_t size = input[7];
+        for (int delta = -18; delta <= 18; ++delta)
+        {
+            input[7] = static_cast<std::uint8_t>(size + delta);
+            check(input, "elements " + std::to_string(elements.size()) + " size " + std::to_string(delta));
+        }
+    }
+    CHECK(mismatches.empty());
+
+    for (int events = 0; events <= 40; ++events)
+    {
+        CAPTURE(events)
+        const std::list<std::uint8_t> bytewise(bson.begin(), bson.end());
+        SaxCountdown from_contiguous(events);
+        SaxCountdown from_bytewise(events);
+        CHECK(json::sax_parse(bson, &from_contiguous, json::input_format_t::bson)
+              == json::sax_parse(bytewise.begin(), bytewise.end(), &from_bytewise, json::input_format_t::bson));
+    }
+}
 
 TEST_CASE("Negative size of binary value")
 {

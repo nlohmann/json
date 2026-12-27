@@ -686,6 +686,143 @@ class binary_reader
         }
     }
 
+    /// the number of bytes of a value that @ref parse_bson_scalar_run reads;
+    /// npos for every other element type
+    static std::size_t bson_scalar_size(const unsigned char element_type) noexcept
+    {
+        switch (element_type)
+        {
+            case 0x01: // double
+            case 0x11: // uint64
+            case 0x12: // int64
+                return 8;
+            case 0x10: // int32
+                return 4;
+            case 0x08: // boolean
+                return 1;
+            case 0x0A: // null
+                return 0;
+            default:
+                return static_cast<std::size_t>(-1);
+        }
+    }
+
+    /// load a little-endian number of a BSON element from the input block
+    template<typename NumberType>
+    NumberType load_bson_number(const unsigned char* data) const noexcept
+    {
+        NumberType result{};
+        std::memcpy(&result, data, sizeof(NumberType));
+        if (!is_little_endian)
+        {
+            byte_swap(result);
+        }
+        return result;
+    }
+
+    /*!
+    @brief read the numbers, booleans, and nulls that follow in an array,
+           without the per-element bookkeeping of @ref parse_bson_internal
+
+    Stops at the end of the array, at any other kind of element, at a name of
+    more than 7 bytes, at an element that does not end before the array's
+    terminator must be, at a name that error_handler_t::strict rejects, and
+    when fewer than 17 bytes (the longest of these elements) are left in the
+    input. All of those are left to @ref parse_bson_internal, which reads them
+    the same way and reports the errors.
+
+    Out of line, so that @ref parse_bson_element_internal stays small.
+
+    The array is the one on top of @ref container_stack.
+
+    @return whether the SAX parser accepted the values
+    */
+    JSON_HEDLEY_NEVER_INLINE
+    bool parse_bson_scalar_run()
+    {
+        // nothing pushes onto the stack while the run reads scalars
+        const std::size_t end_position = container_stack.back().end_position;
+        while (ia.bulk_remaining() >= 17)
+        {
+            const auto* const data = reinterpret_cast<const unsigned char*>(ia.bulk_data());
+            const unsigned char element_type = data[0];
+            const std::size_t value_size = bson_scalar_size(element_type);
+            if (value_size > 8)
+            {
+                return true;
+            }
+            // the names of an array's elements are not passed on
+            const std::size_t name_length = find_zero_byte(data + 1, 8);
+            // type, name, its terminator, value
+            const std::size_t size = name_length + 2 + value_size;
+            if (name_length == 8 || chars_read + size >= end_position
+                    || (error_handler == error_handler_t::strict && !valid_utf8_string(data + 1, name_length)))
+            {
+                return true;
+            }
+
+            const unsigned char* const value = data + name_length + 2;
+            // the last byte read byte by byte is the name's terminator
+            bulk_advance(size, 0x00);
+            bool accepted = false;
+            switch (element_type)
+            {
+                case 0x01:
+                    accepted = emit_float(load_bson_number<double>(value));
+                    break;
+                case 0x08:
+                    accepted = sax->boolean(value[0] != 0);
+                    break;
+                case 0x0A:
+                    accepted = sax->null();
+                    break;
+                case 0x10:
+                    accepted = emit_signed(load_bson_number<std::int32_t>(value));
+                    break;
+                case 0x11:
+                    accepted = emit_unsigned(load_bson_number<std::uint64_t>(value));
+                    break;
+                default: // 0x12
+                    accepted = emit_signed(load_bson_number<std::int64_t>(value));
+                    break;
+            }
+            if (JSON_HEDLEY_UNLIKELY(!accepted))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /*!
+    @brief open a BSON array and read the scalars it begins with (see
+           @ref parse_bson_scalar_run)
+
+    The run is only called if the first element is a scalar, so that arrays of
+    arrays or objects do not pay for a call.
+
+    @return whether the SAX parser accepted the array and the values read
+    */
+    bool enter_bson_array()
+    {
+        return open_bson_document(/*is_object*/false) && try_bson_scalar_run(std::integral_constant<bool, bulk_scan> {});
+    }
+
+    bool try_bson_scalar_run(std::true_type /*bulk*/)
+    {
+        if (ia.bulk_remaining() == 0 || bson_scalar_size(static_cast<unsigned char>(*ia.bulk_data())) > 8)
+        {
+            return true;
+        }
+        return parse_bson_scalar_run();
+    }
+
+    /// input that is not contiguous: every element is read by parse_bson_internal
+    bool try_bson_scalar_run(std::false_type /*bulk*/) const noexcept
+    {
+        return true;
+    }
+
     /*!
     @brief Parses a C-style string from the BSON input.
     @param[in,out] result  A reference to the string variable where the read
@@ -926,7 +1063,7 @@ class binary_reader
 
             case 0x04: // array
             {
-                return open_bson_document(/*is_object*/false);
+                return enter_bson_array();
             }
 
             case 0x05: // binary
