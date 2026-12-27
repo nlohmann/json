@@ -1547,8 +1547,70 @@ class json_sax_dom_parser : public json_sax_dom_error_state
         BasicJsonType* const stored = store(std::forward<Value>(v));
         diagnostic_positions::set_from_lexer(*stored, m_lexer_ref);
 #else
-        store(std::forward<Value>(v));
+        store_value(std::forward<Value>(v), std::integral_constant<bool, std::is_arithmetic<typename std::remove_reference<Value>::type>::value> {});
 #endif
+    }
+
+    /// store a value without returning it
+    template<typename Value>
+    void store_value(Value&& v, std::false_type /*arithmetic*/)
+    {
+        store(std::forward<Value>(v));
+    }
+
+    /// store() for numbers and booleans, which it takes by value, so that they
+    /// stay in a register (the copies are for the functions that want a
+    /// reference: only there, the value goes to memory). What replaces a value
+    /// is out of line, as its destructor would need saved registers here.
+    template<typename Value>
+    void store_value(Value v, std::true_type /*arithmetic*/)
+    {
+        if (stored_array != nullptr)
+        {
+            Value element = v;
+            stored_array->emplace_back(element);
+        }
+        else if (in_object)
+        {
+            JSON_ASSERT(object_element);
+            store_member(*object_element, v, std::is_same<typename BasicJsonType::json_base_class_t, json_default_base> {});
+        }
+        else if (JSON_HEDLEY_UNLIKELY(frames.empty()))
+        {
+            replace_value(root, v);
+        }
+        else
+        {
+            Value element = v;
+            store_collected(element, std::integral_constant<bool, indexed_keys> {});
+        }
+    }
+
+    /// set_member() for numbers and booleans
+    template<typename Value>
+    static void store_member(BasicJsonType& member, Value v, std::true_type /*default base*/)
+    {
+        if (JSON_HEDLEY_LIKELY(member.is_null()))
+        {
+            construct_member(member, v, std::is_nothrow_constructible<BasicJsonType, Value&> {});
+        }
+        else
+        {
+            replace_value(member, v); // the key occurred before
+        }
+    }
+
+    template<typename Value>
+    static void store_member(BasicJsonType& member, Value v, std::false_type /*custom base*/)
+    {
+        replace_value(member, v);
+    }
+
+    template<typename Value>
+    JSON_HEDLEY_PRIVATE JSON_HEDLEY_NEVER_INLINE
+    static void replace_value(BasicJsonType& target, Value v)
+    {
+        target = BasicJsonType(v);
     }
 
     /// the parsed JSON value
