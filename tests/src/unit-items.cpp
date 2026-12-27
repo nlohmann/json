@@ -1488,3 +1488,95 @@ TEST_CASE("copies of the elements of items()")
         CHECK(item.key().empty());
     }
 }
+
+TEST_CASE("items(): post-increment copies of array elements")
+{
+    // the string of an index is made on demand; a post-increment copy has none
+    const json j(std::vector<int>(12, 7));
+    auto it = j.items().begin();
+    for (std::size_t i = 0; i < j.size(); ++i)
+    {
+        CAPTURE(i)
+        // every other element has its key asked for before the post-increment
+        if (i % 2 == 0)
+        {
+            CHECK(it.key() == std::to_string(i));
+        }
+        const auto previous = it++;
+        CHECK(previous.key() == std::to_string(i));
+        CHECK(previous.value() == 7);
+        // and a copy of that copy, after key()
+        const auto copy = previous; // NOLINT(performance-unnecessary-copy-initialization) the copy is tested
+        CHECK(copy.key() == std::to_string(i));
+    }
+}
+
+TEST_CASE("items(): assigning elements of different kinds of values")
+{
+    json array = {10, 11, 12};
+    json object = {{"k", 1}, {"l", 2}};
+    json number = 5;
+
+    // an element of an array that has already made the string of its key
+    const auto third = [&array]()
+    {
+        auto it = array.items().begin();
+        ++it;
+        ++it;
+        CHECK(it.key() == "2");
+        return it;
+    };
+
+    for (const json* const source :
+            {
+                &object, &number
+            })
+    {
+        const bool is_object = source->is_object();
+        CAPTURE(is_object)
+        json& other = is_object ? object : number;
+        const std::string other_key = is_object ? "k" : "";
+        const json other_value = is_object ? 1 : 5;
+
+        // to an element of an array, by copy and by move assignment
+        const auto from = other.items().begin();
+        auto to = third();
+        to = from;
+        CHECK(to.key() == other_key);
+        CHECK(to.value() == other_value);
+        to = third();
+        to = other.items().begin();
+        CHECK(to.key() == other_key);
+        CHECK(to.value() == other_value);
+
+        // and the reverse
+        const auto source_of_array = third();
+        auto back = other.items().begin();
+        CHECK(back.key() == other_key);
+        back = source_of_array;
+        CHECK(back.key() == "2");
+        CHECK(back.value() == 12);
+        back = other.items().begin();
+        CHECK(back.key() == other_key);
+        CHECK(back.value() == other_value);
+        back = third();
+        CHECK(back.key() == "2");
+        CHECK(back.value() == 12);
+
+        // back and forth again, ending on the first element of the array
+        back = from;
+        CHECK(back.key() == other_key);
+        back = array.items().begin();
+        CHECK(back.key() == "0");
+        CHECK(back.value() == 10);
+        ++back;
+        CHECK(back.key() == "1");
+    }
+
+    // the next member after assigning an object element to an array element
+    auto it = third();
+    it = object.items().begin();
+    ++it;
+    CHECK(it.key() == "l");
+    CHECK(it.value() == 2);
+}
