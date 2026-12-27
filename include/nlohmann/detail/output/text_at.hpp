@@ -36,8 +36,10 @@ struct byte_text_entry
     {
         // NOLINTBEGIN(readability-avoid-nested-conditional-operator): a constant expression of C++11
         return c >= 100 ? std::array<char, 4> {{digit(c / 100), digit((c / 10) % 10), digit(c % 10), 3}}
-               : c >= 10 ? std::array<char, 4> {{digit(c / 10), digit(c % 10), 0, 2}}
-               : std::array<char, 4> {{digit(c), 0, 0, 1}};
+:
+        c >= 10 ? std::array<char, 4> {{digit(c / 10), digit(c % 10), 0, 2}}
+:
+        std::array<char, 4> {{digit(c), 0, 0, 1}};
         // NOLINTEND(readability-avoid-nested-conditional-operator)
     }
 
