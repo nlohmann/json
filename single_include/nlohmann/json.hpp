@@ -9511,6 +9511,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <cstddef> // size_t
 #include <cstdint> // uint32_t
 #include <cstring> // strlen
+#include <functional> // less_equal
 #include <iterator> // begin, end, iterator_traits, random_access_iterator_tag, distance, next, reverse_iterator
 #include <limits> // numeric_limits
 #include <memory> // unique_ptr
@@ -9766,6 +9767,16 @@ class token_text_buffer
 /// the part of a token that an input adapter copied out of its window
 using token_carry_buffer = token_text_buffer<char>;
 
+/// whether [first, last) is in the buffer that starts at @a begin and in which
+/// @a last is a position. A callback may have moved the input or replaced its
+/// buffer, so @a first may point into an earlier one (std::less_equal also
+/// orders unrelated pointers).
+inline bool is_in_buffer(const char* begin, const char* first, const char* last) noexcept
+{
+    const std::less_equal<const char*> not_after{}; // NOLINT(modernize-use-transparent-functors) C++11 has no std::less_equal<>
+    return not_after(begin, first) && not_after(first, last);
+}
+
 ////////////////////
 // input adapters //
 ////////////////////
@@ -9899,8 +9910,22 @@ class file_input_adapter
         }
         else
         {
-            token_segment = nullptr;
-            token_carry.push_back(std::char_traits<char>::to_char_type(c));
+            keep_token_start(c);
+        }
+    }
+
+    // see input_stream_adapter::resume_from()
+    JSON_HEDLEY_NEVER_INLINE void resume_from(std::char_traits<char>::int_type c)
+    {
+        if (current_in_buffer)
+        {
+            const char* const next = buffer_ptr();
+            current_in_buffer = next != buffer_begin() && *(next - 1) == std::char_traits<char>::to_char_type(c);
+            if (JSON_HEDLEY_UNLIKELY(!current_in_buffer))
+            {
+                token_carry.clear();
+                keep_token_start(c);
+            }
         }
     }
 
@@ -9909,7 +9934,14 @@ class file_input_adapter
         token_carry.copy_to(out);
         if (token_segment != nullptr)
         {
-            out.insert(out.end(), token_segment, buffer_ptr());
+            const char* first = token_segment;
+            if (JSON_HEDLEY_UNLIKELY(!is_in_buffer(buffer_begin(), first, buffer_ptr())))
+            {
+                // see save_token_segment()
+                out.clear();
+                first = buffer_begin();
+            }
+            out.insert(out.end(), first, buffer_ptr());
         }
         if (drop_last && !out.empty())
         {
@@ -9921,8 +9953,13 @@ class file_input_adapter
   private:
 #if JSON_FILE_WINDOW
     // the buffer of the FILE: [buffer_ptr(), buffer_end()) are the characters
-    // getc_unlocked() would return next
+    // getc_unlocked() would return next, and those from buffer_begin() on have
+    // been returned before
 #if defined(__GLIBC__)
+    const char* buffer_begin() const noexcept
+    {
+        return m_file->_IO_read_base;
+    }
     const char* buffer_ptr() const noexcept
     {
         return m_file->_IO_read_ptr;
@@ -9936,6 +9973,11 @@ class file_input_adapter
         m_file->_IO_read_ptr += n;
     }
 #else
+    const char* buffer_begin() const noexcept
+    {
+        // characters given back with ungetc() are in a buffer of their own
+        return reinterpret_cast<const char*>(m_file->_ub._base != nullptr ? m_file->_ub._base : m_file->_bf._base);
+    }
     const char* buffer_ptr() const noexcept
     {
         return reinterpret_cast<const char*>(m_file->_p);
@@ -9951,14 +9993,32 @@ class file_input_adapter
     }
 #endif
 
-    // the buffer is exhausted: getc_unlocked() refills it
-    JSON_HEDLEY_NEVER_INLINE std::char_traits<char>::int_type get_character_slow()
+    // the token starts with @a c, which is not in the buffer
+    JSON_HEDLEY_NEVER_INLINE void keep_token_start(std::char_traits<char>::int_type c)
+    {
+        token_carry.push_back(std::char_traits<char>::to_char_type(c));
+        token_segment = buffer_ptr() != buffer_end() ? buffer_ptr() : nullptr;
+    }
+
+    // see input_stream_adapter::save_token_segment()
+    void save_token_segment()
     {
         if (token_segment != nullptr)
         {
+            if (JSON_HEDLEY_UNLIKELY(!is_in_buffer(buffer_begin(), token_segment, buffer_end())))
+            {
+                token_carry.clear();
+                token_segment = buffer_begin();
+            }
             token_carry.append(token_segment, buffer_end());
             token_segment = nullptr;
         }
+    }
+
+    // the buffer is exhausted: getc_unlocked() refills it
+    JSON_HEDLEY_NEVER_INLINE std::char_traits<char>::int_type get_character_slow()
+    {
+        save_token_segment();
         const auto res = getc_unlocked(m_file);
         if (res == EOF)
         {
@@ -10270,8 +10330,37 @@ class input_stream_adapter
         }
         else
         {
-            token_segment = nullptr;
-            token_carry.push_back(std::char_traits<char>::to_char_type(c));
+            keep_token_start(c);
+        }
+    }
+
+    // The lexer continues with the character @a c, which get_character()
+    // returned before a callback was called. If the callback moved the input
+    // or replaced the get area (std::istream::tellg() is enough for some
+    // streambufs), the character is no longer the one before current_end().
+    JSON_HEDLEY_NEVER_INLINE void resume_from(std::char_traits<char>::int_type c)
+    {
+        if (!current_in_get_area)
+        {
+            return;
+        }
+#if JSON_PRECISE_STREAM_POSITION
+        if (get_area_exhausted())
+        {
+            // the character is still in the input: peek it again
+            static_cast<void>(sb->sgetc());
+            token_carry.clear();
+            token_segment = streambuf_access::get_ptr(sb);
+        }
+        current_in_get_area = !get_area_exhausted() && *streambuf_access::get_ptr(sb) == std::char_traits<char>::to_char_type(c);
+#else
+        const char* const next = streambuf_access::get_ptr(sb);
+        current_in_get_area = next != streambuf_access::get_begin(sb) && *(next - 1) == std::char_traits<char>::to_char_type(c);
+#endif
+        if (JSON_HEDLEY_UNLIKELY(!current_in_get_area))
+        {
+            token_carry.clear();
+            keep_token_start(c);
         }
     }
 
@@ -10282,7 +10371,14 @@ class input_stream_adapter
         token_carry.copy_to(out);
         if (token_segment != nullptr)
         {
-            out.insert(out.end(), token_segment, current_end());
+            const char* first = token_segment;
+            if (JSON_HEDLEY_UNLIKELY(!is_in_buffer(streambuf_access::get_begin(sb), first, current_end())))
+            {
+                // see save_token_segment()
+                out.clear();
+                first = streambuf_access::get_begin(sb);
+            }
+            out.insert(out.end(), first, current_end());
         }
         if (drop_last && !out.empty())
         {
@@ -10362,11 +10458,24 @@ class input_stream_adapter
     {
 #if JSON_PRECISE_STREAM_POSITION
         // the character is peeked at gptr() and not stepped over yet, unless
-        // it was given back with release_lookahead()
-        return streambuf_access::get_ptr(sb) + (lookahead ? 1 : 0);
+        // it was given back with release_lookahead(), or a callback made the
+        // streambuf drop its get area
+        return streambuf_access::get_ptr(sb) + (lookahead && !get_area_exhausted() ? 1 : 0);
 #else
         return streambuf_access::get_ptr(sb);
 #endif
+    }
+
+    // the token starts with @a c, which is not in the get area
+    JSON_HEDLEY_NEVER_INLINE void keep_token_start(std::char_traits<char>::int_type c)
+    {
+        token_carry.push_back(std::char_traits<char>::to_char_type(c));
+        token_segment = get_area_exhausted() ? nullptr : current_end();
+    }
+
+    bool get_area_exhausted() const
+    {
+        return streambuf_access::get_ptr(sb) == streambuf_access::get_end(sb);
     }
 
     // the get area is about to be replaced: copy the token's part in it
@@ -10374,6 +10483,13 @@ class input_stream_adapter
     {
         if (token_segment != nullptr)
         {
+            if (JSON_HEDLEY_UNLIKELY(!is_in_buffer(streambuf_access::get_begin(sb), token_segment, streambuf_access::get_end(sb))))
+            {
+                // a callback moved the input since the token started: only the
+                // characters read after that are left
+                token_carry.clear();
+                token_segment = streambuf_access::get_begin(sb);
+            }
             token_carry.append(token_segment, streambuf_access::get_end(sb));
             token_segment = nullptr;
         }
@@ -16220,6 +16336,15 @@ scan_number_done:
 
     void begin_token(std::false_type /*adapter_token*/) const noexcept {}
 
+    /// token-tracking adapter: the character that ended the previous token is
+    /// used now; a callback may have moved the input since it was read
+    void resume_from_current(std::true_type /*adapter_token*/)
+    {
+        ia.resume_from(current);
+    }
+
+    void resume_from_current(std::false_type /*adapter_token*/) const noexcept {}
+
     /// token-tracking adapter: the token starts with the current character
     void note_token_start_lazy(std::true_type /*adapter_token*/)
     {
@@ -16252,6 +16377,7 @@ scan_number_done:
         {
             // only reset the next_unget variable and work with current
             next_unget = false;
+            resume_from_current(std::integral_constant<bool, adapter_token> {});
         }
         else
         {
@@ -19940,6 +20066,13 @@ class binary_reader
     static constexpr bool bulk_scan =
         input_adapter_supports_bulk_scan<InputAdapterType>(is_detected<detect_supports_bulk_scan, InputAdapterType> {});
 
+    /// whether bulk_data() points into a buffer of a stream or file: the SAX
+    /// parser may make the stream or file drop or replace it, so the pointer
+    /// must not be used after a value was passed on. These are the adapters
+    /// that track the token in that buffer.
+    static constexpr bool adapter_buffer =
+        input_adapter_supports_token_tracking<InputAdapterType>(is_detected<detect_supports_token_tracking, InputAdapterType> {});
+
   public:
     /*!
     @brief create a binary reader
@@ -23536,25 +23669,25 @@ class binary_reader
         switch (type)
         {
             case 'U':
-                return parse_ubjson_typed_run<std::uint8_t>(remaining);
+                return parse_ubjson_typed_run<std::uint8_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'i':
-                return parse_ubjson_typed_run<std::int8_t>(remaining);
+                return parse_ubjson_typed_run<std::int8_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'I':
-                return parse_ubjson_typed_run<std::int16_t>(remaining);
+                return parse_ubjson_typed_run<std::int16_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'l':
-                return parse_ubjson_typed_run<std::int32_t>(remaining);
+                return parse_ubjson_typed_run<std::int32_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'L':
-                return parse_ubjson_typed_run<std::int64_t>(remaining);
+                return parse_ubjson_typed_run<std::int64_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'u':
-                return parse_ubjson_typed_run<std::uint16_t>(remaining);
+                return parse_ubjson_typed_run<std::uint16_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'm':
-                return parse_ubjson_typed_run<std::uint32_t>(remaining);
+                return parse_ubjson_typed_run<std::uint32_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'M':
-                return parse_ubjson_typed_run<std::uint64_t>(remaining);
+                return parse_ubjson_typed_run<std::uint64_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'd':
-                return parse_ubjson_typed_run<float>(remaining);
+                return parse_ubjson_typed_run<float>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'D':
-                return parse_ubjson_typed_run<double>(remaining);
+                return parse_ubjson_typed_run<double>(remaining, std::integral_constant<bool, adapter_buffer> {});
             default:
                 return true;
         }
@@ -23566,8 +23699,37 @@ class binary_reader
         return true;
     }
 
+    /// input from the buffer of a stream or file (see @ref adapter_buffer):
+    /// every value is consumed before it is passed on
     template<typename NumberType>
-    bool parse_ubjson_typed_run(std::size_t& remaining)
+    bool parse_ubjson_typed_run(std::size_t& remaining, std::true_type /*adapter_buffer*/)
+    {
+        constexpr std::size_t size = sizeof(NumberType);
+        // UBJSON stores numbers big-endian, BJData little-endian
+        const bool swap = is_little_endian != (input_format == input_format_t::bjdata);
+        while (remaining != 0 && ia.bulk_remaining() >= size)
+        {
+            NumberType number{};
+            std::memcpy(&number, ia.bulk_data(), size);
+            if (swap)
+            {
+                byte_swap(number);
+            }
+            // get_number() does not change current
+            ia.bulk_skip(size);
+            chars_read += size;
+            --remaining;
+            if (JSON_HEDLEY_UNLIKELY(!emit_ubjson_number(number)))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// input from memory
+    template<typename NumberType>
+    bool parse_ubjson_typed_run(std::size_t& remaining, std::false_type /*adapter_buffer*/)
     {
         constexpr std::size_t size = sizeof(NumberType);
         const std::size_t count = (std::min)(remaining, ia.bulk_remaining() / size);

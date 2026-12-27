@@ -1818,6 +1818,15 @@ scan_number_done:
 
     void begin_token(std::false_type /*adapter_token*/) const noexcept {}
 
+    /// token-tracking adapter: the character that ended the previous token is
+    /// used now; a callback may have moved the input since it was read
+    void resume_from_current(std::true_type /*adapter_token*/)
+    {
+        ia.resume_from(current);
+    }
+
+    void resume_from_current(std::false_type /*adapter_token*/) const noexcept {}
+
     /// token-tracking adapter: the token starts with the current character
     void note_token_start_lazy(std::true_type /*adapter_token*/)
     {
@@ -1850,6 +1859,7 @@ scan_number_done:
         {
             // only reset the next_unget variable and work with current
             next_unget = false;
+            resume_from_current(std::integral_constant<bool, adapter_token> {});
         }
         else
         {
