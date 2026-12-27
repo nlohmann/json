@@ -2804,8 +2804,11 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint32_t, uint64_t
 #include <cstring> // memcpy
-#include <functional> // equal_to
-#include <string> // string
+#include <functional> // equal_to, less
+#include <iterator> // iterator_traits
+#include <map> // map
+#include <string> // char_traits, basic_string, string
+#include <type_traits> // false_type, integral_constant, is_same, true_type
 #include <utility> // move, pair, swap
 #include <vector> // vector
 
@@ -3790,6 +3793,34 @@ class view_side
     View m_view;
 };
 
+/// whether the members of an object type are in the order of key_less() already: a std::map of standard strings
+/// with the default comparator
+template<typename ObjectType>
+struct is_sorted_by_bytes : std::false_type {};
+
+template<typename CharAlloc, typename V, typename Compare, typename A>
+struct is_sorted_by_bytes<std::map<std::basic_string<char, std::char_traits<char>, CharAlloc>, V, Compare, A>>
+    : std::integral_constant < bool, std::is_same<Compare, std::less<void>>::value || std::is_same<Compare, std::less<std::basic_string<char, std::char_traits<char>, CharAlloc>>>::value > {}; // NOLINT(modernize-use-transparent-functors): names the comparator to detect
+
+/// sort the members from first on by key, if they are not sorted yet
+template<typename Iterator>
+void sort_members(Iterator first, Iterator last, std::false_type /*sorted by bytes*/)
+{
+    using entry = typename std::iterator_traits<Iterator>::value_type;
+    const auto less = [](const entry & a, const entry & b)
+    {
+        return key_less(a.first, b.first);
+    };
+    if (!std::is_sorted(first, last, less))
+    {
+        std::sort(first, last, less);
+    }
+}
+
+template<typename Iterator>
+void sort_members(Iterator /*first*/, Iterator /*last*/, std::true_type /*sorted by bytes*/) noexcept
+{}
+
 /// the other side of a comparison: a basic_json value
 template<typename BasicJsonType, typename StringView>
 class json_side
@@ -3887,15 +3918,7 @@ class json_side
         }
         if (!ordered)
         {
-            const auto less = [](const std::pair<string_view_t, json_side>& a, const std::pair<string_view_t, json_side>& b)
-            {
-                return key_less(a.first, b.first);
-            };
-            const auto first = out.begin() + static_cast<std::ptrdiff_t>(base);
-            if (!std::is_sorted(first, out.end(), less))
-            {
-                std::sort(first, out.end(), less);
-            }
+            sort_members(out.begin() + static_cast<std::ptrdiff_t>(base), out.end(), is_sorted_by_bytes<typename BasicJsonType::object_t> {});
         }
         return true;
     }

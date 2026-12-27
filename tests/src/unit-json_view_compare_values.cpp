@@ -15,6 +15,7 @@ using nlohmann::json_document;
 #include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 // These tests were split off unit-json_view_compare.cpp, whose object file got
 // too large for the MinGW assembler ("file too big").
@@ -80,4 +81,59 @@ TEST_CASE("json_view comparison of differing values")
         CHECK(d.root() != other);
         CHECK(other != d.root());
     }
+}
+
+TEST_CASE("json_view comparison: the order of the members of a std::map")
+{
+    // the members of a json are in the order the comparison needs already, but
+    // only with the comparators of strings; the keys here are ordered in
+    // another way if characters are signed, or if the length counts first
+    using descending_json = nlohmann::basic_json<descending_object>;
+    using descending_document = nlohmann::basic_json_document<descending_json>;
+
+    const std::vector<std::string> keys =
+    {
+        "", "a", "aa", "ab", "b", "B", "~", "\x7F", "\xC3\xA9", "\xF0\x9F\x98\x80", std::string("a\0", 2), std::string("a\0b", 3),
+        "abcdefgh", "abcdefgh\xC3\xA9", "abcdefghi", "0", "10", "9"
+    };
+    std::string mismatches;
+    for (std::size_t skipped = 0; skipped <= keys.size(); ++skipped)
+    {
+        json j = json::object();
+        descending_json descending = descending_json::object();
+        std::string text = "{";
+        for (std::size_t i = 0; i < keys.size(); ++i)
+        {
+            // (in the document in the order of the list)
+            if (i != skipped)
+            {
+                text += (text.size() > 1 ? "," : "") + json(keys[i]).dump() + ":[" + std::to_string(i) + "]";
+                j[keys[i]] = {i};
+                descending[keys[i]] = {i};
+            }
+        }
+        text += "}";
+        const json_document d = json_document::parse(text);
+        const descending_document e = descending_document::parse(text);
+        if (d.root() != j || j != d.root() || e.root() != descending || descending != e.root())
+        {
+            mismatches += std::to_string(skipped) + " ";
+        }
+        // one value differs
+        for (std::size_t i = 0; i < keys.size(); ++i)
+        {
+            if (i != skipped)
+            {
+                j[keys[i]] = 0;
+                descending[keys[i]] = 0;
+                if (d.root() == j || e.root() == descending)
+                {
+                    mismatches += std::to_string(skipped) + "/" + std::to_string(i) + " ";
+                }
+                j[keys[i]] = {i};
+                descending[keys[i]] = {i};
+            }
+        }
+    }
+    CHECK(mismatches.empty());
 }
