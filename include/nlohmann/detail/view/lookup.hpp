@@ -84,35 +84,16 @@ class short_key
     std::uint64_t m_b = 0;
 };
 
-/// the key node of the first member of an object with the given key, or
-/// nullptr (the search stops at the first match; materialize() and parse()
-/// keep the last value of a duplicate key instead); most keys are rejected by
-/// their length, from the index alone
+/// find_member() for keys of up to 16 bytes in objects without an index
 template<bool Editable>
-const node* find_member(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
+NLOHMANN_VIEW_NOINLINE const node* find_member_short(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
 {
     using nav = navigation<Editable>;
-    if (NLOHMANN_VIEW_UNLIKELY(object->extra != 0) && (!nav::editable() || (object->flags & node_flags::moved) == 0))
-    {
-        return find_indexed(d, object, key, n); // a large object (whose members have not been edited)
-    }
     const node* const end = nav::end(d, object);
-    const auto* const k = reinterpret_cast<const unsigned char*>(key); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-    if (NLOHMANN_VIEW_LIKELY(n <= 16))
-    {
-        const short_key probe(k, n);
-        for (const node* m = nav::first(d, object); m != end; m = document_data::after(m + 1))
-        {
-            if (m->len == n && probe.matches(reinterpret_cast<const unsigned char*>(d.str(*m)))) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-            {
-                return m;
-            }
-        }
-        return nullptr;
-    }
+    const short_key probe(reinterpret_cast<const unsigned char*>(key), n); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
     for (const node* m = nav::first(d, object); m != end; m = document_data::after(m + 1))
     {
-        if (d.key_equals(*m, key, n))
+        if (m->len == n && probe.matches(reinterpret_cast<const unsigned char*>(d.str(*m)))) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         {
             return m;
         }
@@ -120,12 +101,56 @@ const node* find_member(const document_data& d, const node* object, const char* 
     return nullptr;
 }
 
+/// find_member() for keys of more than 16 bytes in objects without an index
+template<bool Editable>
+NLOHMANN_VIEW_NOINLINE const node* find_member_long(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
+{
+    using nav = navigation<Editable>;
+    const node* const end = nav::end(d, object);
+    for (const node* m = nav::first(d, object); m != end; m = document_data::after(m + 1))
+    {
+        if (m->len == n && std::memcmp(d.str(*m), key, n) == 0)
+        {
+            return m;
+        }
+    }
+    return nullptr;
+}
+
+/// the key node of the first member of an object with the given key, or
+/// nullptr (the search stops at the first match; materialize() and parse()
+/// keep the last value of a duplicate key instead); most keys are rejected by
+/// their length, from the index alone
+///
+/// The searches are functions of their own, so that no path saves registers for
+/// another one: only the comparison of long keys calls a function (memcmp).
+/// The choice between them is made where the lookup is written: there, the length
+/// of a key is often a constant.
+template<bool Editable>
+NLOHMANN_VIEW_ALWAYS_INLINE const node* find_member(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
+{
+    using nav = navigation<Editable>;
+    if (NLOHMANN_VIEW_UNLIKELY(object->extra != 0) && (!nav::editable() || (object->flags & node_flags::moved) == 0))
+    {
+        return find_indexed(d, object, key, n); // a large object (whose members have not been edited)
+    }
+    return NLOHMANN_VIEW_LIKELY(n <= 16) ? find_member_short<Editable>(d, object, key, n) : find_member_long<Editable>(d, object, key, n);
+}
+
+/// find_member() as a function: for edited documents, and where the lookup is
+/// not all there is to do
+template<bool Editable>
+NLOHMANN_VIEW_NOINLINE const node* find_member_call(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
+{
+    return find_member<Editable>(d, object, key, n);
+}
+
 /// the number of members of an object with this key (duplicates included)
 template<bool Editable>
 std::size_t count_members(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
 {
     using nav = navigation<Editable>;
-    const node* const first = find_member<Editable>(d, object, key, n);
+    const node* const first = find_member_call<Editable>(d, object, key, n);
     if (first == nullptr)
     {
         return 0;
