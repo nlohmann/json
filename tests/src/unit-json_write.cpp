@@ -191,6 +191,30 @@ enum class Color
 };
 NLOHMANN_JSON_ENUM(Color, (Color::red, "red"), (Color::green, "green"))
 
+// an enum with mapped values of all types
+enum class Mapped
+{
+    text,
+    escaped,
+    number,
+    real,
+    nothing,
+    yes,
+    list,
+    members,
+    unmapped
+};
+NLOHMANN_JSON_ENUM(Mapped, (Mapped::text, "text"), (Mapped::escaped, "\"\n\xC3\xA9"), (Mapped::number, -1), (Mapped::real, 0.1),
+                   (Mapped::nothing, nullptr), (Mapped::yes, true), (Mapped::list, nlohmann::json({1, "two"})),
+(Mapped::members, nlohmann::json({{"k", "v"}})))
+struct MappedMembers
+{
+    Mapped a = Mapped::text;
+    Mapped b = Mapped::number;
+    Mapped c = Mapped::list;
+};
+NLOHMANN_JSON_TYPE(MappedMembers, a, b, c)
+
 enum Plain // NOLINT(cppcoreguidelines-use-enum-class) unscoped on purpose
 {
     p0,
@@ -469,6 +493,27 @@ TEST_CASE("write() chooses a path for each type")
     CHECK(kind_of<std::optional<int>>::value == write_kind::optional);
     CHECK(kind_of<std::string_view>::value == write_kind::string);
 #endif
+}
+
+TEST_CASE_TEMPLATE("write() with enums that are not mapped to strings", Json, nlohmann::json, nlohmann::ordered_json)
+{
+    using json_write_test::Mapped;
+    using json_write_test::MappedMembers;
+    using json_write_test::written;
+    const std::vector<Mapped> all =
+    {
+        Mapped::text, Mapped::escaped, Mapped::number, Mapped::real, Mapped::nothing, Mapped::yes, Mapped::list, Mapped::members, Mapped::unmapped
+    };
+    CHECK(Json::write(all) == Json(all).dump());
+    for (const auto e : all)
+    {
+        CHECK(Json::write(e) == Json(e).dump());
+        MappedMembers members;
+        members.a = e;
+        CHECK(written<Json>(members) == Json(members).dump());
+    }
+    CHECK(Json::write(Mapped::number) == "-1");
+    CHECK(Json::write(Mapped::list) == R"([1,"two"])");
 }
 
 TEST_CASE("write() with other number types writes what dump() writes")

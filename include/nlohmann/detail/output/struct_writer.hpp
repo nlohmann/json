@@ -356,6 +356,14 @@ class basic_json_writer
         c.done();
     }
 
+    /// write a string as it is in a basic_json value (whatever conversion the string type has)
+    void json_string(const string_t& s)
+    {
+        cursor c(*this);
+        c.json_string(s, std::is_same<string_t, std::string>());
+        c.done();
+    }
+
 private:
     /// a sequence of sequences, with a cursor of its own (see cursor::sequence())
     template<typename T>
