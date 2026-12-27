@@ -392,7 +392,7 @@ done:
             uchar c = current(p, e);
             if (JSON_HEDLEY_LIKELY(c == ','))
             {
-                p = skip_window_whitespace(p + 1, e);
+                p = skip_separator_whitespace(p + 1, e);
             }
             else if (JSON_HEDLEY_LIKELY(c == (in_object ? '}' : ']')))
             {
@@ -437,7 +437,7 @@ done:
                     ++p;
                     mark = p;
                     stop = window_stop::value;
-                    p = skip_window_whitespace(p, e);
+                    p = skip_separator_whitespace(p, e);
                     token = p;
                 }
 
@@ -609,6 +609,21 @@ done:
     JSON_HEDLEY_ALWAYS_INLINE const uchar* skip_window_whitespace(const uchar* p, const uchar* e) noexcept
     {
         return JSON_HEDLEY_UNLIKELY(current(p, e) <= ' ') ? skip_counted_whitespace(p, e) : p;
+    }
+
+    /// skip_window_whitespace() after a comma or colon, where a single space is common
+    JSON_HEDLEY_ALWAYS_INLINE const uchar* skip_separator_whitespace(const uchar* p, const uchar* e) noexcept
+    {
+        const uchar c = current(p, e);
+        if (JSON_HEDLEY_LIKELY(c > ' '))
+        {
+            return p;
+        }
+        if (c == ' ' && e - p >= 2 && p[1] > ' ')
+        {
+            return p + 1;
+        }
+        return skip_counted_whitespace(p, e);
     }
 
     /// skip_whitespace() that also counts the newlines. They are only counted
