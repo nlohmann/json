@@ -58,6 +58,63 @@ std::string nested_objects(const std::size_t depth, const int variant)
 }
 } // namespace
 
+TEST_CASE_TEMPLATE("push_back() and operator+= of a key and a value to an object", Json, json, nlohmann::ordered_json)
+{
+    // key and value may be parts of the object itself, and a member that
+    // exists already is not changed
+    const Json value = Json::parse(R"({"b":"a string that is longer than a short string","a":[1,{"x":"a"}],"name":"new"})");
+
+    Json j = value;
+    for (int i = 0; i < 20; ++i)
+    {
+        // (an object in a vector has to grow)
+        j.push_back({"n" + std::to_string(i), i});
+        CHECK(j.size() == value.size() + static_cast<std::size_t>(i) + 1);
+        CHECK(j["n" + std::to_string(i)] == i);
+    }
+
+    for (const char* const key :
+            {
+                "new", "b"
+            })
+    {
+        CAPTURE(key)
+        const bool is_new = !value.contains(key);
+        for (const char* const path :
+                {
+                    "", "/a", "/a/1/x", "/b"
+                })
+        {
+            CAPTURE(path)
+            const typename Json::json_pointer pointer(path);
+            Json expected = value;
+            if (is_new)
+            {
+                expected[key] = value.at(pointer);
+            }
+            j = value;
+            j.push_back({key, j.at(pointer)});
+            CHECK((j == expected));
+            // (a constant is not copied on the way)
+            j = value;
+            const Json& constant = j;
+            j.push_back({key, constant.at(pointer)});
+            CHECK((j == expected));
+            j = value;
+            j += {key, constant.at(pointer)};
+            CHECK((j == expected));
+        }
+    }
+
+    // the key is a value of the object
+    j = value;
+    const Json& name = j["name"];
+    j.push_back({name, name});
+    CHECK(j["new"] == "new");
+    CHECK(j["name"] == "new");
+    CHECK(j.size() == value.size() + 1);
+}
+
 TEST_CASE("modifiers")
 {
     SECTION("clear()")

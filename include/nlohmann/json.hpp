@@ -5072,9 +5072,13 @@ public:
     {
         if (is_object() && init.size() == 2 && (*init.begin())->is_string())
         {
-            basic_json&& key = init.begin()->moved_or_copied();
-            push_back(typename object_t::value_type(
-                          std::move(key.get_ref<string_t&>()), (init.begin() + 1)->moved_or_copied()));
+            // emplace(), as push_back(value_type) would copy key and value again;
+            // both are taken first, as they may refer to this object
+            basic_json key = init.begin()->moved_or_copied();
+            basic_json value = (init.begin() + 1)->moved_or_copied();
+            const auto old_capacity = container_capacity();
+            auto res = m_data.m_value.object->emplace(std::move(key.get_ref<string_t&>()), std::move(value));
+            set_parent_after_insert(res.first->second, old_capacity);
         }
         else
         {
