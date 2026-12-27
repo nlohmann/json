@@ -19574,7 +19574,13 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
         diagnostic_positions::set_container_start(*ref_stack.back(), m_lexer_ref);
 #endif
 
-        return check_container_size(*this, len, "object", ref_stack.back());
+        if (JSON_HEDLEY_UNLIKELY(!check_container_size(*this, len, "object", ref_stack.back())))
+        {
+            return false;
+        }
+
+        reserve_members(*ref_stack.back()->m_data.m_value.object, len, std::integral_constant<bool, indexed_keys> {});
+        return true;
     }
 
     bool key(string_t& val)
@@ -19688,6 +19694,22 @@ class json_sax_dom_binary_parser : public json_sax_dom_error_state
 
         return object_element;
     }
+
+    /// An object in a vector of members would grow (and copy its keys) again
+    /// and again: reserve the announced number of members. A member is larger
+    /// than an element of an array and counts as that many elements, so the
+    /// memory reserved for an object has the bound of reserve_count(), too.
+    void reserve_members(object_t& obj, const std::size_t len, std::true_type /*indexed*/)
+    {
+        constexpr std::size_t elements_per_member = (sizeof(typename object_t::value_type) + sizeof(BasicJsonType) - 1) / sizeof(BasicJsonType);
+        if (len != detail::unknown_size())
+        {
+            const std::size_t count = (std::min)(len, reserve_cap() / elements_per_member);
+            reserve_array_capped(obj, reserve_count(count * elements_per_member) / elements_per_member, priority_tag<1> {});
+        }
+    }
+
+    static void reserve_members(object_t& /*obj*/, const std::size_t /*len*/, std::false_type /*indexed*/) noexcept {}
 
     /// open an entry of the key index stack for the object that starts
     void push_key_index(std::true_type /*indexed*/)

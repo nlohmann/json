@@ -682,6 +682,101 @@ TEST_CASE("ordered_json from binary formats with many keys")
                   "json keeps the plain binary parser");
 }
 
+TEST_CASE("ordered_json from binary formats with objects of announced sizes")
+{
+    SECTION("the value does not depend on the size")
+    {
+        // sizes around the number of members from which on keys are looked up
+        // in an index (64) and the number for which memory is reserved at once
+        for (const int size :
+                {
+                    0, 1, 2, 3, 23, 24, 63, 64, 65, 255, 256, 5461, 5462
+                })
+        {
+            CAPTURE(size)
+            ordered_json object = ordered_json::object();
+            for (int i = 0; i < size; ++i)
+            {
+                object.push_back({"k" + std::to_string((i * 7919) % 100003), i});
+            }
+            // objects in an object, one behind the other
+            const ordered_json j = {{"z", object}, {"a", {1, object, ordered_json::object()}}, {"b", {{"c", object}}}};
+            const std::string expected = j.dump();
+            CHECK(ordered_json::from_cbor(ordered_json::to_cbor(j)).dump() == expected);
+            CHECK(ordered_json::from_msgpack(ordered_json::to_msgpack(j)).dump() == expected);
+            CHECK(ordered_json::from_ubjson(ordered_json::to_ubjson(j, true)).dump() == expected);
+            CHECK(ordered_json::from_ubjson(ordered_json::to_ubjson(j)).dump() == expected);
+            CHECK(ordered_json::from_bjdata(ordered_json::to_bjdata(j, true)).dump() == expected);
+        }
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    SECTION("sizes that are larger than the input")
+    {
+        const std::vector<std::vector<std::uint8_t>> headers =
+        {
+            {0xA2}, {0xB8, 0xFF}, {0xB9, 0xFF, 0xFF}, {0xBA, 0x00, 0xFF, 0xFF, 0xFF}, {0xBA, 0xFF, 0xFF, 0xFF, 0xFF},
+            {0xBB, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00}, {0xBB, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF},
+            {0xBB, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
+        };
+        const auto message = [](const std::function<void()>& read)
+        {
+            try
+            {
+                read();
+            }
+            catch (const nlohmann::detail::exception& e)
+            {
+                return std::string(e.what()); // NOLINT(modernize-return-braced-init-list)
+            }
+            return std::string("no exception"); // NOLINT(modernize-return-braced-init-list)
+        };
+        for (const auto& header : headers)
+        {
+            CAPTURE(header)
+            // a map in a map, with one member each
+            std::vector<std::uint8_t> input = header;
+            input.insert(input.end(), {0x61, 'a'});
+            input.insert(input.end(), header.begin(), header.end());
+            input.insert(input.end(), {0x61, 'b', 0x01});
+
+            const std::string expected = message([&]()
+            {
+                const auto value = nlohmann::json::from_cbor(input);
+                static_cast<void>(value);
+            });
+            CHECK(expected != "no exception");
+            CHECK(message([&]()
+            {
+                const auto value = ordered_json::from_cbor(input);
+                static_cast<void>(value);
+            }) == expected);
+            CHECK(ordered_json::from_cbor(input, true, false).is_discarded());
+        }
+    }
+#endif
+
+    SECTION("many open objects that announce many members")
+    {
+        // memory for all announced members would be several gigabytes
+        std::vector<std::uint8_t> input;
+        for (int i = 0; i < 20000; ++i)
+        {
+            input.insert(input.end(), {0xB9, 0x3F, 0xFF, 0x61, 'a'});
+        }
+        CHECK(ordered_json::from_cbor(input, true, false).is_discarded());
+    }
+
+    SECTION("fewer members than announced, because keys repeat")
+    {
+        const std::vector<std::uint8_t> input = {0xA5, 0x61, 'b', 0x01, 0x61, 'a', 0x02, 0x61, 'b', 0x03, 0x61, 'c', 0x04, 0x61, 'a', 0x05};
+        ordered_json j = ordered_json::from_cbor(input);
+        CHECK(j.dump() == R"({"b":3,"a":5,"c":4})");
+        j["d"] = 6;
+        CHECK(j.dump() == R"({"b":3,"a":5,"c":4,"d":6})");
+    }
+}
+
 TEST_CASE("JSON pointers on ordered_json")
 {
     using pointer = ordered_json::json_pointer;
