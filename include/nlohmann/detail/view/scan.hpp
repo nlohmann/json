@@ -273,9 +273,10 @@ NLOHMANN_VIEW_ALWAYS_INLINE std::uint64_t parse_upto8(const unsigned char* p, un
 {
     if (NLOHMANN_VIEW_LIKELY(limit - p >= 8))
     {
-        // move the k digits to the top and pad the vacated low bytes with '0'
+        // move the k digits to the top; the zero bytes below them count as the digit '0', as parse_eight_digits()
+        // takes the low four bits of each byte
         const unsigned shift = 8 * (8 - k);
-        return parse_eight_digits((read_eight_bytes(p) << shift) | (0x3030303030303030u >> (8 * k)));
+        return parse_eight_digits(read_eight_bytes(p) << shift);
     }
     std::uint64_t v = 0;
     for (unsigned i = 0; i < k; ++i)
