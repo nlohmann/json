@@ -258,6 +258,7 @@ TEST_CASE("deserialization")
             is2.exceptions(std::ios::failbit | std::ios::badbit | std::ios::eofbit);
             CHECK_THROWS_AS(_ = json::parse(is2), std::ios_base::failure&);
 
+#if !defined(JSON_NOEXCEPTION)
             // the destructor clears failbit, and that clear() call throws as
             // well, because eofbit remains set
             std::istringstream is3("1");
@@ -265,6 +266,7 @@ TEST_CASE("deserialization")
             is3.exceptions(std::ios::eofbit);
             CHECK_THROWS_AS(_ = json::parse(is3), std::ios_base::failure&);
             CHECK(is3.rdstate() == std::ios::eofbit);
+#endif
         }
 
         SECTION("stream without a streambuf (issue #5646)")

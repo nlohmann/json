@@ -108,6 +108,7 @@ class chunked_streambuf : public std::streambuf
     std::size_t m_chunk_size;
 };
 
+#if !defined(JSON_NOEXCEPTION)
 // A streambuf without a get area that throws when it is asked for (peek) or
 // steps over (consume) the character at a given position.
 class throwing_streambuf : public std::streambuf
@@ -147,6 +148,7 @@ class throwing_streambuf : public std::streambuf
     std::size_t m_consume_error;
     std::size_t m_pos = 0;
 };
+#endif
 
 // read the characters that are left in a stream
 std::string remaining(std::istream& is)
@@ -331,6 +333,7 @@ TEST_CASE("JSON_PRECISE_STREAM_POSITION")
         CHECK_THROWS_AS(_ = json::parse(is2), std::ios_base::failure&);
     }
 
+#if !defined(JSON_NOEXCEPTION)
     SECTION("streambuf that throws")
     {
         const std::string input = "[1,2]";
@@ -361,6 +364,7 @@ TEST_CASE("JSON_PRECISE_STREAM_POSITION")
         CHECK(j == json({1, 2}));
         CHECK(buf.consumed() == input.size() - 1);
     }
+#endif
 
     SECTION("stream without a streambuf (issue #5646)")
     {
