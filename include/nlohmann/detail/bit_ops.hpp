@@ -317,6 +317,19 @@ JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_word(const char* p, std::size_t n)
         };
         return (load4(p) << 32u) | ((load4(p + n - 4) << (8u * (8u - n))) & 0xFFFFFFFFu);
     }
+#if JSON_LITTLE_ENDIAN_TARGET
+    if (n >= 2)
+    {
+        // two overlapping loads of two bytes
+        const auto load2 = [](const char* q)
+        {
+            std::uint16_t v = 0;
+            std::memcpy(&v, q, sizeof(v));
+            return static_cast<std::uint64_t>(static_cast<std::uint16_t>((v << 8u) | (v >> 8u)));
+        };
+        return (load2(p) << 48u) | (load2(p + n - 2) << (8u * (8u - n)));
+    }
+#endif
     return n == 0 ? 0 : (byte(0) | byte(n / 2) | byte(n - 1));
 }
 
@@ -325,6 +338,13 @@ JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_word(const char* p, std::size_t n)
 class c_string_key
 {
   public:
+    /// from this length on, searching for a literal by words is faster than comparing texts
+#if defined(__clang__)
+    static constexpr std::size_t min_length = 4;
+#else
+    static constexpr std::size_t min_length = 2;
+#endif
+
     explicit c_string_key(const char* s) noexcept
         : text(s), size(s != nullptr ? std::strlen(s) : 0), word(first_word(s, size))
     {}

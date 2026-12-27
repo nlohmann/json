@@ -3683,10 +3683,11 @@ public:
         // C strings are searched for by words in the default object type; with
         // libc++, searching for a C string is slower than for a key
         using key_decay_t = typename std::decay<KeyType>::type;
-        return j.m_data.m_value.object->find(search_key(lookup_key(std::forward<KeyType>(key)), std::integral_constant < bool,
-                                             (std::is_same<key_decay_t, const char*>::value || std::is_same<key_decay_t, char*>::value)
-                                             && std::is_same<StringType, std::string>::value
-                                             && std::is_same<object_t, standard_object_t>::value > {}));
+        return find_by_words(*j.m_data.m_value.object, lookup_key(std::forward<KeyType>(key)), std::integral_constant < bool,
+                             (std::is_same<key_decay_t, const char*>::value || std::is_same<key_decay_t, char*>::value)
+                             && !is_short_literal<KeyType>::value
+                             && std::is_same<StringType, std::string>::value
+                             && std::is_same<object_t, standard_object_t>::value > {});
 #else
         return j.m_data.m_value.object->find(lookup_key(std::forward<KeyType>(key)));
 #endif
@@ -3700,10 +3701,10 @@ public:
     -> decltype(j.m_data.m_value.object->find(token))
     {
 #if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup) && !defined(__clang__)
-        return j.m_data.m_value.object->find(search_key(token, std::integral_constant < bool,
-                                             std::is_same<TokenType, std::string>::value
-                                             && std::is_same<StringType, std::string>::value
-                                             && std::is_same<object_t, standard_object_t>::value > {}));
+        return find_by_words(*j.m_data.m_value.object, token, std::integral_constant < bool,
+                             std::is_same<TokenType, std::string>::value
+                             && std::is_same<StringType, std::string>::value
+                             && std::is_same<object_t, standard_object_t>::value > {});
 #else
         return j.m_data.m_value.object->find(token);
 #endif
@@ -3758,20 +3759,26 @@ public:
 #endif
 
 #if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup)
-    static detail::c_string_key search_key(const char* key, std::true_type /*C string*/) noexcept
-    {
-        return detail::c_string_key(key);
-    }
-
-    static detail::c_string_key search_key(const std::string& key, std::true_type /*reference token*/) noexcept
-    {
-        return detail::c_string_key(key);
-    }
-
+    /// @brief whether a key is a literal of so few characters that the compilers
+    ///        inline its comparison well: searching by words would be slower
     template<typename KeyType>
-    static KeyType && search_key(KeyType && key, std::false_type /*other key*/) noexcept
+    using is_short_literal = std::integral_constant < bool,
+          std::is_array<typename std::remove_reference<KeyType>::type>::value
+          && (std::extent<typename std::remove_reference<KeyType>::type>::value <= detail::c_string_key::min_length) >;
+
+    /// @brief search the default object type for a C string or std::string by words
+    template<typename Object, typename KeyType>
+    static auto find_by_words(Object& object, const KeyType& key, std::true_type /*text*/)
+    -> decltype(object.find(key))
     {
-        return std::forward<KeyType>(key);
+        return object.find(detail::c_string_key(key));
+    }
+
+    template<typename Object, typename KeyType>
+    static auto find_by_words(Object& object, KeyType&& key, std::false_type /*other key*/)
+    -> decltype(object.find(std::forward<KeyType>(key)))
+    {
+        return object.find(std::forward<KeyType>(key));
     }
 #endif
 

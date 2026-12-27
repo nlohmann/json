@@ -2247,3 +2247,34 @@ TEST_CASE("text keys around the length of a short string")
     CHECK(!cj.contains(std::string_view("k\0", 2)));
 #endif
 }
+
+TEST_CASE("lookups of literals of one to five characters")
+{
+    // the shortest literals are searched in another way than longer ones
+    const nlohmann::json j = {{"a", 1}, {"ab", 2}, {"abc", 3}, {"abcd", 4}, {"abcde", 5}, {"b", 6}, {"", 7}};
+
+    CHECK(j.at("a") == 1);
+    CHECK(j.at("ab") == 2);
+    CHECK(j.at("abc") == 3);
+    CHECK(j.at("abcd") == 4);
+    CHECK(j.at("abcde") == 5);
+    CHECK(j.at("") == 7);
+    CHECK(j["b"] == 6);
+    CHECK(j["ab"] == 2);
+    CHECK(j.value("abc", 0) == 3);
+    CHECK(j.value("b", 0) == 6);
+    CHECK(j.contains("a"));
+    CHECK(j.contains("abcde"));
+
+    CHECK(j.find("c") == j.end());
+    CHECK(j.find("aa") == j.end());
+    CHECK(j.find("abd") == j.end());
+    CHECK(j.find("abcc") == j.end());
+    CHECK_FALSE(j.contains("abcdd"));
+    CHECK(j.value("c", 0) == 0);
+
+    // an array that is longer than its text
+    const char buffer[4] = {'a', '\0', 'c', '\0'}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    CHECK(j.at(buffer) == 1);
+    CHECK(j.contains(buffer));
+}
