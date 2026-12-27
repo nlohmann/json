@@ -46965,9 +46965,16 @@ public:
                 // Only recurse when the existing value is itself an object.
                 // Otherwise overwrite, matching the documented "all other values
                 // are overwritten as usual" behavior (see #5402).
-                if (it2 != m_data.m_value.object->end() && it2->second.is_object())
+                if (it2 != m_data.m_value.object->end())
                 {
-                    it2->second.update_members(it.value().begin(), it.value().end(), true, depth + 1);
+                    if (it2->second.is_object())
+                    {
+                        it2->second.update_members(it.value().begin(), it.value().end(), true, depth + 1);
+                    }
+                    else
+                    {
+                        it2->second = std::move(it.value());
+                    }
                     continue;
                 }
             }
@@ -47012,10 +47019,15 @@ public:
             if (first.value().is_object())
             {
                 const auto it2 = target->m_data.m_value.object->find(first.key());
-                if (it2 != target->m_data.m_value.object->end() && it2->second.is_object())
+                if (it2 != target->m_data.m_value.object->end())
                 {
                     basic_json& source = first.value();
                     ++first;
+                    if (!it2->second.is_object())
+                    {
+                        it2->second = std::move(source);
+                        continue;
+                    }
                     stack.emplace_back(target, first, last);
                     target = &it2->second;
                     first = source.begin();
@@ -49231,7 +49243,7 @@ public:
         /// target, or nullptr if target has no such key; `index` is the next
         std::vector<const basic_json*> target_values{}; // NOLINT(readability-redundant-member-init)
         /// objects: the members only target has, in target's order
-        std::vector<const_iterator> added{}; // NOLINT(readability-redundant-member-init)
+        std::vector<typename object_t::const_iterator> added{}; // NOLINT(readability-redundant-member-init)
     };
 
     // The operations of a diff are built by the functions below rather than
@@ -49241,7 +49253,7 @@ public:
     // once per nesting level, that made every level cost kilobytes of stack.
 
     /// @brief append an operation @a op for @a path to @a result, with @a value if it is not null
-    static void diff_operation(basic_json& result, const char* op, const string_t& path, const basic_json* value)
+    static void diff_operation(basic_json& result, const char* op, string_t path, const basic_json* value)
     {
         // the keys are distinct and in the order of std::map; the members are
         // added without looking them up
@@ -49249,7 +49261,7 @@ public:
         auto& members = *entry.m_data.m_value.object;
         auto hint = members.end();
         json_pointer::add_flattened(members, hint, string_t("op"), string_t(op), detail::priority_tag<2> {});
-        json_pointer::add_flattened(members, hint, string_t("path"), path, detail::priority_tag<2> {});
+        json_pointer::add_flattened(members, hint, string_t("path"), std::move(path), detail::priority_tag<2> {});
         if (value != nullptr)
         {
             json_pointer::add_flattened(members, hint, string_t("value"), *value, detail::priority_tag<2> {});
@@ -49265,15 +49277,15 @@ public:
     }
 
     /// @brief append a "remove" operation for @a path to @a result
-    static void diff_remove(basic_json& result, const string_t& path)
+    static void diff_remove(basic_json& result, string_t path)
     {
-        diff_operation(result, "remove", path, nullptr);
+        diff_operation(result, "remove", std::move(path), nullptr);
     }
 
     /// @brief append an "add" operation for @a path with @a value to @a result
-    static void diff_add(basic_json& result, const string_t& path, const basic_json& value)
+    static void diff_add(basic_json& result, string_t path, const basic_json& value)
     {
-        diff_operation(result, "add", path, &value);
+        diff_operation(result, "add", std::move(path), &value);
     }
 
     /// @brief the values in the target of the members of a source object, for the
@@ -49372,31 +49384,34 @@ public:
     static void diff_array_tails(basic_json& result, const basic_json& source, const basic_json& target,
                                  const string_t& path, const std::size_t index)
     {
+        const auto& target_array = *target.m_data.m_value.array;
+        const std::size_t source_size = source.m_data.m_value.array->size();
+
         // remove my remaining elements, highest index first; appending
         // in that order avoids the quadratic reinsertion done before
-        for (std::size_t j = source.size(); j > index; --j)
+        for (std::size_t j = source_size; j > index; --j)
         {
             diff_remove(result, diff_index_path(path, j - 1));
         }
 
         // add other remaining elements
-        if (source.size() < target.size())
+        if (source_size < target_array.size())
         {
             string_t tail_path = path;
             tail_path.append("/-", 2);
-            for (std::size_t i = source.size(); i < target.size(); ++i)
+            for (std::size_t i = source_size; i < target_array.size(); ++i)
             {
-                diff_add(result, tail_path, target[i]);
+                diff_add(result, tail_path, target_array[i]);
             }
         }
     }
 
     /// @brief appends the "add" operations for the members @a added to @a result
-    static void diff_added(basic_json& result, const std::vector<const_iterator>& added, const string_t& path)
+    static void diff_added(basic_json& result, const std::vector<typename object_t::const_iterator>& added, const string_t& path)
     {
         for (const auto& it : added)
         {
-            diff_add(result, diff_key_path(path, it.key()), it.value());
+            diff_add(result, diff_key_path(path, it->first), it->second);
         }
     }
 
@@ -49415,21 +49430,24 @@ public:
     template<typename TargetValues>
     static bool diff_object_keys(basic_json& result, const basic_json& source, const basic_json& target,
                                  const string_t& path, TargetValues& target_values,
-                                 std::vector<const_iterator>& added)
+                                 std::vector<typename object_t::const_iterator>& added)
     {
+        const auto& source_object = *source.m_data.m_value.object;
+        const auto& target_object = *target.m_data.m_value.object;
+
         // first pass: one lookup per source key
         // Objects of the same size usually have the same keys, in the same
         // order: walk them together as long as that holds, which takes no lookups.
-        target_values.reserve(source.size());
+        target_values.reserve(source_object.size());
         std::size_t common = 0;
-        bool together = source.size() == target.size();
-        for (auto it = source.cbegin(), partner = target.cbegin(); it != source.cend(); ++it)
+        bool together = source_object.size() == target_object.size();
+        for (auto it = source_object.cbegin(), partner = target_object.cbegin(); it != source_object.cend(); ++it)
         {
             if (together)
             {
-                if (it.key() == partner.key())
+                if (detail::strings_equal(it->first, partner->first))
                 {
-                    target_values.push_back(&partner.value());
+                    target_values.push_back(&partner->second);
                     ++common;
                     ++partner;
                     continue;
@@ -49437,10 +49455,10 @@ public:
                 together = false;
             }
 
-            const auto found = target.find(it.key());
-            if (found != target.cend())
+            const auto found = target_object.find(it->first);
+            if (found != target_object.cend())
             {
-                target_values.push_back(&found.value());
+                target_values.push_back(&found->second);
                 ++common;
             }
             else
@@ -49471,10 +49489,10 @@ public:
         {
             // walk the common keys of source in lockstep with target: a key
             // of target that is not the next one is either new or out of order
-            auto src = source.cbegin();
+            auto src = source_object.cbegin();
             std::size_t next = 0;
             bool seen_new = false;
-            for (auto it = target.cbegin(); it != target.cend() && fast_path; ++it)
+            for (auto it = target_object.cbegin(); it != target_object.cend() && fast_path; ++it)
             {
                 while (next < target_values.size() && target_values[next] == nullptr)
                 {
@@ -49482,14 +49500,14 @@ public:
                     ++next;
                 }
 
-                if (next < target_values.size() && src.key() == it.key())
+                if (next < target_values.size() && detail::strings_equal(src->first, it->first))
                 {
                     // a common key after a new one: new keys are no suffix
                     fast_path = !seen_new;
                     ++src;
                     ++next;
                 }
-                else if (source.find(it.key()) == source.cend())
+                else if (source_object.find(it->first) == source_object.cend())
                 {
                     seen_new = true;
                     added.push_back(it);
@@ -49501,11 +49519,11 @@ public:
                 }
             }
         }
-        else if (target.size() != common)
+        else if (target_object.size() != common)
         {
-            for (auto it = target.cbegin(); it != target.cend(); ++it)
+            for (auto it = target_object.cbegin(); it != target_object.cend(); ++it)
             {
-                if (source.find(it.key()) == source.cend())
+                if (source_object.find(it->first) == source_object.cend())
                 {
                     added.push_back(it);
                 }
@@ -49541,18 +49559,18 @@ public:
         // vector-backed insertion-ordered map when the key does
         // not already exist -- so removing a key and then adding
         // it moves it to the end, fixing its position.
-        for (auto it = source.cbegin(); it != source.cend(); ++it)
+        for (auto it = source_object.cbegin(); it != source_object.cend(); ++it)
         {
-            diff_remove(result, diff_key_path(path, it.key()));
+            diff_remove(result, diff_key_path(path, it->first));
         }
 
         // add every key that is either common (just removed
         // above) or brand new, in target's iteration order, so
         // that the final order after applying the patch matches
         // target exactly
-        for (auto it = target.cbegin(); it != target.cend(); ++it)
+        for (auto it = target_object.cbegin(); it != target_object.cend(); ++it)
         {
-            diff_add(result, diff_key_path(path, it.key()), it.value());
+            diff_add(result, diff_key_path(path, it->first), it->second);
         }
         return false;
     }
@@ -49573,8 +49591,9 @@ public:
     static void diff_recursively(basic_json& result, const basic_json& source, const basic_json& target,
                                  string_t& path, const std::size_t depth)
     {
-        // if the values are the same, there is nothing to do
-        if (source == target)
+        // if the values are the same, there is nothing to do; two arrays or two
+        // objects are compared part by part below, which finds that as well
+        if ((!source.is_structured() || !target.is_structured()) && source == target)
         {
             return;
         }
@@ -49582,8 +49601,9 @@ public:
         diff_unequal(result, source, target, path, depth);
     }
 
-    /// @brief @ref diff_recursively for values known to be unequal; callers
-    ///        compare first so they extend the path only for unequal ones
+    /// @brief @ref diff_recursively for values that are unequal, or both arrays
+    ///        or both objects; callers compare first so they extend the path
+    ///        only for unequal ones
     static void diff_unequal(basic_json& result, const basic_json& source, const basic_json& target,
                              string_t& path, const std::size_t depth)
     {
@@ -49609,17 +49629,19 @@ public:
 
         if (source.is_array())
         {
+            const auto& source_array = *source.m_data.m_value.array;
+            const auto& target_array = *target.m_data.m_value.array;
             const std::size_t path_length = path.size();
 
             // first pass: traverse common elements
             std::size_t i = 0;
-            while (i < source.size() && i < target.size())
+            while (i < source_array.size() && i < target_array.size())
             {
                 // recursive call to compare array values at index i
-                if (!(source[i] == target[i]))
+                if (!(source_array[i] == target_array[i]))
                 {
                     diff_append_index(path, i);
-                    diff_unequal(result, source[i], target[i], path, depth + 1);
+                    diff_unequal(result, source_array[i], target_array[i], path, depth + 1);
                     path.resize(path_length);
                 }
                 ++i;
@@ -49632,7 +49654,7 @@ public:
         else
         {
             diff_target_values target_values;
-            std::vector<const_iterator> added;
+            std::vector<typename object_t::const_iterator> added;
             if (diff_object_keys(result, source, target, path, target_values, added))
             {
                 // fast path: target_values holds, for every member of
@@ -49640,23 +49662,24 @@ public:
                 // lookup is needed. Deleted keys are interleaved here
                 // too, in source's original order, to match the
                 // historical (pre-reordering-aware) output order.
+                const auto& source_object = *source.m_data.m_value.object;
                 const std::size_t path_length = path.size();
                 std::size_t i = 0;
-                for (auto it = source.cbegin(); it != source.cend(); ++it, ++i)
+                for (auto it = source_object.cbegin(); it != source_object.cend(); ++it, ++i)
                 {
                     if (target_values[i] != nullptr)
                     {
-                        if (!(it.value() == *target_values[i]))
+                        if (!(it->second == *target_values[i]))
                         {
-                            diff_append_key(path, it.key());
-                            diff_unequal(result, it.value(), *target_values[i], path, depth + 1);
+                            diff_append_key(path, it->first);
+                            diff_unequal(result, it->second, *target_values[i], path, depth + 1);
                             path.resize(path_length);
                         }
                     }
                     else
                     {
                         // found a key that is not in target -> remove it
-                        diff_remove(result, diff_key_path(path, it.key()));
+                        diff_remove(result, diff_key_path(path, it->first));
                     }
                 }
 
@@ -49720,7 +49743,7 @@ public:
                 return;
             }
             std::vector<const basic_json*> target_values;
-            std::vector<const_iterator> added;
+            std::vector<typename object_t::const_iterator> added;
             if (diff_object_keys(result, s, t, current_path, target_values, added))
             {
                 // fast path: the frame walks source in lockstep with
@@ -49936,7 +49959,13 @@ public:
             return target;
         }
 
-        return merge_diff_recursively(source, target, 0);
+        basic_json result = merge_diff_recursively(source, target, 0);
+        if (result.is_null())
+        {
+            // no differences
+            result = object();
+        }
+        return result;
     }
 
   private:
@@ -49963,16 +49992,52 @@ public:
         basic_json patch;
     };
 
+    /// @brief whether two keys are known to be equal without the object's comparator
+    static bool merge_diff_same_key(const std::string& lhs, const std::string& rhs) noexcept
+    {
+        return detail::strings_equal(lhs, rhs);
+    }
+
+    /// @brief keys of other types may have no operator==, so they are looked up
+    template<typename KeyType>
+    static bool merge_diff_same_key(const KeyType& /*lhs*/, const KeyType& /*rhs*/) noexcept
+    {
+        return false;
+    }
+
+    /// @brief find @a key in @a members, trying @a next first: two objects mostly
+    ///        have the same keys in the same order, so walking them together
+    ///        takes few lookups
+    /// @param[in,out] next  set to the member after the one found
+    static typename object_t::const_iterator merge_diff_find(const object_t& members, const typename object_t::key_type& key,
+            typename object_t::const_iterator& next)
+    {
+        auto found = next;
+        if (found == members.cend() || !merge_diff_same_key(key, found->first))
+        {
+            found = members.find(key);
+            if (found == members.cend())
+            {
+                return found;
+            }
+        }
+        next = found;
+        ++next;
+        return found;
+    }
+
     /// @brief add the members of object @a target that @a source does not
     ///        have to the merge patch @a result
     static void merge_diff_added_members(basic_json& result, const basic_json& source, const basic_json& target)
     {
-        for (auto it = target.begin(); it != target.end(); ++it)
+        const object_t& source_members = *source.m_data.m_value.object;
+        const object_t& target_members = *target.m_data.m_value.object;
+        auto next = source_members.cbegin();
+        for (auto it = target_members.cbegin(); it != target_members.cend(); ++it)
         {
-            auto itf = source.find(it.key());
-            if (itf == source.end())
+            if (merge_diff_find(source_members, it->first, next) == source_members.cend())
             {
-                result[it.key()] = it.value();
+                result[it->first] = it->second;
             }
         }
     }
@@ -49985,6 +50050,8 @@ public:
     terminate the process. The descent is bounded here: once @ref
     detail::recursion_depth_limit levels have been entered, @ref
     merge_diff_iteratively diffs what is left without the call stack.
+
+    @return the patch; may be null instead of an empty object
     */
     static basic_json merge_diff_recursively(const basic_json& source, const basic_json& target, const std::size_t depth)
     {
@@ -49995,33 +50062,44 @@ public:
             return merge_diff_iteratively(source, target);
         }
 
-        basic_json result(value_t::object);
+        // becomes an object when the first member is added
+        basic_json result;
 
-        for (auto it = source.begin(); it != source.end(); ++it)
+        const object_t& source_members = *source.m_data.m_value.object;
+        const object_t& target_members = *target.m_data.m_value.object;
+        auto next = target_members.cbegin();
+        bool skipped = false;
+        for (auto it = source_members.cbegin(); it != source_members.cend(); ++it)
         {
-            auto itf = target.find(it.key());
-            if (itf != target.end())
+            const auto expected = next;
+            const auto itf = merge_diff_find(target_members, it->first, next);
+            if (itf != target_members.cend())
             {
-                if (it.value().is_object() && itf.value().is_object())
+                skipped = skipped || itf != expected;
+                if (it->second.is_object() && itf->second.is_object())
                 {
-                    auto diff = merge_diff_recursively(it.value(), itf.value(), depth + 1);
+                    auto diff = merge_diff_recursively(it->second, itf->second, depth + 1);
                     if (!diff.empty())
                     {
-                        result[it.key()] = std::move(diff);
+                        result[it->first] = std::move(diff);
                     }
                 }
-                else if (it.value() != itf.value())
+                else if (it->second != itf->second)
                 {
-                    result[it.key()] = itf.value();
+                    result[it->first] = itf->second;
                 }
             }
             else
             {
-                result[it.key()] = value_t::null;
+                result[it->first] = value_t::null;
             }
         }
 
-        merge_diff_added_members(result, source, target);
+        // if every member of target was found in order, source has them all
+        if (skipped || next != target_members.cend())
+        {
+            merge_diff_added_members(result, source, target);
+        }
         return result;
     }
 
