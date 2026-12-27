@@ -426,6 +426,18 @@ class json_sax_dom_error_state
         return false;
     }
 
+    /// what parse_error() does without exceptions, for a caller that has not
+    /// built the error yet; false if parse_error() needs it (see sax_error_filter)
+    bool drop_error() noexcept
+    {
+        if (allow_exceptions)
+        {
+            return false;
+        }
+        errored = true;
+        return true;
+    }
+
     bool is_errored() const
     {
         return errored;
@@ -2663,6 +2675,50 @@ class json_sax_acceptor
         return false;
     }
 };
+
+/*!
+@brief asks a SAX handler whether it will ignore a parse error
+
+If drop() returns true, the error has been handled, as if parse_error() had been
+called and had returned false. The caller then need not build the position, the
+strings and the exception. Only the library's own handlers do that, and only the
+exact types: a handler derived from one of them may want the error.
+*/
+template<typename SAX>
+struct sax_error_filter
+{
+    static bool drop(SAX& /*sax*/) noexcept
+    {
+        return false;
+    }
+};
+
+template<typename BasicJsonType>
+struct sax_error_filter<json_sax_acceptor<BasicJsonType>>
+{
+    static bool drop(json_sax_acceptor<BasicJsonType>& /*sax*/) noexcept
+    {
+        return true;
+    }
+};
+
+/// the DOM parsers ignore errors unless exceptions are allowed
+struct sax_dom_error_filter
+{
+    static bool drop(json_sax_dom_error_state& sax) noexcept
+    {
+        return sax.drop_error();
+    }
+};
+
+template<typename BasicJsonType, typename InputAdapterType, bool Collect, typename LexerType>
+struct sax_error_filter<json_sax_dom_parser<BasicJsonType, InputAdapterType, Collect, LexerType>> : sax_dom_error_filter {};
+
+template<typename BasicJsonType, typename InputAdapterType>
+struct sax_error_filter<json_sax_dom_binary_parser<BasicJsonType, InputAdapterType>> : sax_dom_error_filter {};
+
+template<typename BasicJsonType, typename InputAdapterType>
+struct sax_error_filter<json_sax_dom_callback_parser<BasicJsonType, InputAdapterType>> : sax_dom_error_filter {};
 
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END

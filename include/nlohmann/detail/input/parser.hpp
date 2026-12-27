@@ -225,7 +225,7 @@ class parser
             // strict mode: next byte must be EOF
             if (get_token() != token_type::end_of_input)
             {
-                return syntax_error(sax, exception_message(token_type::end_of_input, "value"));
+                return syntax_error(sax, token_type::end_of_input, "value");
             }
         }
         else
@@ -307,7 +307,7 @@ class parser
                         // parse key
                         if (JSON_HEDLEY_UNLIKELY(last_token != token_type::value_string))
                         {
-                            return syntax_error(*sax, exception_message(token_type::value_string, "object key"));
+                            return syntax_error(*sax, token_type::value_string, "object key");
                         }
                         if (JSON_HEDLEY_UNLIKELY(!sax->key(m_lexer.get_string_token())))
                         {
@@ -317,7 +317,7 @@ class parser
                         // parse separator (:)
                         if (JSON_HEDLEY_UNLIKELY(!get_token_expecting(token_type::name_separator)))
                         {
-                            return syntax_error(*sax, exception_message(token_type::name_separator, "object separator"));
+                            return syntax_error(*sax, token_type::name_separator, "object separator");
                         }
 
                         // remember we are now inside an object
@@ -358,6 +358,10 @@ class parser
 
                         if (JSON_HEDLEY_UNLIKELY(!std::isfinite(res)))
                         {
+                            if (sax_error_filter<SAX>::drop(*sax))
+                            {
+                                return false;
+                            }
                             return sax->parse_error(m_lexer.get_position(),
                                                     m_lexer.get_token_string(),
                                                     out_of_range::create(exception_id::number_overflow, concat("number overflow parsing '", m_lexer.get_token_string(), '\''), nullptr));
@@ -428,16 +432,16 @@ class parser
                     case token_type::parse_error:
                     {
                         // using "uninitialized" to avoid an "expected" message
-                        return syntax_error(*sax, exception_message(token_type::uninitialized, "value"));
+                        return syntax_error(*sax, token_type::uninitialized, "value");
                     }
                     case token_type::end_of_input:
                     {
                         if (JSON_HEDLEY_UNLIKELY(m_lexer.get_chars_read_total() == 1))
                         {
-                            return syntax_error(*sax, empty_input_message());
+                            return syntax_error(*sax, token_type::uninitialized, nullptr);
                         }
 
-                        return syntax_error(*sax, exception_message(token_type::literal_or_value, "value"));
+                        return syntax_error(*sax, token_type::literal_or_value, "value");
                     }
                     case token_type::uninitialized:
                     case token_type::end_array:
@@ -447,7 +451,7 @@ class parser
                     case token_type::literal_or_value:
                     default: // the last token was unexpected
                     {
-                        return syntax_error(*sax, exception_message(token_type::literal_or_value, "value"));
+                        return syntax_error(*sax, token_type::literal_or_value, "value");
                     }
                 }
             }
@@ -512,7 +516,7 @@ class parser
                     continue;
                 }
 
-                return syntax_error(*sax, exception_message(token_type::end_array, "array"));
+                return syntax_error(*sax, token_type::end_array, "array");
             }
 
             // states.back() is false -> object
@@ -529,7 +533,7 @@ class parser
                     // parse key
                     if (JSON_HEDLEY_UNLIKELY(last_token != token_type::value_string))
                     {
-                        return syntax_error(*sax, exception_message(token_type::value_string, "object key"));
+                        return syntax_error(*sax, token_type::value_string, "object key");
                     }
 
                     if (JSON_HEDLEY_UNLIKELY(!sax->key(m_lexer.get_string_token())))
@@ -540,7 +544,7 @@ class parser
                     // parse separator (:)
                     if (JSON_HEDLEY_UNLIKELY(!get_token_expecting(token_type::name_separator)))
                     {
-                        return syntax_error(*sax, exception_message(token_type::name_separator, "object separator"));
+                        return syntax_error(*sax, token_type::name_separator, "object separator");
                     }
 
                     // parse values
@@ -568,7 +572,7 @@ class parser
                 continue;
             }
 
-            return syntax_error(*sax, exception_message(token_type::end_object, "object"));
+            return syntax_error(*sax, token_type::end_object, "object");
         }
     }
 
@@ -623,7 +627,7 @@ class parser
         {
             if (JSON_HEDLEY_UNLIKELY(get_token() != token_type::value_string))
             {
-                static_cast<void>(syntax_error(*sax, exception_message(token_type::value_string, "object key")));
+                static_cast<void>(syntax_error(*sax, token_type::value_string, "object key"));
                 return window_result::failed;
             }
             if (JSON_HEDLEY_UNLIKELY(!sax->key(m_lexer.get_string_token())))
@@ -633,7 +637,7 @@ class parser
         }
         if (stop != window_stop::value && JSON_HEDLEY_UNLIKELY(!get_token_expecting(token_type::name_separator)))
         {
-            static_cast<void>(syntax_error(*sax, exception_message(token_type::name_separator, "object separator")));
+            static_cast<void>(syntax_error(*sax, token_type::name_separator, "object separator"));
             return window_result::failed;
         }
         get_token();
@@ -662,18 +666,26 @@ class parser
     /*!
     @brief reports a syntax error at the current token (parse_error.101)
     @param[in] sax      the SAX parser to report the error to
-    @param[in] message  the error message
+    @param[in] expected  the token that was expected (see exception_message())
+    @param[in] context   what was parsed, or nullptr if the input is empty
     @return the result of the SAX parser's parse_error()
     */
     template<typename SAX>
-    bool syntax_error(SAX& sax, const std::string& message)
+    bool syntax_error(SAX& sax, const token_type expected, const char* context)
     {
+        // don't build an error that nobody reads
+        if (sax_error_filter<SAX>::drop(sax))
+        {
+            return false;
+        }
+
         // MSVC 2015 reports C4100 (unreferenced parameter) when SAX::parse_error is static
         static_cast<void>(sax);
         // computing the position is O(input read so far) for seekable input
         const position_t position = m_lexer.get_position();
         return sax.parse_error(position, m_lexer.get_token_string(),
-                               parse_error::create(exception_id::syntax_error, position, message, nullptr));
+                               parse_error::create(exception_id::syntax_error, position,
+                                       context == nullptr ? std::string(empty_input_message()) : exception_message(expected, context), nullptr));
     }
 
     std::string exception_message(const token_type expected, const std::string& context)

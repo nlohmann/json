@@ -4152,6 +4152,10 @@ class binary_reader
             // the lexer would stop at a NUL and accept the digits before it
             if (JSON_HEDLEY_UNLIKELY(current == '\0'))
             {
+                if (error_is_dropped())
+                {
+                    return false;
+                }
                 return sax->parse_error(chars_read, "00", parse_error::create(exception_id::invalid_high_precision_number, chars_read,
                                         exception_message("invalid number text; last byte: 0x00", "high-precision number"), nullptr));
             }
@@ -4173,6 +4177,10 @@ class binary_reader
 
         if (JSON_HEDLEY_UNLIKELY(result_remainder != token_type::end_of_input))
         {
+            if (error_is_dropped())
+            {
+                return false;
+            }
             return sax->parse_error(chars_read, number_string, parse_error::create(exception_id::invalid_high_precision_number, chars_read,
                                     exception_message(concat("invalid number text: ", number_lexer.get_token_string()), "high-precision number"), nullptr));
         }
@@ -4188,6 +4196,10 @@ class binary_reader
                 const auto parsed_float = number_lexer.get_number_float();
                 if (JSON_HEDLEY_UNLIKELY(!std::isfinite(parsed_float)))
                 {
+                    if (error_is_dropped())
+                    {
+                        return false;
+                    }
                     return sax->parse_error(
                                chars_read,
                                number_string,
@@ -4210,6 +4222,10 @@ class binary_reader
             case token_type::end_of_input:
             case token_type::literal_or_value:
             default:
+                if (error_is_dropped())
+                {
+                    return false;
+                }
                 return sax->parse_error(chars_read, number_string, parse_error::create(exception_id::invalid_high_precision_number, chars_read,
                                         exception_message(concat("invalid number text: ", number_lexer.get_token_string()), "high-precision number"), nullptr));
         }
@@ -5267,6 +5283,13 @@ class binary_reader
         return true;
     }
 
+    /// whether the SAX parser ignores the error that is about to be reported, so
+    /// that it need not be built (see sax_error_filter)
+    bool error_is_dropped() const noexcept
+    {
+        return sax_error_filter<SAX>::drop(*sax);
+    }
+
     /*!
     @brief reports an unexpected end of input (out of line to keep the exception
            construction out of the hot reading functions)
@@ -5277,6 +5300,10 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool report_eof(const char* context) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return sax->parse_error(chars_read, "<end of file>",
                                 parse_error::create(exception_id::unexpected_end_of_input, chars_read, exception_message("unexpected end of input", context), nullptr));
     }
@@ -5287,12 +5314,20 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool out_of_range_error(const exception_id id_, const char* detail, const char* context) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return sax->parse_error(chars_read, get_token_string(), out_of_range::create(id_, exception_message(detail, context), nullptr));
     }
 
     JSON_HEDLEY_NEVER_INLINE
     bool container_size_error(const char* what) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return sax->parse_error(chars_read, get_token_string(), out_of_range::create(exception_id::container_too_large,
                                 exception_message(concat("excessive ", what, " size"), "size"), nullptr));
     }
@@ -5300,6 +5335,10 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool optimized_type_error() const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return last_byte_error(exception_id::unexpected_byte, concat("marker 0x", get_token_string(), " is not a permitted optimized array type"), "type");
     }
 
@@ -5307,24 +5346,40 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool bson_length_error(const char* prefix, const NumberType len, const char* context) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return last_byte_error(exception_id::unexpected_byte, concat(prefix, std::to_string(len)), context);
     }
 
     JSON_HEDLEY_NEVER_INLINE
     bool bson_document_size_error(const std::int32_t document_size, const std::size_t bytes_read) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return last_byte_error(exception_id::unexpected_byte, concat("document size ", std::to_string(document_size), " does not match the number of bytes read (", std::to_string(bytes_read), ")"), "document");
     }
 
     JSON_HEDLEY_NEVER_INLINE
     bool bson_document_size_error(const char* prefix, const std::int32_t document_size, const char* suffix) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return last_byte_error(exception_id::unexpected_byte, concat(prefix, std::to_string(document_size), suffix), "document");
     }
 
     JSON_HEDLEY_NEVER_INLINE
     bool bson_unsupported_type_error(const std::size_t position, const char_int_type element_type) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         const std::string cr_str = hex_byte(static_cast<std::uint8_t>(element_type));
         return sax->parse_error(position, cr_str,
                                 parse_error::create(exception_id::bson_unsupported_type, position, concat("Unsupported BSON record type 0x", cr_str), nullptr));
@@ -5341,6 +5396,10 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool last_byte_error(const exception_id id_, const std::string& detail, const char* context, const char* tail = nullptr) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         // with a tail, the message reads "<detail><tail>; last byte: 0x<token>"
         return sax->parse_error(chars_read, get_token_string(), parse_error::create(id_, chars_read,
                                 exception_message(tail == nullptr ? detail : concat(detail, tail, "; last byte: 0x", get_token_string()), context), nullptr));
@@ -5355,6 +5414,10 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool unexpected_byte(const char* detail, const char* context) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return last_byte_error(exception_id::unexpected_byte, concat(detail, ": 0x", get_token_string()), context);
     }
 
@@ -5367,6 +5430,10 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool length_type_error(const char* position, const char* context) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         const char* types = input_format == input_format_t::bjdata ? "U, i, u, I, m, l, M, L" : "U, i, I, l, L";
         return last_byte_error(exception_id::invalid_string_or_size,
                                concat("expected length type specification (", types, ")", position, "; last byte: 0x", get_token_string()), context);
