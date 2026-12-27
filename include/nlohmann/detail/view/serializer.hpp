@@ -645,8 +645,17 @@ class view_serializer
             {
                 invalid_utf8(s, n.len); // (the scan stopped at ill-formed UTF-8)
             }
-            write_escaped(s[i]); // a quote, a backslash, or a control character
-            ++i;
+            // a quote, a backslash, or a control character; one right after it
+            // (as in "\r\n") needs no scan
+            do
+            {
+                const auto& escape = ascii_escapes()[s[i]];
+                m_out.reserve(escape.size());
+                std::memcpy(m_out.cursor(), escape.data(), escape.size());
+                m_out.set_cursor(m_out.cursor() + escape[7]);
+                ++i;
+            }
+            while (i < n.len && s[i] < 0x60 && ascii_escapes()[s[i]][7] != 1);
         }
         m_out.put('"');
     }
@@ -1501,46 +1510,6 @@ class view_serializer
         const string_t dumped = BasicJsonType(string_t(reinterpret_cast<const char*>(s), n)).dump(); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         static_cast<void>(dumped);
     } // LCOV_EXCL_LINE (dump() throws: the callers pass only ill-formed UTF-8)
-
-    /// write the escape sequence of a quote, a backslash or a control
-    /// character (the only bytes a run of plain output stops at)
-    void write_escaped(std::uint32_t codepoint)
-    {
-        switch (codepoint)
-        {
-            case 0x08:
-                m_out.put("\\b");
-                return;
-            case 0x09:
-                m_out.put("\\t");
-                return;
-            case 0x0A:
-                m_out.put("\\n");
-                return;
-            case 0x0C:
-                m_out.put("\\f");
-                return;
-            case 0x0D:
-                m_out.put("\\r");
-                return;
-            case 0x22:
-                m_out.put("\\\"");
-                return;
-            case 0x5C:
-                m_out.put("\\\\");
-                return;
-            default:
-                break;
-        }
-        write_u_escape(codepoint); // (a control character)
-    }
-
-    void write_u_escape(std::uint32_t u)
-    {
-        std::array<char, 6> e = {{'\\', 'u', 0, 0, 0, 0}};
-        hex4_lower(static_cast<std::uint16_t>(u), &e[2]);
-        m_out.put(e.data(), e.size());
-    }
 
     const document_data& m_doc;
     output_buffer<string_t> m_out;

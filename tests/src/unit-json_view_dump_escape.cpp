@@ -336,3 +336,62 @@ TEST_CASE("json_view dump: escaping, nesting, and output buffers")
         CHECK(json_view().dump() == json(json::value_t::discarded).dump());
     }
 }
+
+TEST_CASE("json_view dump: escapes that follow each other")
+{
+    // the characters after an escape are looked at one by one until one needs
+    // no escape; every sequence of up to four characters of both kinds is
+    // written as basic_json does
+    const std::vector<std::string> characters =
+    {
+        "a", "\"", "\\", "\n", "\x01", "\x1F", " ", "_", "`", "\x7F", "\xC3\xA9"
+    };
+    std::vector<std::string> strings = {""};
+    std::size_t first = 0;
+    for (int length = 0; length < 4; ++length)
+    {
+        const std::size_t last = strings.size();
+        for (; first < last; ++first)
+        {
+            for (const auto& c : characters)
+            {
+                strings.push_back(strings[first] + c);
+            }
+        }
+    }
+
+    for (const std::size_t shift :
+            {
+                std::size_t{0}, std::size_t{7}, std::size_t{16}
+            })
+    {
+        CAPTURE(shift)
+        json values = json::array();
+        json keys = json::object();
+        for (const auto& s : strings)
+        {
+            values.push_back(std::string(shift, 'x') + s);
+            values.push_back(s + std::string(shift, 'x'));
+            keys[s + std::string(shift, 'x')] = 1;
+        }
+        for (const json& j :
+                {
+                    values, keys
+                })
+        {
+            const json_document d = json_document::parse(j.dump());
+            CHECK((d.root().dump() == j.dump()));
+            CHECK((d.root().dump(2) == j.dump(2)));
+            CHECK((d.root().dump(-1, ' ', true) == j.dump(-1, ' ', true)));
+        }
+    }
+
+    // more escapes than the output buffer grows by, which starts at each offset
+    for (std::size_t shift = 0; shift < 9; ++shift)
+    {
+        CAPTURE(shift)
+        const json j = {std::string(shift, 'x') + std::string(70000, '\n') + std::string(shift, '\x02') + std::string(20000, '"')};
+        const json_document d = json_document::parse(j.dump());
+        CHECK((d.root().dump() == j.dump()));
+    }
+}
