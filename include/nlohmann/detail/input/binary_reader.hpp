@@ -19,9 +19,6 @@
 #include <type_traits> // false_type, integral_constant, is_convertible, is_integral, is_same, remove_cv, remove_reference, true_type
 #include <utility> // make_pair, move
 #include <vector> // vector
-#ifdef __cpp_lib_byteswap
-    #include <bit>  //byteswap
-#endif
 
 #include <nlohmann/detail/bit_ops.hpp>
 #include <nlohmann/detail/exceptions.hpp>
@@ -58,7 +55,13 @@ enum class cbor_tag_handler_t
 */
 inline bool little_endianness(int num = 1) noexcept
 {
+#if JSON_LITTLE_ENDIAN_TARGET || JSON_BIG_ENDIAN_TARGET
+    // the compiler tells the byte order, so that no check is left at run time
+    static_cast<void>(num);
+    return JSON_LITTLE_ENDIAN_TARGET != 0;
+#else
     return *reinterpret_cast<char*>(&num) == 1;
+#endif
 }
 
 /*!
@@ -713,7 +716,7 @@ class binary_reader
     {
         NumberType result{};
         std::memcpy(&result, data, sizeof(NumberType));
-        if (!is_little_endian)
+        if (!little_endianness())
         {
             byte_swap(result);
         }
@@ -2064,7 +2067,7 @@ class binary_reader
     {
         NumberType result{};
         std::memcpy(&result, data, sizeof(NumberType));
-        if (is_little_endian)
+        if (little_endianness())
         {
             byte_swap(result);
         }
@@ -4002,7 +4005,7 @@ class binary_reader
     {
         constexpr std::size_t size = sizeof(NumberType);
         // UBJSON stores numbers big-endian, BJData little-endian
-        const bool swap = is_little_endian != (input_format == input_format_t::bjdata);
+        const bool swap = little_endianness() != (input_format == input_format_t::bjdata);
         while (remaining != 0 && ia.bulk_remaining() >= size)
         {
             NumberType number{};
@@ -4035,7 +4038,7 @@ class binary_reader
         }
         const auto* const data = reinterpret_cast<const unsigned char*>(ia.bulk_data());
         // UBJSON stores numbers big-endian, BJData little-endian
-        const bool swap = is_little_endian != (input_format == input_format_t::bjdata);
+        const bool swap = little_endianness() != (input_format == input_format_t::bjdata);
         const std::size_t start = chars_read;
         std::size_t read = 0;
         bool accepted = true;
@@ -4218,7 +4221,7 @@ class binary_reader
         NumberType number{};
         std::memcpy(&number, payload, sizeof(NumberType));
         // UBJSON stores numbers big-endian, BJData little-endian
-        if (is_little_endian != (input_format == input_format_t::bjdata))
+        if (little_endianness() != (input_format == input_format_t::bjdata))
         {
             byte_swap(number);
         }
@@ -5128,31 +5131,17 @@ class binary_reader
         std::memcpy(&number, &bits, sizeof(bits));
     }
 
+    /// a single byte has no byte order
+    static void byte_swap(std::uint8_t& /*number*/) noexcept {}
+    static void byte_swap(std::int8_t& /*number*/) noexcept {}
+
+    /// reverse the byte order of an integer of 2, 4, or 8 bytes with a single
+    /// byteswap(), which is defined for the unsigned types
     template<class NumberType>
-    static void byte_swap(NumberType& number)
+    static void byte_swap(NumberType& number) noexcept
     {
-        constexpr std::size_t sz = sizeof(number);
-#ifdef __cpp_lib_byteswap
-        if constexpr (sz == 1)
-        {
-            return;
-        }
-        else if constexpr(std::is_integral_v<NumberType>)
-        {
-            number = std::byteswap(number);
-            return;
-        }
-        else
-        {
-#endif
-            auto* ptr = reinterpret_cast<std::uint8_t*>(&number);
-            for (std::size_t i = 0; i < sz / 2; ++i)
-            {
-                std::swap(ptr[i], ptr[sz - i - 1]);
-            }
-#ifdef __cpp_lib_byteswap
-        }
-#endif
+        using unsigned_type = typename std::make_unsigned<NumberType>::type;
+        number = bit_cast<NumberType>(byteswap(bit_cast<unsigned_type>(number)));
     }
 
     /*!
@@ -5178,7 +5167,7 @@ class binary_reader
         {
             return false;
         }
-        if (is_little_endian != (InputIsLittleEndian || input_format == input_format_t::bjdata))
+        if (little_endianness() != (InputIsLittleEndian || input_format == input_format_t::bjdata))
         {
             byte_swap(result);
         }
@@ -5750,9 +5739,6 @@ class binary_reader
     /// UBJSON: the sum of the element counts of the containers of a valueless
     /// type read so far; see @ref charge_valueless_elements
     std::size_t valueless_elements = 0;
-
-    /// whether we can assume little endianness
-    const bool is_little_endian = little_endianness();
 
     /// input format
     const input_format_t input_format = input_format_t::json;

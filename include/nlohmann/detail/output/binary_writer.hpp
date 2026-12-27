@@ -1815,7 +1815,7 @@ class binary_writer
     void store_little_endian(CharType* out, const NumberType n) const noexcept
     {
         std::memcpy(out, &n, sizeof(NumberType));
-        if (!is_little_endian)
+        if (!little_endianness())
         {
             std::reverse(out, out + sizeof(NumberType)); // LCOV_EXCL_LINE (big-endian hosts only)
         }
@@ -2406,7 +2406,7 @@ class binary_writer
             return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
         }
         const auto le_size = static_cast<std::uint32_t>(size);
-        oa.overwrite(pos, is_little_endian ? le_size : byteswap(le_size));
+        oa.overwrite(pos, little_endianness() ? le_size : byteswap(le_size));
         return true;
     }
 
@@ -2784,7 +2784,7 @@ class binary_writer
     {
         out[0] = to_char_type(first_byte);
         const unsigned unused_bits = 64u - ((8u << size_class) >> 1u);
-        const std::uint64_t tail = is_little_endian ? byteswap(value) >> unused_bits : value << unused_bits;
+        const std::uint64_t tail = little_endianness() ? byteswap(value) >> unused_bits : value << unused_bits;
         std::memcpy(out + 1, &tail, sizeof(tail));
         return ((std::size_t{1} << size_class) >> 1u) + 1;
     }
@@ -3602,11 +3602,11 @@ class binary_writer
         std::uint64_t tail = 0;
         if (use_bjdata)
         {
-            tail = is_little_endian ? raw : byteswap(raw);
+            tail = little_endianness() ? raw : byteswap(raw);
         }
         else
         {
-            tail = is_little_endian ? byteswap(raw) >> unused_bits : raw << unused_bits;
+            tail = little_endianness() ? byteswap(raw) >> unused_bits : raw << unused_bits;
         }
         std::memcpy(out, &tail, sizeof(tail));
         return out + (std::size_t{1} << size_class);
@@ -3887,7 +3887,7 @@ class binary_writer
     {
         std::array<CharType, sizeof(NumberType)> vec{};
         std::memcpy(vec.data(), &n, sizeof(NumberType));
-        if (is_little_endian != output_little_endian)
+        if (little_endianness() != output_little_endian)
         {
             reverse_bytes(vec);
         }
@@ -5362,7 +5362,7 @@ class binary_writer
         std::memcpy(vec.data(), &n, sizeof(NumberType));
 
         // step 2: write the array to output (with possible reordering)
-        if (is_little_endian != OutputIsLittleEndian)
+        if (little_endianness() != OutputIsLittleEndian)
         {
             // reverse byte order prior to conversion if necessary
             reverse_bytes(vec);
@@ -5508,9 +5508,6 @@ class binary_writer
     }
 
   private:
-    /// whether we can assume little endianness
-    const bool is_little_endian = little_endianness();
-
     /// the output
     OutputSinkType oa;
 
