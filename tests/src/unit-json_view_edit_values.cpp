@@ -23,6 +23,7 @@ using nlohmann::json_editable_view;
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <string>
@@ -412,6 +413,47 @@ TEST_CASE("json_view edits: deeply nested values")
 }
 
 #if !defined(JSON_NOEXCEPTION)
+TEST_CASE("json_view edits: floats are written as basic_json writes them")
+{
+    using json_float = nlohmann::basic_json<std::map, std::vector, std::string, bool, std::int64_t, std::uint64_t, float>;
+    using document_float = nlohmann::basic_json_document<json_float, nlohmann::view_mode::editable>;
+
+    json values = {0.0, -0.0, 1.0, -1.0, 100.0, 1e15, 1e16, 1e17, 123456789012345680.0, 0.001, 0.0001, 0.00001, 1.7976931348623157e308, -1.7976931348623157e308,
+                   2.2250738585072014e-308, 5e-324, -1.2345678901234567e-300, 0.1, 1.0 / 3.0
+                  };
+    // numbers of all exponents
+    std::uint64_t bits = 0x0123456789ABCDEFu;
+    for (int i = 0; i < 2000; ++i)
+    {
+        bits = (bits * 6364136223846793005u) + 1442695040888963407u;
+        double x = 0;
+        std::memcpy(&x, &bits, sizeof(x));
+        if (std::isfinite(x))
+        {
+            values.push_back(x);
+        }
+    }
+
+    json_editable_document d = json_editable_document::parse("[]");
+    document_float f = document_float::parse("[]");
+    json_float float_values = json_float::array();
+    for (const auto& value : values)
+    {
+        const auto x = value.get<double>();
+        d.push_back(d.root(), x);
+        if (std::fabs(x) < 3e38)
+        {
+            float_values.push_back(static_cast<float>(x));
+            f.push_back(f.root(), static_cast<float>(x));
+        }
+    }
+    CHECK((d.root().dump() == values.dump()));
+    CHECK((d.root().dump(-1, ' ', false, json_editable_view::number_format::source) == values.dump()));
+    CHECK((f.root().dump() == float_values.dump()));
+    CHECK((d.root().materialize() == values));
+    CHECK((f.root().materialize() == float_values));
+}
+
 TEST_CASE("json_view edits: pointers below a null value")
 {
     // a null value on the way becomes what basic_json makes of it: an array

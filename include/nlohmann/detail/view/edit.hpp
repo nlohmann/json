@@ -618,24 +618,38 @@ class editor
     /// writes it), or nan, inf, -inf, in the edit arena
     node float_node(number_float_t x)
     {
-        string_t text;
         if (std::isnan(x))
         {
-            text = "nan";
+            return float_token_node("nan", 3);
         }
-        else if (std::isinf(x))
+        if (std::isinf(x))
         {
-            text = x > 0 ? "inf" : "-inf";
+            return x > 0 ? float_token_node("inf", 3) : float_token_node("-inf", 4);
         }
-        else
-        {
-            text = BasicJsonType(x).dump();
-        }
+        return finite_float_node(x, std::integral_constant<bool, has_native_float_format<number_float_t>::value> {});
+    }
+
+    /// (float and double) as serializer::dump_float() writes it, without a basic_json value and a string
+    node finite_float_node(number_float_t x, std::true_type /*has_native_float_format*/)
+    {
+        std::array<char, 64> buf{};
+        const char* const end = ::nlohmann::detail::to_chars(buf.data(), buf.data() + buf.size(), x);
+        return float_token_node(buf.data(), static_cast<std::size_t>(end - buf.data()));
+    }
+
+    node finite_float_node(number_float_t x, std::false_type /*has_native_float_format*/)
+    {
+        const string_t text = BasicJsonType(x).dump();
+        return float_token_node(text.data(), text.size());
+    }
+
+    node float_token_node(const char* text, std::size_t len)
+    {
         node n = plain_node(node_kind::number_float);
         n.flags = static_cast<std::uint8_t>(n.flags | node_flags::edited);
         n.extra = 0xFFFFu; // (the digit layout is not recorded)
-        n.off = append_text(m_doc, text.data(), text.size());
-        n.len = static_cast<std::uint32_t>(text.size());
+        n.off = append_text(m_doc, text, len);
+        n.len = static_cast<std::uint32_t>(len);
         return n;
     }
 
