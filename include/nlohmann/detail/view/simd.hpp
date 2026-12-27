@@ -92,14 +92,15 @@ namespace view
 @brief the first byte of a string run that is a quote, a backslash, a control
 character, or not ASCII, 16 bytes per step
 
-Stops at such a byte, or where fewer than 16 bytes are left (the caller tells
-the two apart). One signed compare finds the quote, the control characters and
+Stops at such a byte, or where fewer than 16 bytes are left; @a found tells
+the two apart. One signed compare finds the quote, the control characters and
 the non-ASCII bytes at once: these are exactly the bytes with
 (int8_t)(c ^ 2) < 33 (see detail::vector_plain_run()). The backslash needs its
 own compare.
 */
-NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* vector_plain_run(const unsigned char* p, const unsigned char* e) noexcept
+NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* vector_plain_run(const unsigned char* p, const unsigned char* e, bool& found) noexcept
 {
+    found = true;
     while (e - p >= 16)
     {
 #if NLOHMANN_VIEW_NEON
@@ -125,6 +126,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* vector_plain_run(const unsigned
 #endif
         p += 16;
     }
+    found = false;
     return p;
 }
 

@@ -78,7 +78,17 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* scan_string_run(const unsigned 
     for (;;)
     {
 #if NLOHMANN_VIEW_SSE2
-        p = vector_plain_run(p, e);
+        bool found = false;
+        p = vector_plain_run(p, e, found);
+        if (found)
+        {
+            // (nothing below has to look for the end or for a special byte again)
+            if (NLOHMANN_VIEW_LIKELY(*p == '"'))
+            {
+                return p;
+            }
+            goto stop;
+        }
 #else
         if (e - p >= 16)
         {
@@ -94,7 +104,9 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* scan_string_run(const unsigned 
 #undef NLOHMANN_VIEW_STEP
             p += 8;
 #if NLOHMANN_VIEW_VECTOR
-            p = vector_plain_run(p, e);
+            bool found = false;
+            p = vector_plain_run(p, e, found);
+            static_cast<void>(found); // (with NEON, compilers make more code of it)
             if (p != e && plain[*p] == 0)
             {
                 goto stop;
@@ -122,9 +134,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* scan_string_run(const unsigned 
         {
             return p;
         }
-#if !NLOHMANN_VIEW_SSE2
 stop:
-#endif
         if (*p < 0x80)
         {
             return p; // quote, backslash, or control character
