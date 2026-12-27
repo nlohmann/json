@@ -4145,8 +4145,9 @@ public:
             detail::throw_cannot_use_with(detail::exception_id::value_wrong_type, "value()", *this);
         }
 
-        const auto it = find(std::forward<KeyType>(key));
-        return it != end() ? &*it : nullptr;
+        // ask the object directly: find(), end() and operator* each test the type again
+        const auto it = object_lookup(*this, std::forward<KeyType>(key));
+        return it != m_data.m_value.object->end() ? &it->second : nullptr;
     }
 
     /// @brief resolve @a ptr for value(), the single place shared by both json_pointer overloads
