@@ -227,8 +227,9 @@ class serializer
             put_literal_indent("[\n", new_indent);
 
             // first n-1 elements
-            for (auto i = val.m_data.m_value.array->cbegin();
-                    i != val.m_data.m_value.array->cend() - 1; ++i)
+            // (last is kept: after the calls, the compiler has to read the array again)
+            const auto last = val.m_data.m_value.array->cend() - 1;
+            for (auto i = val.m_data.m_value.array->cbegin(); i != last; ++i)
             {
                 dump_element(*i, new_indent, depth + 1);
                 put_literal_indent(",\n", new_indent);
@@ -236,7 +237,7 @@ class serializer
 
             // last element
             JSON_ASSERT(!val.m_data.m_value.array->empty());
-            dump_element(val.m_data.m_value.array->back(), new_indent, depth + 1);
+            dump_element(*last, new_indent, depth + 1);
 
             put_literal_indent("\n", current_indent);
             put_char(']');
@@ -246,8 +247,8 @@ class serializer
             put_char('[');
 
             // first n-1 elements
-            for (auto i = val.m_data.m_value.array->cbegin();
-                    i != val.m_data.m_value.array->cend() - 1; ++i)
+            const auto last = val.m_data.m_value.array->cend() - 1;
+            for (auto i = val.m_data.m_value.array->cbegin(); i != last; ++i)
             {
                 dump_element(*i, 0, depth + 1);
                 put_separator();
@@ -255,7 +256,7 @@ class serializer
 
             // last element
             JSON_ASSERT(!val.m_data.m_value.array->empty());
-            dump_element(val.m_data.m_value.array->back(), 0, depth + 1);
+            dump_element(*last, 0, depth + 1);
 
             put_char(']');
         }
