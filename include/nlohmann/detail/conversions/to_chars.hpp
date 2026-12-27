@@ -1456,7 +1456,7 @@ char* write_positive_grisu2(char* first, const char* last, FloatType value)
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive_zmij(char* first, const char* last, FloatType value)
+JSON_HEDLEY_ALWAYS_INLINE char* write_positive_zmij(char* first, const char* last, FloatType value)
 {
     static_assert(is_binary64<FloatType>::value,
                   "internal error: the conversion of Zmij needs IEEE 754 binary64 numbers");

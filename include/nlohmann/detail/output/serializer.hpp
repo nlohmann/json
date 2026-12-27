@@ -1700,7 +1700,7 @@ class serializer
                    std::is_same<NumberType, number_unsigned_t>::value ||
                    std::is_same<NumberType, number_integer_t>::value,
                    int > = 0 >
-    void dump_integer(NumberType x)
+    JSON_HEDLEY_ALWAYS_INLINE void dump_integer(NumberType x)
     {
         // a single digit needs no conversion ("0" has to be handled here: see
         // write_digits_at())
