@@ -2047,7 +2047,10 @@ TEST_CASE("json_view nested C arrays (#6197)")
 TEST_CASE("json_view finds keys of every length")
 {
     // short and long keys are searched by different functions, large objects with an index
-    for (const std::size_t others : {static_cast<std::size_t>(0), static_cast<std::size_t>(200)})
+    for (const std::size_t others :
+            {
+                static_cast<std::size_t>(0), static_cast<std::size_t>(200)
+            })
     {
         CAPTURE(others)
         for (std::size_t n = 0; n <= 70; ++n)
@@ -2060,7 +2063,10 @@ TEST_CASE("json_view finds keys of every length")
                 j["other" + std::to_string(i)] = {1, {{"in", 2}}};
             }
             // keys of the same length that differ in the first, a middle or the last byte
-            for (const std::size_t p : {static_cast<std::size_t>(0), n / 2, n - 1})
+            for (const std::size_t p :
+                    {
+                        static_cast<std::size_t>(0), n / 2, n - 1
+                    })
             {
                 if (p < n)
                 {
@@ -2081,7 +2087,10 @@ TEST_CASE("json_view finds keys of every length")
             CHECK(with.root()[key].get<int>() == 4711);
             CHECK(with.root().at(key).get<int>() == 4711);
             CHECK_FALSE(with.root().contains(key + "k"));
-            for (const std::size_t p : {static_cast<std::size_t>(0), n / 2, n - 1})
+            for (const std::size_t p :
+                    {
+                        static_cast<std::size_t>(0), n / 2, n - 1
+                    })
             {
                 if (p < n)
                 {

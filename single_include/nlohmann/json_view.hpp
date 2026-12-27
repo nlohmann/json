@@ -633,7 +633,7 @@ struct document_data
     }
 
     /// whether the string of node k (a key) is the n bytes at key
-    bool key_equals(const node& k, const char* key, std::size_t n) const noexcept
+    NLOHMANN_VIEW_ALWAYS_INLINE bool key_equals(const node& k, const char* key, std::size_t n) const noexcept
     {
         return k.len == n && (n == 0 || std::memcmp(str(k), key, n) == 0);
     }
@@ -6157,6 +6157,7 @@ NLOHMANN_JSON_NAMESPACE_END
 
 #include <cstddef> // size_t
 #include <cstdint> // uint32_t, uint64_t
+#include <cstring> // memcmp, memcpy
 
 // #include <nlohmann/json.hpp>
 // #include <nlohmann/detail/view/document_data.hpp>
@@ -6344,34 +6345,12 @@ inline void build_object_indexes(document_data& d)
     }
 }
 
-/// the key node of the first member with this key of an indexed object, or
-/// nullptr
-inline const node* find_indexed(const document_data& d, const node* obj, const char* key, std::size_t n) noexcept
+/// find_indexed() for keys of more than 16 bytes
+NLOHMANN_VIEW_NOINLINE inline const node* find_indexed_long(const document_data& d, const node* obj, const char* key, std::size_t n) noexcept
 {
     const document_data::object_index& ix = d.indexes[obj->extra - 1u];
     const std::uint32_t* const table = d.index_slots.data() + ix.start;
     std::size_t slot = conditional_static_cast<std::size_t>(key_hash(key, n)) & ix.mask;
-    const auto* const k_bytes = reinterpret_cast<const unsigned char*>(key); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-    // (the loop for longer keys comes first, as the code is laid out; it is not the more common case)
-    if (NLOHMANN_VIEW_UNLIKELY(n <= 16))
-    {
-        // (up to 16 bytes, the bytes are compared as two words, without a call)
-        for (std::size_t distance = 0; distance <= index_max_displacement; ++distance)
-        {
-            const std::uint32_t s = table[slot];
-            if (s == 0)
-            {
-                return nullptr;
-            }
-            const node* const k = obj + s;
-            if (k->len == n && same_short_bytes(reinterpret_cast<const unsigned char*>(d.str(*k)), k_bytes, n)) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-            {
-                return k;
-            }
-            slot = (slot + 1) & ix.mask;
-        }
-        return nullptr;
-    }
     for (std::size_t distance = 0; distance <= index_max_displacement; ++distance)
     {
         const std::uint32_t s = table[slot];
@@ -6380,13 +6359,44 @@ inline const node* find_indexed(const document_data& d, const node* obj, const c
             return nullptr;
         }
         const node* const k = obj + s;
-        if (d.key_equals(*k, key, n))
+        if (k->len == n && std::memcmp(d.str(*k), key, n) == 0)
         {
             return k;
         }
         slot = (slot + 1) & ix.mask;
     }
     return nullptr; // (no key sits further from its home slot)
+}
+
+/// the key node of the first member with this key of an indexed object, or
+/// nullptr (functions of their own, so that no other lookup saves registers for
+/// this one, and none for the call of memcmp for longer keys)
+NLOHMANN_VIEW_NOINLINE inline const node* find_indexed(const document_data& d, const node* obj, const char* key, std::size_t n) noexcept
+{
+    if (NLOHMANN_VIEW_UNLIKELY(n > 16))
+    {
+        return find_indexed_long(d, obj, key, n);
+    }
+    const document_data::object_index& ix = d.indexes[obj->extra - 1u];
+    const std::uint32_t* const table = d.index_slots.data() + ix.start;
+    std::size_t slot = conditional_static_cast<std::size_t>(key_hash(key, n)) & ix.mask;
+    const auto* const k_bytes = reinterpret_cast<const unsigned char*>(key); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    // (up to 16 bytes, the bytes are compared as two words, without a call)
+    for (std::size_t distance = 0; distance <= index_max_displacement; ++distance)
+    {
+        const std::uint32_t s = table[slot];
+        if (s == 0)
+        {
+            return nullptr;
+        }
+        const node* const k = obj + s;
+        if (k->len == n && same_short_bytes(reinterpret_cast<const unsigned char*>(d.str(*k)), k_bytes, n)) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        {
+            return k;
+        }
+        slot = (slot + 1) & ix.mask;
+    }
+    return nullptr;
 }
 
 }  // namespace view
@@ -6458,35 +6468,16 @@ class short_key
     std::uint64_t m_b = 0;
 };
 
-/// the key node of the first member of an object with the given key, or
-/// nullptr (the search stops at the first match; materialize() and parse()
-/// keep the last value of a duplicate key instead); most keys are rejected by
-/// their length, from the index alone
+/// find_member() for keys of up to 16 bytes in objects without an index
 template<bool Editable>
-const node* find_member(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
+NLOHMANN_VIEW_NOINLINE const node* find_member_short(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
 {
     using nav = navigation<Editable>;
-    if (NLOHMANN_VIEW_UNLIKELY(object->extra != 0) && (!nav::editable() || (object->flags & node_flags::moved) == 0))
-    {
-        return find_indexed(d, object, key, n); // a large object (whose members have not been edited)
-    }
     const node* const end = nav::end(d, object);
-    const auto* const k = reinterpret_cast<const unsigned char*>(key); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-    if (NLOHMANN_VIEW_LIKELY(n <= 16))
-    {
-        const short_key probe(k, n);
-        for (const node* m = nav::first(d, object); m != end; m = document_data::after(m + 1))
-        {
-            if (m->len == n && probe.matches(reinterpret_cast<const unsigned char*>(d.str(*m)))) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-            {
-                return m;
-            }
-        }
-        return nullptr;
-    }
+    const short_key probe(reinterpret_cast<const unsigned char*>(key), n); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
     for (const node* m = nav::first(d, object); m != end; m = document_data::after(m + 1))
     {
-        if (d.key_equals(*m, key, n))
+        if (m->len == n && probe.matches(reinterpret_cast<const unsigned char*>(d.str(*m)))) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         {
             return m;
         }
@@ -6494,12 +6485,56 @@ const node* find_member(const document_data& d, const node* object, const char* 
     return nullptr;
 }
 
+/// find_member() for keys of more than 16 bytes in objects without an index
+template<bool Editable>
+NLOHMANN_VIEW_NOINLINE const node* find_member_long(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
+{
+    using nav = navigation<Editable>;
+    const node* const end = nav::end(d, object);
+    for (const node* m = nav::first(d, object); m != end; m = document_data::after(m + 1))
+    {
+        if (m->len == n && std::memcmp(d.str(*m), key, n) == 0)
+        {
+            return m;
+        }
+    }
+    return nullptr;
+}
+
+/// the key node of the first member of an object with the given key, or
+/// nullptr (the search stops at the first match; materialize() and parse()
+/// keep the last value of a duplicate key instead); most keys are rejected by
+/// their length, from the index alone
+///
+/// The searches are functions of their own, so that no path saves registers for
+/// another one: only the comparison of long keys calls a function (memcmp).
+/// The choice between them is made where the lookup is written: there, the length
+/// of a key is often a constant.
+template<bool Editable>
+NLOHMANN_VIEW_ALWAYS_INLINE const node* find_member(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
+{
+    using nav = navigation<Editable>;
+    if (NLOHMANN_VIEW_UNLIKELY(object->extra != 0) && (!nav::editable() || (object->flags & node_flags::moved) == 0))
+    {
+        return find_indexed(d, object, key, n); // a large object (whose members have not been edited)
+    }
+    return NLOHMANN_VIEW_LIKELY(n <= 16) ? find_member_short<Editable>(d, object, key, n) : find_member_long<Editable>(d, object, key, n);
+}
+
+/// find_member() as a function: for edited documents, and where the lookup is
+/// not all there is to do
+template<bool Editable>
+NLOHMANN_VIEW_NOINLINE const node* find_member_call(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
+{
+    return find_member<Editable>(d, object, key, n);
+}
+
 /// the number of members of an object with this key (duplicates included)
 template<bool Editable>
 std::size_t count_members(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
 {
     using nav = navigation<Editable>;
-    const node* const first = find_member<Editable>(d, object, key, n);
+    const node* const first = find_member_call<Editable>(d, object, key, n);
     if (first == nullptr)
     {
         return 0;
@@ -7114,8 +7149,18 @@ class editor
             r.scalar = copy_scalar(*v.m_doc, *v.m_node);
             return r;
         }
-        r.region = alloc_nodes(m_doc, count_nodes<M == view_mode::editable>(*v.m_doc, v.m_node));
-        fill_nodes<M == view_mode::editable>(*v.m_doc, v.m_node, r.region);
+        if (v.m_doc->edits == nullptr)
+        {
+            // (all nodes of the subtree follow its root)
+            r.region = alloc_nodes(m_doc, v.m_node->next);
+            copy_block(*v.m_doc, v.m_node, r.region);
+        }
+        else
+        {
+            // (only an editable document has edits)
+            r.region = alloc_nodes(m_doc, count_nodes(*v.m_doc, v.m_node));
+            fill_nodes(*v.m_doc, v.m_node, r.region);
+        }
         edit_state_of(m_doc).regions.emplace(r.region, nullptr);
         return r;
     }
@@ -7230,24 +7275,38 @@ class editor
     /// writes it), or nan, inf, -inf, in the edit arena
     node float_node(number_float_t x)
     {
-        string_t text;
         if (std::isnan(x))
         {
-            text = "nan";
+            return float_token_node("nan", 3);
         }
-        else if (std::isinf(x))
+        if (std::isinf(x))
         {
-            text = x > 0 ? "inf" : "-inf";
+            return x > 0 ? float_token_node("inf", 3) : float_token_node("-inf", 4);
         }
-        else
-        {
-            text = BasicJsonType(x).dump();
-        }
+        return finite_float_node(x, std::integral_constant<bool, has_native_float_format<number_float_t>::value> {});
+    }
+
+    /// (float and double) as serializer::dump_float() writes it, without a basic_json value and a string
+    node finite_float_node(number_float_t x, std::true_type /*has_native_float_format*/)
+    {
+        std::array<char, 64> buf{};
+        const char* const end = ::nlohmann::detail::to_chars(buf.data(), buf.data() + buf.size(), x);
+        return float_token_node(buf.data(), static_cast<std::size_t>(end - buf.data()));
+    }
+
+    node finite_float_node(number_float_t x, std::false_type /*has_native_float_format*/)
+    {
+        const string_t text = BasicJsonType(x).dump();
+        return float_token_node(text.data(), text.size());
+    }
+
+    node float_token_node(const char* text, std::size_t len)
+    {
         node n = plain_node(node_kind::number_float);
         n.flags = static_cast<std::uint8_t>(n.flags | node_flags::edited);
         n.extra = 0xFFFFu; // (the digit layout is not recorded)
-        n.off = append_text(m_doc, text.data(), text.size());
-        n.len = static_cast<std::uint32_t>(text.size());
+        n.off = append_text(m_doc, text, len);
+        n.len = static_cast<std::uint32_t>(len);
         return n;
     }
 
@@ -7343,11 +7402,29 @@ class editor
     // The subtrees are walked with an explicit stack (as materialize() does):
     // the nesting depth is limited by memory only, not by the call stack.
 
+    /// copy a subtree of a document without edits, whose nodes are one block in document order
+    void copy_block(const document_data& d, const node* n, node* out)
+    {
+        for (const node* const end = n + n->next; n != end; ++n, ++out)
+        {
+            if (is_container(*n))
+            {
+                // (off and extra belong to the other document)
+                *out = plain_node(n->kind);
+                out->len = n->len;
+                out->next = n->next;
+            }
+            else
+            {
+                *out = copy_scalar(d, *n); // (or a key)
+            }
+        }
+    }
+
     /// number of nodes of a subtree (containers, keys, scalars)
-    template<bool E>
     static std::size_t count_nodes(const document_data& d, const node* n)
     {
-        using walk = navigation<E>;
+        using walk = navigation<true>;
         struct frame
         {
             const node* pos; ///< next element, or key of the next member
@@ -7391,10 +7468,9 @@ class editor
 
     /// copy a subtree (of any document) as a contiguous sequence of
     /// count_nodes() nodes
-    template<bool E>
     void fill_nodes(const document_data& d, const node* n, node* out)
     {
-        using walk = navigation<E>;
+        using walk = navigation<true>;
         struct frame
         {
             const node* pos; ///< next element, or key of the next member
@@ -9767,8 +9843,17 @@ class view_serializer
             {
                 invalid_utf8(s, n.len); // (the scan stopped at ill-formed UTF-8)
             }
-            write_escaped(s[i]); // a quote, a backslash, or a control character
-            ++i;
+            // a quote, a backslash, or a control character; one right after it
+            // (as in "\r\n") needs no scan
+            do
+            {
+                const auto& escape = ascii_escapes()[s[i]];
+                m_out.reserve(escape.size());
+                std::memcpy(m_out.cursor(), escape.data(), escape.size());
+                m_out.set_cursor(m_out.cursor() + escape[7]);
+                ++i;
+            }
+            while (i < n.len && s[i] < 0x60 && ascii_escapes()[s[i]][7] != 1);
         }
         m_out.put('"');
     }
@@ -9958,6 +10043,12 @@ class view_serializer
         return option;
     }
 
+    /// (dump_text()) the address of the last 64 bytes of the buffer, the slack (the buffer is never smaller)
+    std::uint64_t slack_start() const noexcept
+    {
+        return std::uint64_t{reinterpret_cast<std::uintptr_t>(m_out.limit())} - 64; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    }
+
     /*!
     @brief the output, compact (the default dump()) or indented, with or without ensure_ascii
 
@@ -9986,7 +10077,7 @@ class view_serializer
         const char* const src = m_doc.src;
         const char* const src_end = src + m_doc.size;
         char* w = m_out.cursor();
-        char* lim = m_out.limit();
+        std::uint64_t slack = slack_start();
         // (indented output) a line break and 63 indentation characters, from
         // which the line break of a level of up to 63 characters is a copy
         constexpr std::size_t ruler_size = 64;
@@ -10002,12 +10093,13 @@ class view_serializer
         // room for n bytes and the slack
         const auto room = [&](std::size_t n)
         {
-            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::size_t>(lim - w) < n + 64))
+            // (one addition and one compare; 64 bits wide, so that the sum cannot wrap)
+            if (NLOHMANN_VIEW_UNLIKELY(std::uint64_t{reinterpret_cast<std::uintptr_t>(w)} + n > slack)) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
             {
                 m_out.set_cursor(w);
                 m_out.reserve(n + 64);
                 w = m_out.cursor();
-                lim = m_out.limit();
+                slack = slack_start();
             }
         };
         // copy n bytes of the source (after room(n))
@@ -10064,7 +10156,7 @@ class view_serializer
                 write_decoded(n, Pretty);
             }
             w = m_out.cursor();
-            lim = m_out.limit();
+            slack = slack_start();
             room(0); // (the writers above leave no slack, which the comma after a value relies on)
         };
 
@@ -10088,9 +10180,11 @@ class view_serializer
                 case value_t::string:
                     if (copied(*n, src, std::integral_constant<bool, Ascii>()))
                     {
-                        room(n->len + 2);
+                        // (read once: the compiler has to assume that writing a character changes the node)
+                        const std::size_t size = n->len;
+                        room(size + 2);
                         *w++ = '"';
-                        copy(src + n->off, n->len);
+                        copy(src + n->off, size);
                         *w++ = '"';
                     }
                     else
@@ -10142,7 +10236,7 @@ class view_serializer
                         m_out.set_cursor(w);
                         write_float_node(*n);
                         w = m_out.cursor();
-                        lim = m_out.limit();
+                        slack = slack_start();
                     }
                     break;
                 case value_t::boolean:
@@ -10249,9 +10343,10 @@ class view_serializer
                 const node& key = *at;
                 if (copied(key, src, std::integral_constant<bool, Ascii>()))
                 {
-                    room(key.len + (Pretty ? 4 : 3));
+                    const std::size_t size = key.len;
+                    room(size + (Pretty ? 4 : 3));
                     *w++ = '"';
-                    copy(src + key.off, key.len);
+                    copy(src + key.off, size);
                     w[0] = '"';
                     w[1] = ':';
                     w += 2;
@@ -10623,46 +10718,6 @@ class view_serializer
         const string_t dumped = BasicJsonType(string_t(reinterpret_cast<const char*>(s), n)).dump(); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         static_cast<void>(dumped);
     } // LCOV_EXCL_LINE (dump() throws: the callers pass only ill-formed UTF-8)
-
-    /// write the escape sequence of a quote, a backslash or a control
-    /// character (the only bytes a run of plain output stops at)
-    void write_escaped(std::uint32_t codepoint)
-    {
-        switch (codepoint)
-        {
-            case 0x08:
-                m_out.put("\\b");
-                return;
-            case 0x09:
-                m_out.put("\\t");
-                return;
-            case 0x0A:
-                m_out.put("\\n");
-                return;
-            case 0x0C:
-                m_out.put("\\f");
-                return;
-            case 0x0D:
-                m_out.put("\\r");
-                return;
-            case 0x22:
-                m_out.put("\\\"");
-                return;
-            case 0x5C:
-                m_out.put("\\\\");
-                return;
-            default:
-                break;
-        }
-        write_u_escape(codepoint); // (a control character)
-    }
-
-    void write_u_escape(std::uint32_t u)
-    {
-        std::array<char, 6> e = {{'\\', 'u', 0, 0, 0, 0}};
-        hex4_lower(static_cast<std::uint16_t>(u), &e[2]);
-        m_out.put(e.data(), e.size());
-    }
 
     const document_data& m_doc;
     output_buffer<string_t> m_out;
@@ -11612,7 +11667,7 @@ class basic_json_view
             const node* const k = detail::view::find_member<false>(*m_doc, m_node, key.data(), key.size());
             return k != nullptr ? basic_json_view(m_doc, k + 1) : basic_json_view();
         }
-        const node* const k = detail::view::find_member<is_editable>(*m_doc, m_node, key.data(), key.size());
+        const node* const k = detail::view::find_member_call<is_editable>(*m_doc, m_node, key.data(), key.size());
         return k != nullptr ? basic_json_view(m_doc, navigation::value(k + 1)) : basic_json_view();
     }
 
@@ -11633,7 +11688,7 @@ class basic_json_view
     {
         // (an editable document without edits is looked up as one that cannot be edited)
         return unedited() ? detail::view::find_member<false>(*m_doc, m_node, key.data(), key.size())
-               : detail::view::find_member<true>(*m_doc, m_node, key.data(), key.size());
+               : detail::view::find_member_call<true>(*m_doc, m_node, key.data(), key.size());
     }
 
     NLOHMANN_VIEW_ALWAYS_INLINE const node* find_key(string_view_t key, std::false_type /*editable*/) const
