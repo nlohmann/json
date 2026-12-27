@@ -3391,9 +3391,9 @@ JSON_HEDLEY_DIAGNOSTIC_POP
 // the options as a type; Options is always "(opts...)" here (see the entry dispatch)
 #define NLOHMANN_JSON_DT_OPTS(Options) NLOHMANN_JSON_DT_OPTIONS Options
 
-#define NLOHMANN_JSON_DT_TO_0(m) nlohmann_json_j[#m] = nlohmann_json_t.m;
+#define NLOHMANN_JSON_DT_TO_0(m) nlohmann_json_w[#m] = nlohmann_json_t.m;
 #define NLOHMANN_JSON_DT_TO_1(km) NLOHMANN_JSON_DT_TO_NAMED km
-#define NLOHMANN_JSON_DT_TO_NAMED(m, key) nlohmann_json_j[key] = nlohmann_json_t.m;
+#define NLOHMANN_JSON_DT_TO_NAMED(m, key) nlohmann_json_w[key] = nlohmann_json_t.m;
 #define NLOHMANN_JSON_DT_TO(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_TO_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 
 // ", name" for names that are kept for later calls: null unless the key is written as a string
@@ -3482,6 +3482,9 @@ JSON_HEDLEY_DIAGNOSTIC_POP
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
         ::nlohmann::detail::define_type_to_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
+        /* NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays) we don't want to depend on <array> */ \
+        static const char* const nlohmann_json_names[] = {nullptr NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_KEY, __VA_ARGS__))}; \
+        auto&& nlohmann_json_w = ::nlohmann::detail::define_type_target<Type>(::nlohmann::detail::define_type_appends<BasicJsonType, sizeof(nlohmann_json_names) / sizeof(nlohmann_json_names[0])> {}, nlohmann_json_j, nlohmann_json_names); \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_TO, __VA_ARGS__)) \
     } \
     NLOHMANN_JSON_DT_FROM_TEMPLATE(Options) Friend void from_json(const BasicJsonType& nlohmann_json_j, Type& nlohmann_json_t) \
@@ -9216,7 +9219,7 @@ NLOHMANN_JSON_NAMESPACE_END
 // #include <nlohmann/detail/macro_scope.hpp>
 
 // #include <nlohmann/detail/meta/type_traits.hpp>
-// is_basic_json
+// is_basic_json, is_nlohmann_ordered_map
 // #include <nlohmann/detail/string_concat.hpp>
 // concat
 
@@ -9576,6 +9579,90 @@ class define_type_reader<BasicJsonType, Type, N, true>
     const std::size_t m_size;
     std::array<const BasicJsonType*, N> m_found {{}};
 };
+
+// ---- writing the members into a json value --------------------------------------
+// ordered_map searches all its keys before it adds one. A type with distinct names that is
+// written into an empty value cannot repeat a key, so its members are appended instead.
+
+/// whether no name occurs twice (null, a key that is no literal, could be any name)
+JSON_HEDLEY_NEVER_INLINE inline bool define_type_names_distinct(const char* const* names, const std::size_t n) noexcept
+{
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        if (names[i] == nullptr)
+        {
+            return false;
+        }
+        for (std::size_t k = 0; k < i; ++k)
+        {
+            if (std::strcmp(names[i], names[k]) == 0)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// add @a key to the object @a j (or null), which does not have it; @a n is the number of members to come
+template<typename BasicJsonType>
+JSON_HEDLEY_NEVER_INLINE BasicJsonType& define_type_append(BasicJsonType& j, const char* key, const std::size_t n)
+{
+    using object_t = typename BasicJsonType::object_t;
+    if (j.is_null())
+    {
+        j = BasicJsonType::object();
+        j.template get_ptr<object_t*>()->reserve(n);
+    }
+    auto& object = *j.template get_ptr<object_t*>();
+    object.emplace_new_key(typename object_t::key_type(key), nullptr);
+    return object.back().second;
+}
+
+/// operator[] of @a j for the to_json() of a type; w[key] = value has the form of j[key] = value,
+/// so a member whose conversion throws leaves the same value behind
+template<typename BasicJsonType>
+class define_type_appender
+{
+  public:
+    define_type_appender(BasicJsonType& j, const std::size_t n, const bool distinct) noexcept
+        : m_j(j), m_count(n), m_append(distinct && j.empty() && (j.is_null() || j.is_object()))
+    {}
+
+    template<std::size_t N>
+    BasicJsonType& operator[](const char (&key)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        return m_append ? define_type_append(m_j, key, m_count) : m_j[key];
+    }
+    /// a key that is no literal (m_append is false then)
+    template<typename Key>
+    auto operator[](Key&& key) -> decltype(std::declval<BasicJsonType&>()[std::forward<Key>(key)])
+    {
+        return m_j[std::forward<Key>(key)];
+    }
+
+  private:
+    BasicJsonType& m_j;
+    std::size_t m_count;
+    bool m_append;
+};
+
+/// what the to_json() of @a Type assigns its members to: @a j itself, or for ordered_map an appender
+/// (not with JSON_DIAGNOSTICS, where operator[] keeps the parent pointers right)
+template<typename Type, typename BasicJsonType, std::size_t N>
+JSON_HEDLEY_ALWAYS_INLINE BasicJsonType& define_type_target(std::false_type /*append*/, BasicJsonType& j, const char* const (& /*unused*/)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    return j;
+}
+template<typename Type, typename BasicJsonType, std::size_t N>
+define_type_appender<BasicJsonType> define_type_target(std::true_type /*append*/, BasicJsonType& j, const char* const (&names)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    static const bool distinct = define_type_names_distinct(names + 1, N - 1);
+    return {j, N - 1, distinct};
+}
+/// (with one member there is nothing to search; @a N counts the null in front of the names, too)
+template<typename BasicJsonType, std::size_t N>
+using define_type_appends = std::integral_constant < bool, is_nlohmann_ordered_map<typename BasicJsonType::object_t>::value && (N > 2) && !JSON_DIAGNOSTICS >;
 
 // ---- enums ----------------------------------------------------------------------
 // a value without a mapping: today's NLOHMANN_JSON_SERIALIZE_ENUM takes the first pair,

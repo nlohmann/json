@@ -21,7 +21,7 @@
 #include <nlohmann/detail/conversions/to_json.hpp> // to_json
 #include <nlohmann/detail/exceptions.hpp> // exception_context, exception_prefix, out_of_range, templated_json_throw, throw_cannot_use_with
 #include <nlohmann/detail/macro_scope.hpp>
-#include <nlohmann/detail/meta/type_traits.hpp> // is_basic_json
+#include <nlohmann/detail/meta/type_traits.hpp> // is_basic_json, is_nlohmann_ordered_map
 #include <nlohmann/detail/string_concat.hpp> // concat
 
 // Helpers of NLOHMANN_JSON_TYPE and NLOHMANN_JSON_ENUM (see macro_scope.hpp). The macros
@@ -380,6 +380,90 @@ class define_type_reader<BasicJsonType, Type, N, true>
     const std::size_t m_size;
     std::array<const BasicJsonType*, N> m_found {{}};
 };
+
+// ---- writing the members into a json value --------------------------------------
+// ordered_map searches all its keys before it adds one. A type with distinct names that is
+// written into an empty value cannot repeat a key, so its members are appended instead.
+
+/// whether no name occurs twice (null, a key that is no literal, could be any name)
+JSON_HEDLEY_NEVER_INLINE inline bool define_type_names_distinct(const char* const* names, const std::size_t n) noexcept
+{
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        if (names[i] == nullptr)
+        {
+            return false;
+        }
+        for (std::size_t k = 0; k < i; ++k)
+        {
+            if (std::strcmp(names[i], names[k]) == 0)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// add @a key to the object @a j (or null), which does not have it; @a n is the number of members to come
+template<typename BasicJsonType>
+JSON_HEDLEY_NEVER_INLINE BasicJsonType& define_type_append(BasicJsonType& j, const char* key, const std::size_t n)
+{
+    using object_t = typename BasicJsonType::object_t;
+    if (j.is_null())
+    {
+        j = BasicJsonType::object();
+        j.template get_ptr<object_t*>()->reserve(n);
+    }
+    auto& object = *j.template get_ptr<object_t*>();
+    object.emplace_new_key(typename object_t::key_type(key), nullptr);
+    return object.back().second;
+}
+
+/// operator[] of @a j for the to_json() of a type; w[key] = value has the form of j[key] = value,
+/// so a member whose conversion throws leaves the same value behind
+template<typename BasicJsonType>
+class define_type_appender
+{
+  public:
+    define_type_appender(BasicJsonType& j, const std::size_t n, const bool distinct) noexcept
+        : m_j(j), m_count(n), m_append(distinct && j.empty() && (j.is_null() || j.is_object()))
+    {}
+
+    template<std::size_t N>
+    BasicJsonType& operator[](const char (&key)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        return m_append ? define_type_append(m_j, key, m_count) : m_j[key];
+    }
+    /// a key that is no literal (m_append is false then)
+    template<typename Key>
+    auto operator[](Key&& key) -> decltype(std::declval<BasicJsonType&>()[std::forward<Key>(key)])
+    {
+        return m_j[std::forward<Key>(key)];
+    }
+
+  private:
+    BasicJsonType& m_j;
+    std::size_t m_count;
+    bool m_append;
+};
+
+/// what the to_json() of @a Type assigns its members to: @a j itself, or for ordered_map an appender
+/// (not with JSON_DIAGNOSTICS, where operator[] keeps the parent pointers right)
+template<typename Type, typename BasicJsonType, std::size_t N>
+JSON_HEDLEY_ALWAYS_INLINE BasicJsonType& define_type_target(std::false_type /*append*/, BasicJsonType& j, const char* const (& /*unused*/)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    return j;
+}
+template<typename Type, typename BasicJsonType, std::size_t N>
+define_type_appender<BasicJsonType> define_type_target(std::true_type /*append*/, BasicJsonType& j, const char* const (&names)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    static const bool distinct = define_type_names_distinct(names + 1, N - 1);
+    return {j, N - 1, distinct};
+}
+/// (with one member there is nothing to search; @a N counts the null in front of the names, too)
+template<typename BasicJsonType, std::size_t N>
+using define_type_appends = std::integral_constant < bool, is_nlohmann_ordered_map<typename BasicJsonType::object_t>::value && (N > 2) && !JSON_DIAGNOSTICS >;
 
 // ---- enums ----------------------------------------------------------------------
 // a value without a mapping: today's NLOHMANN_JSON_SERIALIZE_ENUM takes the first pair,
