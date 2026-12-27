@@ -719,11 +719,11 @@ TEST_CASE("ordered_json from binary formats with objects of announced sizes")
             {0xBB, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00}, {0xBB, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF},
             {0xBB, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
         };
-        const auto message = [](const std::function<void()>& read)
+        const auto message = [](const std::function<void()>& run)
         {
             try
             {
-                read();
+                run();
             }
             catch (const nlohmann::detail::exception& e)
             {
