@@ -82,6 +82,9 @@ Duplicate member names inside an operation object are resolved by the parser bef
 is kept, see [`object_t`](object_t.md#behavior)), so `#!json {"op": "add", "op": "remove", "path": "/a"}` is a
 `remove` operation.
 
+The "test" operation compares objects regardless of member order, as required by
+[RFC 6902, Section 4.6](https://tools.ietf.org/html/rfc6902#section-4.6).
+
 The JSON patch may be the JSON value itself (`#!cpp j.patch_inplace(j)`): the operations are then read from a copy of
 the patch made before the first operation is applied, so the result is the same as that of
 `#!cpp j = j.patch(j)`, and the exception safety is the same as above.
