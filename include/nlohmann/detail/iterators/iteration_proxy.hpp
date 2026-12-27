@@ -44,8 +44,8 @@ template<typename IteratorType> class iteration_proxy_value
     std::size_t array_index = 0;
     /// last stringified array index
     mutable std::size_t array_index_last = 0;
-    /// a string representation of the array index
-    mutable string_type array_index_str = "0";
+    /// a string representation of array_index_last; empty until it is needed
+    mutable string_type array_index_str{};
     /// an empty string (to return a reference for primitive values)
     string_type empty_str{};
 
@@ -59,8 +59,9 @@ template<typename IteratorType> class iteration_proxy_value
     {}
 
     // a loop variable taken by value is copied in every iteration, so leave the
-    // strings alone where they still have their initial values: array_index_str
-    // is "0" until key() sets array_index_last, and empty_str is always empty
+    // strings alone where they are empty or quickly made again: array_index_str
+    // is empty or "0" until key() sets array_index_last, and empty_str is
+    // always empty
     iteration_proxy_value(iteration_proxy_value const& other)
         : anchor(other.anchor)
         , array_index(other.array_index)
@@ -124,7 +125,7 @@ template<typename IteratorType> class iteration_proxy_value
         if (anchor.m_object->is_array())
         {
             // use integer array index as key
-            if (array_index != array_index_last)
+            if (array_index != array_index_last || array_index_str.empty())
             {
                 int_to_string( array_index_str, array_index );
                 array_index_last = array_index;
