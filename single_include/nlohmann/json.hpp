@@ -9363,6 +9363,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t define_type_sort_keys(const char* co
         {
             keys[k] = keys[k - 1];
         }
+        // flawfinder: ignore (the names are literals of the macros)
         keys[k] = {names[i], std::strlen(names[i]), i, false};
     }
     for (std::size_t k = 1; k < count; ++k)
