@@ -1024,10 +1024,10 @@
 #define NLOHMANN_JSON_DT_TO(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_TO_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 
 // write_json, one member (struct writer, see detail/output/struct_writer.hpp): an identifier
-// key with its comma, quotes and colon as one literal; a (member, "key") key is escaped
+// key with its comma, quotes and colon as one literal; a (member, "key") key is escaped if it has to be
 #define NLOHMANN_JSON_DT_WR_0(m) nlohmann_json_c.member(",\"" #m "\":", nlohmann_json_t.m);
 #define NLOHMANN_JSON_DT_WR_1(km) NLOHMANN_JSON_DT_WR_NAMED km
-#define NLOHMANN_JSON_DT_WR_NAMED(m, key) nlohmann_json_c.member_named(key, nlohmann_json_t.m);
+#define NLOHMANN_JSON_DT_WR_NAMED(m, key) nlohmann_json_c.member_named(key, nlohmann_json_t.m, std::integral_constant<bool, (#key)[0] == '"' && ::nlohmann::detail::define_type_plain_key<Writer>(key)> {});
 #define NLOHMANN_JSON_DT_WR(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_WR_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 // write_json, the names for the check of repeated names: ", name" per member
 #define NLOHMANN_JSON_DT_NAME_0(m) , ::nlohmann::detail::define_type_name(#m)

@@ -520,6 +520,18 @@ class basic_json_writer<BasicJsonType>::cursor
         value(v);
     }
 
+    template<typename Key, typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void member_named(const Key& key, const T& v, std::false_type /*plain*/)
+    {
+        member_named(key, v);
+    }
+    /// the same with a literal that needs no escaping
+    template<std::size_t N, typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void member_named(const char (&key)[N], const T& v, std::true_type /*plain*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        member(plain_key<N> {key}, v, is_bounded<T>(), kind<T>());
+    }
+
     /*!
     @brief begin the object of @a t with the members of its base class @a b
 
@@ -560,29 +572,48 @@ class basic_json_writer<BasicJsonType>::cursor
     }
 
   private:
-    template<std::size_t N, typename T, write_kind K>
-    JSON_INTERNAL_SERIALIZER_INLINE void member(const char (&key)[N], const T& v, std::true_type /*bounded*/, write_kind_tag<K> k) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    /// a key without its comma, quotes and colon that needs no escaping
+    template<std::size_t N>
+    struct plain_key
+    {
+        const char* text;
+    };
+
+    /// the bytes put_key() writes
+    template<std::size_t N>
+    static constexpr std::size_t key_size(const char (& /*unused*/)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        return N - 1;
+    }
+    template<std::size_t N>
+    static constexpr std::size_t key_size(const plain_key<N>& /*unused*/) noexcept
+    {
+        return N - 1 + 4;
+    }
+
+    template<typename Key, typename T, write_kind K>
+    JSON_INTERNAL_SERIALIZER_INLINE void member(const Key& key, const T& v, std::true_type /*bounded*/, write_kind_tag<K> k)
     {
         // one room check for the key and the value
-        reserve(N - 1 + bound<T>::value + 1);
+        reserve(key_size(key) + bound<T>::value + 1);
         put_key(key);
         put(v, k);
         JSON_ASSERT(m_pos <= m_end);
     }
 
-    template<std::size_t N, typename T>
-    JSON_INTERNAL_SERIALIZER_INLINE void member(const char (&key)[N], const T& v, std::false_type /*bounded*/, write_kind_tag<write_kind::string> /*unused*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    template<typename Key, typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void member(const Key& key, const T& v, std::false_type /*bounded*/, write_kind_tag<write_kind::string> /*unused*/)
     {
         // the key and at most six bytes per byte of the string
-        reserve(N - 1 + (6 * v.size()) + 8 + 1);
+        reserve(key_size(key) + (6 * v.size()) + 8 + 1);
         put_key(key);
         put_string(v.data(), v.size());
     }
 
-    template<std::size_t N, typename T, write_kind K>
-    JSON_INTERNAL_SERIALIZER_INLINE void member(const char (&key)[N], const T& v, std::false_type /*bounded*/, write_kind_tag<K> k) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    template<typename Key, typename T, write_kind K>
+    JSON_INTERNAL_SERIALIZER_INLINE void member(const Key& key, const T& v, std::false_type /*bounded*/, write_kind_tag<K> k)
     {
-        reserve(N - 1);
+        reserve(key_size(key));
         put_key(key);
         value(v, k, std::false_type());
     }
@@ -598,6 +629,17 @@ class basic_json_writer<BasicJsonType>::cursor
             m_first = false;
         }
         m_pos += N - 1;
+    }
+
+    template<std::size_t N>
+    JSON_INTERNAL_SERIALIZER_INLINE void put_key(const plain_key<N>& key) noexcept
+    {
+        m_pos[0] = separator();
+        m_pos[1] = '"';
+        std::memcpy(m_pos + 2, key.text, N - 1);
+        m_pos[N + 1] = '"';
+        m_pos[N + 2] = ':';
+        m_pos += N + 3;
     }
 
     JSON_INTERNAL_SERIALIZER_INLINE char separator() noexcept

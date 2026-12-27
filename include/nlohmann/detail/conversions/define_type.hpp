@@ -172,6 +172,30 @@ constexpr bool define_type_name_in(const char* s, const char* n, Names... names)
     return define_type_same_name(s, n) || define_type_name_in(s, names...);
 }
 
+// ---- plain keys (struct writer) ---------------------------------------------------
+// Is a key given as (member, "key") a literal of printable ASCII characters without a quote or a
+// backslash? The struct writer then copies it like the name of a member. (Context makes the call
+// dependent, see define_type_has_name(); C++11 needs a recursion, which long keys don't start.)
+constexpr bool define_type_plain_chars(const char* s, const std::size_t n) noexcept
+{
+    return n == 0 || (*s >= 0x20 && *s < 0x7F && *s != '"' && *s != '\\' && define_type_plain_chars(s + 1, n - 1));
+}
+template<typename Context, std::size_t N>
+constexpr bool define_type_plain_key(const char (&key)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    return N <= 128 && define_type_plain_chars(key, N - 1);
+}
+template<typename Context, std::size_t N>
+constexpr bool define_type_plain_key(char (& /*unused*/)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    return false; // an array that may change
+}
+template<typename Context, typename Key>
+constexpr bool define_type_plain_key(const Key& /*unused*/) noexcept
+{
+    return false;
+}
+
 // is s one of the names of T or its bases (ADL finds the function the macros generate)
 template<typename T, typename = void>
 struct define_type_has_names : std::false_type {};
