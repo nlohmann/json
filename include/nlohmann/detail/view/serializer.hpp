@@ -845,6 +845,12 @@ class view_serializer
         return option;
     }
 
+    /// (dump_text()) the address of the last 64 bytes of the buffer, the slack (the buffer is never smaller)
+    std::uint64_t slack_start() const noexcept
+    {
+        return std::uint64_t{reinterpret_cast<std::uintptr_t>(m_out.limit())} - 64; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    }
+
     /*!
     @brief the output, compact (the default dump()) or indented, with or without ensure_ascii
 
@@ -873,7 +879,7 @@ class view_serializer
         const char* const src = m_doc.src;
         const char* const src_end = src + m_doc.size;
         char* w = m_out.cursor();
-        char* lim = m_out.limit();
+        std::uint64_t slack = slack_start();
         // (indented output) a line break and 63 indentation characters, from
         // which the line break of a level of up to 63 characters is a copy
         constexpr std::size_t ruler_size = 64;
@@ -889,12 +895,13 @@ class view_serializer
         // room for n bytes and the slack
         const auto room = [&](std::size_t n)
         {
-            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::size_t>(lim - w) < n + 64))
+            // (one addition and one compare; 64 bits wide, so that the sum cannot wrap)
+            if (NLOHMANN_VIEW_UNLIKELY(std::uint64_t{reinterpret_cast<std::uintptr_t>(w)} + n > slack)) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
             {
                 m_out.set_cursor(w);
                 m_out.reserve(n + 64);
                 w = m_out.cursor();
-                lim = m_out.limit();
+                slack = slack_start();
             }
         };
         // copy n bytes of the source (after room(n))
@@ -951,7 +958,7 @@ class view_serializer
                 write_decoded(n, Pretty);
             }
             w = m_out.cursor();
-            lim = m_out.limit();
+            slack = slack_start();
             room(0); // (the writers above leave no slack, which the comma after a value relies on)
         };
 
@@ -975,9 +982,11 @@ class view_serializer
                 case value_t::string:
                     if (copied(*n, src, std::integral_constant<bool, Ascii>()))
                     {
-                        room(n->len + 2);
+                        // (read once: the compiler has to assume that writing a character changes the node)
+                        const std::size_t size = n->len;
+                        room(size + 2);
                         *w++ = '"';
-                        copy(src + n->off, n->len);
+                        copy(src + n->off, size);
                         *w++ = '"';
                     }
                     else
@@ -1029,7 +1038,7 @@ class view_serializer
                         m_out.set_cursor(w);
                         write_float_node(*n);
                         w = m_out.cursor();
-                        lim = m_out.limit();
+                        slack = slack_start();
                     }
                     break;
                 case value_t::boolean:
@@ -1136,9 +1145,10 @@ class view_serializer
                 const node& key = *at;
                 if (copied(key, src, std::integral_constant<bool, Ascii>()))
                 {
-                    room(key.len + (Pretty ? 4 : 3));
+                    const std::size_t size = key.len;
+                    room(size + (Pretty ? 4 : 3));
                     *w++ = '"';
-                    copy(src + key.off, key.len);
+                    copy(src + key.off, size);
                     w[0] = '"';
                     w[1] = ':';
                     w += 2;
