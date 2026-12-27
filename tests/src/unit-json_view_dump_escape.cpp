@@ -337,6 +337,55 @@ TEST_CASE("json_view dump: escaping, nesting, and output buffers")
     }
 }
 
+TEST_CASE("json_view dump: strings and numbers near the end of the text")
+{
+    // strings and numbers of the source are copied in blocks of 32 bytes as
+    // far as the source has them; the text is in a buffer of exactly its size,
+    // so that a sanitizer reports a block that reaches beyond it
+    std::vector<std::size_t> lengths;
+    for (std::size_t length = 1; length <= 300; ++length)
+    {
+        if (length <= 36 || (length >= 61 && length <= 67) || (length >= 252 && length <= 260) || length == 300)
+        {
+            lengths.push_back(length);
+        }
+    }
+
+    std::size_t wrong = 0;
+    for (const std::size_t length : lengths)
+    {
+        std::string digits;
+        for (std::size_t i = 0; i < length; ++i)
+        {
+            digits += static_cast<char>('1' + (i % 9));
+        }
+        const std::string string = '"' + digits + '"';
+        // (an integer with more digits is stored as a floating-point number)
+        const std::string number = digits.substr(0, 18);
+        for (std::size_t tail = 0; tail <= 40; ++tail)
+        {
+            // the text and its compact and indented output
+            const std::vector<std::array<std::string, 3>> cases =
+            {
+                {{string, string, string}},
+                {{number, number, number}},
+                {{"[" + string + "]", "[" + string + "]", "[\n  " + string + "\n]"}},
+                {{"{" + string + ":" + number + "}", "{" + string + ":" + number + "}", "{\n  " + string + ": " + number + "\n}"}} // NOLINT(performance-inefficient-string-concatenation)
+            };
+            for (const auto& c : cases)
+            {
+                const std::string text = c[0] + std::string(tail, ' ');
+                const std::vector<char> buffer(text.begin(), text.end());
+                const json_document d = json_document::parse(buffer.data(), buffer.data() + buffer.size());
+                wrong += static_cast<std::size_t>(d.root().dump() != c[1]);
+                wrong += static_cast<std::size_t>(d.root().dump(2) != c[2]);
+                wrong += static_cast<std::size_t>(d.root().dump(-1, ' ', true) != c[1]);
+            }
+        }
+    }
+    CHECK(wrong == 0);
+}
+
 TEST_CASE("json_view dump: escapes that follow each other")
 {
     // the characters after an escape are looked at one by one until one needs
@@ -393,5 +442,43 @@ TEST_CASE("json_view dump: escapes that follow each other")
         const json j = {std::string(shift, 'x') + std::string(70000, '\n') + std::string(shift, '\x02') + std::string(20000, '"')};
         const json_document d = json_document::parse(j.dump());
         CHECK((d.root().dump() == j.dump()));
+    }
+}
+
+TEST_CASE("json_view dump: indentation steps above 63")
+{
+    const json_document d = json_document::parse(R"([["a",{"k":[]}],2])");
+    for (const std::size_t step :
+            {
+                std::size_t{62}, std::size_t{63}, std::size_t{64}, std::size_t{65}, std::size_t{200}, std::size_t{70000}
+            })
+    {
+        for (const char fill :
+                {
+                    ' ', '.'
+                })
+        {
+            CAPTURE(step)
+            CAPTURE(fill)
+            const std::string one(step, fill);
+            const std::string two(2 * step, fill);
+            const std::string three(3 * step, fill);
+            const std::string expected = "[\n" + one + "[\n" + two + "\"a\",\n" + two + "{\n" + three + "\"k\": []\n" + two + "}\n" + one + "],\n" + one + "2\n]"; // NOLINT(performance-inefficient-string-concatenation)
+            CHECK((d.root().dump(static_cast<int>(step), fill) == expected));
+        }
+    }
+}
+
+TEST_CASE("json_view dump: indented strings and keys around the step the output grows by")
+{
+    // (compact output is covered by "sizes around the steps")
+    for (std::size_t n = 0x10000 - 160; n <= 0x10000 + 8; ++n)
+    {
+        CAPTURE(n)
+        const std::string s(n, 's');
+        const json_document value = json_document::parse("[\"" + s + "\",7]");
+        CHECK((value.root().dump(70) == "[\n" + std::string(70, ' ') + "\"" + s + "\",\n" + std::string(70, ' ') + "7\n]"));
+        const json_document key = json_document::parse("{\"" + s + R"(":7,"t":"u"})");
+        CHECK((key.root().dump(1) == "{\n \"" + s + "\": 7,\n \"t\": \"u\"\n}"));
     }
 }
