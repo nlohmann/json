@@ -1030,7 +1030,10 @@ const std::array<std::uint8_t, 16> utf8_lookup4<Dummy>::byte_2_high =
 /// time, from the start of a sequence that crosses into the block
 inline const unsigned char* scan_string_finish(const unsigned char* p, const unsigned char* block, const unsigned char* e, const std::uint8_t* plain) noexcept
 {
-    for (int i = 1; i <= 3 && block - i >= p; ++i)
+    // the guard subtracts the pointers: `block - i >= p` would form a pointer
+    // before the buffer where @a block is @a p, which is undefined and lets a
+    // compiler assume the comparison holds and drop the check
+    for (int i = 1; i <= 3 && block - p >= i; ++i)
     {
         const unsigned char c = block[-i];
         if (c < 0x80)
