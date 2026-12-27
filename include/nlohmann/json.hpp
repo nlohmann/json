@@ -5366,6 +5366,15 @@ public:
             detail::throw_cannot_use_with(detail::exception_id::update_wrong_type, "update()", j);
         }
 
+        if (!merge_objects)
+        {
+            object_t& source_object = *j.m_data.m_value.object;
+            if (update_with_values(source_object.begin(), source_object.end(), source_object.size()))
+            {
+                return;
+            }
+        }
+
         // copy first: j may be *this or one of its descendants, and is
         // iterated (and moved from) below to update *this
         basic_json source = j;
@@ -5388,6 +5397,12 @@ public:
         if (JSON_HEDLEY_UNLIKELY(!first.m_object->is_object()))
         {
             detail::throw_cannot_use_with(detail::exception_id::update_wrong_type, "update()", *first.m_object);
+        }
+
+        if (!merge_objects
+                && update_with_values(first.m_it.object_iterator, last.m_it.object_iterator, detail::unknown_size()))
+        {
+            return;
         }
 
         // copy first: the range may belong to *this or one of its
@@ -5425,6 +5440,51 @@ public:
         {
             detail::throw_cannot_use_with(detail::exception_id::update_wrong_type, "update()", *this);
         }
+    }
+
+    /*!
+    @brief @ref update without merging, copying the values but not their object
+
+    The members @a first to @a last may belong to this object, to one of its
+    descendants, or to an object that contains it. So all values are copied
+    before the first change, and exchanged rather than assigned: the old values
+    are only destroyed at the end, one of them may hold the source.
+
+    @param[in] count  number of members, or detail::unknown_size()
+    @return whether the update was done; if not, nothing was changed
+    */
+    bool update_with_values(const typename object_t::iterator& first, const typename object_t::iterator& last, const std::size_t count)
+    {
+        // adding a member must never destroy another one, as a vector does that
+        // copies its elements to grow: that one may hold the source
+        using keeps_members = std::integral_constant < bool, std::is_same<object_t, standard_object_t>::value
+                              || (detail::is_nlohmann_ordered_map<object_t>::value && std::is_nothrow_move_assignable<basic_json>::value) >;
+        return update_with_values(first, last, count, keeps_members {});
+    }
+
+    bool update_with_values(const typename object_t::iterator& first, const typename object_t::iterator& last, const std::size_t count, std::true_type /*keeps members*/)
+    {
+        std::vector<basic_json> values;
+        values.reserve(count == detail::unknown_size() ? static_cast<std::size_t>(std::distance(first, last)) : count);
+        for (auto it = first; it != last; ++it)
+        {
+            values.push_back(it->second);
+        }
+
+        auto value = values.begin();
+        for (auto it = first; it != last; ++it, ++value)
+        {
+            const auto old_capacity = container_capacity();
+            auto result = m_data.m_value.object->emplace(it->first, nullptr);
+            set_parent_after_insert(result.first->second, old_capacity).swap(*value);
+        }
+        return true;
+    }
+
+    /// @brief other object types: nothing is done, @ref update copies the object
+    static bool update_with_values(const typename object_t::iterator& /*first*/, const typename object_t::iterator& /*last*/, const std::size_t /*count*/, std::false_type /*keeps members*/) noexcept
+    {
+        return false;
     }
 
     /// @brief starts the @ref update_members loop over an already-copied @a

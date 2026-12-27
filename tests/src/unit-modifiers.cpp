@@ -1287,3 +1287,69 @@ TEST_CASE("update() with an argument that aliases *this (#5641)")
         }
     }
 }
+
+TEST_CASE_TEMPLATE("update() with members of the object itself, of its values, and of an object that holds it", Json, json, nlohmann::ordered_json)
+{
+    // the values are copied before the first change, but not the keys and not
+    // the object, which must stay valid until the end
+    const auto reference = [](Json target, const Json & source, const std::size_t first, const std::size_t last)
+    {
+        std::size_t i = 0;
+        for (auto it = source.begin(); it != source.end(); ++it, ++i)
+        {
+            if (i >= first && i < last)
+            {
+                target[it.key()] = it.value();
+            }
+        }
+        return target;
+    };
+
+    // "x" has members of all kinds: its own key, others of the target, and
+    // enough new ones that an object in a vector has to grow
+    const Json value = Json::parse(R"({"b":1,"x":{"z1":[1,[2]],"x":{"x":1,"b":{"q":2}},"b":{"x":[3]},"a":"a string that is longer than a short string",
+                                       "z2":2,"z3":3,"z4":4,"z5":5,"z6":6,"z7":{"b":[1]},"z8":8,"z9":9},"c":[1,2]})");
+    CHECK(value.size() == 3);
+
+    for (const char* const path :
+            {
+                "", "/x", "/x/x", "/x/b", "/x/z7"
+            })
+    {
+        CAPTURE(path)
+        const typename Json::json_pointer pointer(path);
+        const Json source = value.at(pointer); // NOLINT(performance-unnecessary-copy-initialization)
+        for (std::size_t first = 0; first <= source.size(); ++first)
+        {
+            for (std::size_t last = first; last <= source.size(); ++last)
+            {
+                // a value of the object
+                Json j = value;
+                Json& self = j.at(pointer);
+                j.update(std::next(self.begin(), static_cast<std::ptrdiff_t>(first)), std::next(self.begin(), static_cast<std::ptrdiff_t>(last)));
+                CHECK((j == reference(value, source, first, last)));
+
+                // an object that holds the target
+                j = value;
+                Json expected = value;
+                j.at(pointer).update(std::next(j.begin(), static_cast<std::ptrdiff_t>((std::min)(first, j.size()))), std::next(j.begin(), static_cast<std::ptrdiff_t>((std::min)(last, j.size()))));
+                expected.at(pointer) = reference(source, value, first, last); // NOLINT(readability-suspicious-call-argument)
+                CHECK((j == expected));
+            }
+        }
+        Json j = value;
+        j.update(j.at(pointer));
+        CHECK((j == reference(value, source, 0, source.size())));
+        j = value;
+        j.at(pointer).update(j);
+        Json expected = value;
+        expected.at(pointer) = reference(source, value, 0, value.size()); // NOLINT(readability-suspicious-call-argument)
+        CHECK((j == expected));
+
+        // a null value becomes an object, and the source is not changed
+        Json from_null;
+        from_null.update(source);
+        CHECK((from_null == source));
+        CHECK((source == value.at(pointer)));
+    }
+}
