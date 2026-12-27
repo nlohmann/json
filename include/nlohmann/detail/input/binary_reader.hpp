@@ -4100,6 +4100,133 @@ class binary_reader
     }
 
     /*!
+    @brief read the integers, floats, booleans, and nulls that follow in an
+           array without a type marker, without the per-element bookkeeping of
+           @ref parse_ubjson_internal
+
+    The array is the one on top of @ref container_stack. If it has a count,
+    the input is in front of the marker of the next element; otherwise, that
+    marker has been read into @a current, as the loop needs it to find the end.
+    The run leaves the input in the same state: it stops in front of (or, without
+    a count, after reading) the marker of any other element, and when fewer than
+    9 bytes (a marker and the longest of these values) are left.
+
+    @return whether the SAX parser accepted the values
+    */
+    JSON_HEDLEY_NEVER_INLINE
+    bool parse_ubjson_scalar_run(std::true_type /*bulk*/)
+    {
+        // nothing pushes onto the stack while the run reads scalars
+        std::size_t& remaining = container_stack.back().remaining;
+        const bool counted = remaining != npos;
+        const bool bjdata = input_format == input_format_t::bjdata;
+        // the bytes of the marker that are still in the input
+        const std::size_t marker_size = counted ? 1 : 0;
+        while (remaining != 0 && ia.bulk_remaining() >= 9)
+        {
+            const auto* const data = reinterpret_cast<const unsigned char*>(ia.bulk_data());
+            const char_int_type head = counted ? static_cast<char_int_type>(data[0]) : current;
+            const unsigned char* const payload = data + marker_size;
+            bool accepted = false;
+            switch (head)
+            {
+                case 'T':
+                    bulk_advance(marker_size, static_cast<unsigned char>(head));
+                    accepted = sax->boolean(true);
+                    break;
+                case 'F':
+                    bulk_advance(marker_size, static_cast<unsigned char>(head));
+                    accepted = sax->boolean(false);
+                    break;
+                case 'Z':
+                    bulk_advance(marker_size, static_cast<unsigned char>(head));
+                    accepted = sax->null();
+                    break;
+                case 'U':
+                    accepted = emit_ubjson_scalar<std::uint8_t>(payload, marker_size, head);
+                    break;
+                case 'i':
+                    accepted = emit_ubjson_scalar<std::int8_t>(payload, marker_size, head);
+                    break;
+                case 'I':
+                    accepted = emit_ubjson_scalar<std::int16_t>(payload, marker_size, head);
+                    break;
+                case 'l':
+                    accepted = emit_ubjson_scalar<std::int32_t>(payload, marker_size, head);
+                    break;
+                case 'L':
+                    accepted = emit_ubjson_scalar<std::int64_t>(payload, marker_size, head);
+                    break;
+                case 'd':
+                    accepted = emit_ubjson_scalar<float>(payload, marker_size, head);
+                    break;
+                case 'D':
+                    accepted = emit_ubjson_scalar<double>(payload, marker_size, head);
+                    break;
+                case 'u':
+                    if (!bjdata)
+                    {
+                        return true;
+                    }
+                    accepted = emit_ubjson_scalar<std::uint16_t>(payload, marker_size, head);
+                    break;
+                case 'm':
+                    if (!bjdata)
+                    {
+                        return true;
+                    }
+                    accepted = emit_ubjson_scalar<std::uint32_t>(payload, marker_size, head);
+                    break;
+                case 'M':
+                    if (!bjdata)
+                    {
+                        return true;
+                    }
+                    accepted = emit_ubjson_scalar<std::uint64_t>(payload, marker_size, head);
+                    break;
+                default:
+                    // any other value is read by get_ubjson_value
+                    return true;
+            }
+            if (JSON_HEDLEY_UNLIKELY(!accepted))
+            {
+                return false;
+            }
+            if (counted)
+            {
+                --remaining;
+            }
+            else
+            {
+                get_ignore_noop();
+            }
+        }
+        return true;
+    }
+
+    /// input that is not contiguous: every element is read by get_ubjson_value
+    bool parse_ubjson_scalar_run(std::false_type /*bulk*/) const noexcept
+    {
+        return true;
+    }
+
+    /// pass the number at @a payload to the SAX parser, as get_ubjson_value does
+    /// (see @ref bulk_advance)
+    template<typename NumberType>
+    bool emit_ubjson_scalar(const unsigned char* payload, const std::size_t marker_size, const char_int_type head)
+    {
+        NumberType number{};
+        std::memcpy(&number, payload, sizeof(NumberType));
+        // UBJSON stores numbers big-endian, BJData little-endian
+        if (is_little_endian != (input_format == input_format_t::bjdata))
+        {
+            byte_swap(number);
+        }
+        bulk_advance(marker_size + sizeof(NumberType), static_cast<unsigned char>(head));
+        return emit_ubjson_number(number);
+    }
+
+    /*!
     @brief add the elements of a container of a valueless type to the total of
            the input and check the total against the input read so far
 
@@ -4237,11 +4364,21 @@ class binary_reader
                 return false;
             }
 
-            return size_and_type.second == 0
-                   || parse_ubjson_typed_run(container_stack.back().remaining, size_and_type.second, std::integral_constant<bool, bulk_scan> {});
+            if (size_and_type.second == 0)
+            {
+                // as for CBOR (see enter_cbor_array), one element is not tried
+                return size_and_type.first <= 1 || parse_ubjson_scalar_run(std::integral_constant<bool, bulk_scan> {});
+            }
+            return parse_ubjson_typed_run(container_stack.back().remaining, size_and_type.second, std::integral_constant<bool, bulk_scan> {});
         }
 
-        return enter_array(detail::unknown_size());
+        if (JSON_HEDLEY_UNLIKELY(!enter_array(detail::unknown_size())))
+        {
+            return false;
+        }
+        // an empty array and one of containers or strings are not tried: the
+        // run could not read an element
+        return current == ']' || current == '[' || current == '{' || current == 'S' || parse_ubjson_scalar_run(std::integral_constant<bool, bulk_scan> {});
     }
 
     /*!

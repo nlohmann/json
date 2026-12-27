@@ -3733,3 +3733,160 @@ TEST_CASE("UBJSON optimized arrays from contiguous and non-contiguous input")
               == json::sax_parse(bytewise.begin(), bytewise.end(), &from_bytewise, json::input_format_t::ubjson));
     }
 }
+
+TEST_CASE("UBJSON and BJData arrays without a type from contiguous and non-contiguous input")
+{
+    // contiguous input reads the scalars of an array without a type marker in
+    // one loop, other input element by element; both must give the same events,
+    // value, or error for the complete array, for every truncation of it, and
+    // with every byte changed, and stop at every event a handler rejects
+    const std::vector<std::vector<std::uint8_t>> elements =
+    {
+        {'i', 0xFE}, {'U', 200}, {'I', 1, 0x82}, {'l', 1, 2, 3, 0x84}, {'L', 1, 2, 3, 4, 5, 6, 7, 0x88}, {'T'}, {'F'}, {'Z'},
+        {'d', 0x3F, 0x80, 0x80, 0x3F}, {'D', 0x3F, 0xF8, 1, 2, 3, 4, 0xF8, 0x3F}, {'u', 1, 0x82}, {'m', 1, 2, 3, 0x84}, {'M', 1, 2, 3, 4, 5, 6, 7, 0x88},
+        {'C', 'c'}, {'H', 'i', 2, '1', '2'}, {'S', 'i', 1, 's'}, {'[', 'i', 1, 'T', ']'}, {'[', ']'}, {'{', 'i', 1, 'k', 'Z', '}'},
+        {'[', '#', 'i', 2, 'i', 1, 'Z'}, {'[', '$', 'i', '#', 'i', 2, 1, 2}, {'i', 3}, {'Z'}
+    };
+
+    std::string mismatches;
+    for (const auto format :
+            {
+                json::input_format_t::ubjson, json::input_format_t::bjdata
+            })
+    {
+        const bool bjdata = format == json::input_format_t::bjdata;
+        const auto read = [bjdata](const std::vector<std::uint8_t>& input, const bool allow_exceptions)
+        {
+            return bjdata ? json::from_bjdata(input, true, allow_exceptions) : json::from_ubjson(input, true, allow_exceptions);
+        };
+        const auto read_bytewise = [bjdata](const std::list<std::uint8_t>& input, const bool allow_exceptions)
+        {
+            return bjdata ? json::from_bjdata(input.begin(), input.end(), true, allow_exceptions) : json::from_ubjson(input.begin(), input.end(), true, allow_exceptions);
+        };
+        const auto check = [&](const std::vector<std::uint8_t>& input, const std::string & name)
+        {
+            const std::list<std::uint8_t> bytewise(input.begin(), input.end());
+            SaxEventLogger from_contiguous;
+            SaxEventLogger from_bytewise;
+            const bool accepted = json::sax_parse(input, &from_contiguous, format);
+            bool same = accepted == json::sax_parse(bytewise.begin(), bytewise.end(), &from_bytewise, format)
+                        && from_contiguous.events == from_bytewise.events;
+            // (compared as text: a value with a NaN is not equal to itself)
+            const json value = read(input, false);
+            const json expected = read_bytewise(bytewise, false);
+            same = same && value.type() == expected.type()
+                   && value.dump(-1, ' ', false, json::error_handler_t::replace) == expected.dump(-1, ' ', false, json::error_handler_t::replace);
+#if !defined(JSON_NOEXCEPTION)
+            std::string error;
+            std::string expected_error;
+            try
+            {
+                const json unused = read(input, true);
+            }
+            catch (const json::exception& e)
+            {
+                error = e.what();
+            }
+            try
+            {
+                const json unused = read_bytewise(bytewise, true);
+            }
+            catch (const json::exception& e)
+            {
+                expected_error = e.what();
+            }
+            same = same && error == expected_error;
+#endif
+            if (!same)
+            {
+                mismatches += (bjdata ? "bjdata " : "ubjson ") + name + " ";
+            }
+        };
+
+        for (const bool counted :
+                {
+                    false, true
+                })
+        {
+            for (const bool noops :
+                    {
+                        false, true
+                    })
+            {
+                // (the markers u, m, and M are errors in UBJSON, so there are arrays with and without them)
+                for (const bool unsigned_types :
+                        {
+                            false, true
+                        })
+                {
+                    if (noops && unsigned_types)
+                    {
+                        continue;
+                    }
+                    const std::string kind = std::string(counted ? "counted " : "") + (noops ? "noops " : "") + (unsigned_types ? "unsigned " : "");
+                    std::vector<std::uint8_t> body;
+                    std::uint8_t count = 0;
+                    for (const auto& element : elements)
+                    {
+                        if (!unsigned_types && (element[0] == 'u' || element[0] == 'm' || element[0] == 'M'))
+                        {
+                            continue;
+                        }
+                        if (noops && count % 2 == 1)
+                        {
+                            body.insert(body.end(), count % 4, 'N');
+                        }
+                        body.insert(body.end(), element.begin(), element.end());
+                        ++count;
+                    }
+                    std::vector<std::uint8_t> input = {'['};
+                    if (counted)
+                    {
+                        input.insert(input.end(), {'#', 'i', count});
+                    }
+                    input.insert(input.end(), body.begin(), body.end());
+                    if (!counted)
+                    {
+                        input.push_back(']');
+                    }
+                    // (a no-op is not allowed everywhere; that is up to the reader)
+                    if (!noops)
+                    {
+                        const json value = read(input, false);
+                        CHECK(value.is_array() == (bjdata || !unsigned_types));
+                        CHECK((!value.is_array() || value.size() == count));
+                    }
+
+                    // the array alone, and in front of other values
+                    for (std::size_t i = 0; i <= input.size(); ++i)
+                    {
+                        check(std::vector<std::uint8_t>(input.begin(), input.begin() + static_cast<std::ptrdiff_t>(i)), kind + "size " + std::to_string(i));
+                        for (const char byte :
+                                {
+                                    '\xFF', 'Z', 'N', 'm', 'M', ']', '#'
+                                })
+                        {
+                            if (i < input.size() && !noops)
+                            {
+                                std::vector<std::uint8_t> changed = input;
+                                changed[i] = static_cast<std::uint8_t>(byte);
+                                check(changed, kind + "byte " + std::to_string(i) + "=" + std::to_string(static_cast<int>(byte)));
+                            }
+                        }
+                    }
+                    for (int events = 0; events <= 40; ++events)
+                    {
+                        const std::list<std::uint8_t> bytewise(input.begin(), input.end());
+                        SaxCountdown from_contiguous(events);
+                        SaxCountdown from_bytewise(events);
+                        if (json::sax_parse(input, &from_contiguous, format) != json::sax_parse(bytewise.begin(), bytewise.end(), &from_bytewise, format))
+                        {
+                            mismatches += kind + "events " + std::to_string(events) + " ";
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+}
