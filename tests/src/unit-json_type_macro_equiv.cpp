@@ -12,7 +12,10 @@
 // produce the same to_json output (including the key order, checked on ordered_json), the
 // same from_json results and exception messages for each input, read from basic_json and
 // from json_view, and the same presence and noexcept-ness of from_json. Then the most
-// members each form takes (64) and enums with 64 pairs.
+// members each form takes (64) and enums with 64 pairs. The struct writer: Json::write()
+// equals Json(t).dump() (byte for byte with ordered_json, up to the key order with json),
+// for the new spellings through the generated write_json(), for the old ones through
+// to_json().
 
 #include "doctest_compatibility.h"
 
@@ -1429,12 +1432,51 @@ NLOHMANN_JSON_ENUM(WideEnum1, options(strict), (WideEnum1::e0, "e0"), (WideEnum1
 template<typename Json, typename T>
 using has_from = nlohmann::detail::has_from_json<Json, T>;
 
+template<typename Json, typename T>
+using has_write = nlohmann::detail::write_json_adl::has_write_json<nlohmann::detail::basic_json_writer<Json>, T>;
+
 // a dump with sorted keys, for the comparisons with fixed strings
 std::string sorted(const std::string& s);
 std::string sorted(const std::string& s)
 {
     return s.compare(0, 4, "EXC ") == 0 ? s : nlohmann::json::parse(s).dump();
 }
+
+// Json::write(t), with sorted keys for json (whose dump() sorts them)
+template<typename Json, typename T>
+std::string written(const T& t)
+{
+    const std::string s = Json::write(t);
+    return std::is_same<Json, nlohmann::ordered_json>::value ? s : sorted(s);
+}
+
+#if !defined(JSON_NOEXCEPTION)
+// "EXC " and the message of the exception, or the text
+template<typename Json, typename T>
+std::string write_or_exception(const T& t)
+{
+    try
+    {
+        return Json::write(t);
+    }
+    catch (const std::exception& e)
+    {
+        return std::string("EXC ") + e.what();
+    }
+}
+template<typename Json, typename T>
+std::string dump_or_exception(const T& t)
+{
+    try
+    {
+        return Json(t).dump();
+    }
+    catch (const std::exception& e)
+    {
+        return std::string("EXC ") + e.what();
+    }
+}
+#endif
 
 #if !defined(JSON_NOEXCEPTION)
 // "EXC " and the message of the exception, or the dump of the decoded value
@@ -1470,6 +1512,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE vs NLOHMANN_JSON_TYPE()");
         CHECK(Json(Old1{}).dump() == Json(New1{}).dump());
         CHECK((has_from<Json, Old1>::value == has_from<Json, New1>::value));
+        CHECK(has_write<Json, New1>::value);
+        CHECK(!has_write<Json, Old1>::value);
+        CHECK(written<Json>(New1{}) == Json(New1{}).dump());
+        CHECK(written<Json>(Old1{}) == Json(Old1{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old1>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New1>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
         CHECK(decode<Json, Old1>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true) == decode<Json, New1>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true));
@@ -1497,6 +1543,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Type) vs NLOHMANN_JSON_TYPE()");
         CHECK(Json(Old2{}).dump() == Json(New2{}).dump());
         CHECK((has_from<Json, Old2>::value == has_from<Json, New2>::value));
+        CHECK(has_write<Json, New2>::value);
+        CHECK(!has_write<Json, Old2>::value);
+        CHECK(written<Json>(New2{}) == Json(New2{}).dump());
+        CHECK(written<Json>(Old2{}) == Json(Old2{}).dump());
         CHECK(noexcept(from_json(std::declval<const Json&>(), std::declval<Old2&>())) == noexcept(from_json(std::declval<const Json&>(), std::declval<New2&>())));
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old2>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New2>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
@@ -1525,6 +1575,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_NAMES vs NLOHMANN_JSON_TYPE()");
         CHECK(Json(Old3{}).dump() == Json(New3{}).dump());
         CHECK((has_from<Json, Old3>::value == has_from<Json, New3>::value));
+        CHECK(has_write<Json, New3>::value);
+        CHECK(!has_write<Json, Old3>::value);
+        CHECK(written<Json>(New3{}) == Json(New3{}).dump());
+        CHECK(written<Json>(Old3{}) == Json(Old3{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old3>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false) == decode<Json, New3>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false));
         CHECK(decode<Json, Old3>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true) == decode<Json, New3>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true));
@@ -1552,6 +1606,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT vs NLOHMANN_JSON_TYPE(options(defaults))");
         CHECK(Json(Old4{}).dump() == Json(New4{}).dump());
         CHECK((has_from<Json, Old4>::value == has_from<Json, New4>::value));
+        CHECK(has_write<Json, New4>::value);
+        CHECK(!has_write<Json, Old4>::value);
+        CHECK(written<Json>(New4{}) == Json(New4{}).dump());
+        CHECK(written<Json>(Old4{}) == Json(Old4{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old4>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New4>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
         CHECK(decode<Json, Old4>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true) == decode<Json, New4>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true));
@@ -1579,6 +1637,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Type) vs NLOHMANN_JSON_TYPE(options(defaults))");
         CHECK(Json(Old5{}).dump() == Json(New5{}).dump());
         CHECK((has_from<Json, Old5>::value == has_from<Json, New5>::value));
+        CHECK(has_write<Json, New5>::value);
+        CHECK(!has_write<Json, Old5>::value);
+        CHECK(written<Json>(New5{}) == Json(New5{}).dump());
+        CHECK(written<Json>(Old5{}) == Json(Old5{}).dump());
         CHECK(noexcept(from_json(std::declval<const Json&>(), std::declval<Old5&>())) == noexcept(from_json(std::declval<const Json&>(), std::declval<New5&>())));
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old5>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New5>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
@@ -1607,6 +1669,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT_WITH_NAMES vs NLOHMANN_JSON_TYPE(options(defaults))");
         CHECK(Json(Old6{}).dump() == Json(New6{}).dump());
         CHECK((has_from<Json, Old6>::value == has_from<Json, New6>::value));
+        CHECK(has_write<Json, New6>::value);
+        CHECK(!has_write<Json, Old6>::value);
+        CHECK(written<Json>(New6{}) == Json(New6{}).dump());
+        CHECK(written<Json>(Old6{}) == Json(Old6{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old6>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false) == decode<Json, New6>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false));
         CHECK(decode<Json, Old6>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true) == decode<Json, New6>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true));
@@ -1634,21 +1700,37 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE vs NLOHMANN_JSON_TYPE(options(only_serialize))");
         CHECK(Json(Old7{}).dump() == Json(New7{}).dump());
         CHECK((has_from<Json, Old7>::value == has_from<Json, New7>::value));
+        CHECK(has_write<Json, New7>::value);
+        CHECK(!has_write<Json, Old7>::value);
+        CHECK(written<Json>(New7{}) == Json(New7{}).dump());
+        CHECK(written<Json>(Old7{}) == Json(Old7{}).dump());
     }
     {
         INFO("NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(Type) vs NLOHMANN_JSON_TYPE(options(only_serialize))");
         CHECK(Json(Old8{}).dump() == Json(New8{}).dump());
         CHECK((has_from<Json, Old8>::value == has_from<Json, New8>::value));
+        CHECK(has_write<Json, New8>::value);
+        CHECK(!has_write<Json, Old8>::value);
+        CHECK(written<Json>(New8{}) == Json(New8{}).dump());
+        CHECK(written<Json>(Old8{}) == Json(Old8{}).dump());
     }
     {
         INFO("NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE_WITH_NAMES vs NLOHMANN_JSON_TYPE(options(only_serialize))");
         CHECK(Json(Old9{}).dump() == Json(New9{}).dump());
         CHECK((has_from<Json, Old9>::value == has_from<Json, New9>::value));
+        CHECK(has_write<Json, New9>::value);
+        CHECK(!has_write<Json, Old9>::value);
+        CHECK(written<Json>(New9{}) == Json(New9{}).dump());
+        CHECK(written<Json>(Old9{}) == Json(Old9{}).dump());
     }
     {
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE vs NLOHMANN_JSON_TYPE(options(base(Base)))");
         CHECK(Json(Old10{}).dump() == Json(New10{}).dump());
         CHECK((has_from<Json, Old10>::value == has_from<Json, New10>::value));
+        CHECK(has_write<Json, New10>::value);
+        CHECK(!has_write<Json, Old10>::value);
+        CHECK(written<Json>(New10{}) == Json(New10{}).dump());
+        CHECK(written<Json>(Old10{}) == Json(Old10{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old10>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New10>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
         CHECK(decode<Json, Old10>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true) == decode<Json, New10>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true));
@@ -1676,6 +1758,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE(Type) vs NLOHMANN_JSON_TYPE(options(base(Base)))");
         CHECK(Json(Old11{}).dump() == Json(New11{}).dump());
         CHECK((has_from<Json, Old11>::value == has_from<Json, New11>::value));
+        CHECK(has_write<Json, New11>::value);
+        CHECK(!has_write<Json, Old11>::value);
+        CHECK(written<Json>(New11{}) == Json(New11{}).dump());
+        CHECK(written<Json>(Old11{}) == Json(Old11{}).dump());
         CHECK(noexcept(from_json(std::declval<const Json&>(), std::declval<Old11&>())) == noexcept(from_json(std::declval<const Json&>(), std::declval<New11&>())));
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old11>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New11>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
@@ -1704,6 +1790,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_WITH_NAMES vs NLOHMANN_JSON_TYPE(options(base(Base)))");
         CHECK(Json(Old12{}).dump() == Json(New12{}).dump());
         CHECK((has_from<Json, Old12>::value == has_from<Json, New12>::value));
+        CHECK(has_write<Json, New12>::value);
+        CHECK(!has_write<Json, Old12>::value);
+        CHECK(written<Json>(New12{}) == Json(New12{}).dump());
+        CHECK(written<Json>(Old12{}) == Json(Old12{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old12>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false) == decode<Json, New12>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false));
         CHECK(decode<Json, Old12>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true) == decode<Json, New12>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true));
@@ -1731,6 +1821,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_WITH_DEFAULT vs NLOHMANN_JSON_TYPE(options(base(Base), defaults))");
         CHECK(Json(Old13{}).dump() == Json(New13{}).dump());
         CHECK((has_from<Json, Old13>::value == has_from<Json, New13>::value));
+        CHECK(has_write<Json, New13>::value);
+        CHECK(!has_write<Json, Old13>::value);
+        CHECK(written<Json>(New13{}) == Json(New13{}).dump());
+        CHECK(written<Json>(Old13{}) == Json(Old13{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old13>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New13>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
         CHECK(decode<Json, Old13>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true) == decode<Json, New13>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true));
@@ -1758,6 +1852,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Type) vs NLOHMANN_JSON_TYPE(options(base(Base), defaults))");
         CHECK(Json(Old14{}).dump() == Json(New14{}).dump());
         CHECK((has_from<Json, Old14>::value == has_from<Json, New14>::value));
+        CHECK(has_write<Json, New14>::value);
+        CHECK(!has_write<Json, Old14>::value);
+        CHECK(written<Json>(New14{}) == Json(New14{}).dump());
+        CHECK(written<Json>(Old14{}) == Json(Old14{}).dump());
         CHECK(noexcept(from_json(std::declval<const Json&>(), std::declval<Old14&>())) == noexcept(from_json(std::declval<const Json&>(), std::declval<New14&>())));
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old14>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New14>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
@@ -1786,6 +1884,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_WITH_DEFAULT_WITH_NAMES vs NLOHMANN_JSON_TYPE(options(base(Base), defaults))");
         CHECK(Json(Old15{}).dump() == Json(New15{}).dump());
         CHECK((has_from<Json, Old15>::value == has_from<Json, New15>::value));
+        CHECK(has_write<Json, New15>::value);
+        CHECK(!has_write<Json, Old15>::value);
+        CHECK(written<Json>(New15{}) == Json(New15{}).dump());
+        CHECK(written<Json>(Old15{}) == Json(Old15{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old15>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false) == decode<Json, New15>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false));
         CHECK(decode<Json, Old15>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true) == decode<Json, New15>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true));
@@ -1813,21 +1915,37 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE vs NLOHMANN_JSON_TYPE(options(base(Base), only_serialize))");
         CHECK(Json(Old16{}).dump() == Json(New16{}).dump());
         CHECK((has_from<Json, Old16>::value == has_from<Json, New16>::value));
+        CHECK(has_write<Json, New16>::value);
+        CHECK(!has_write<Json, Old16>::value);
+        CHECK(written<Json>(New16{}) == Json(New16{}).dump());
+        CHECK(written<Json>(Old16{}) == Json(Old16{}).dump());
     }
     {
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(Type) vs NLOHMANN_JSON_TYPE(options(base(Base), only_serialize))");
         CHECK(Json(Old17{}).dump() == Json(New17{}).dump());
         CHECK((has_from<Json, Old17>::value == has_from<Json, New17>::value));
+        CHECK(has_write<Json, New17>::value);
+        CHECK(!has_write<Json, Old17>::value);
+        CHECK(written<Json>(New17{}) == Json(New17{}).dump());
+        CHECK(written<Json>(Old17{}) == Json(Old17{}).dump());
     }
     {
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE_WITH_NAMES vs NLOHMANN_JSON_TYPE(options(base(Base), only_serialize))");
         CHECK(Json(Old18{}).dump() == Json(New18{}).dump());
         CHECK((has_from<Json, Old18>::value == has_from<Json, New18>::value));
+        CHECK(has_write<Json, New18>::value);
+        CHECK(!has_write<Json, Old18>::value);
+        CHECK(written<Json>(New18{}) == Json(New18{}).dump());
+        CHECK(written<Json>(Old18{}) == Json(Old18{}).dump());
     }
     {
         INFO("NLOHMANN_DEFINE_TYPE_INTRUSIVE vs NLOHMANN_JSON_TYPE(options(intrusive))");
         CHECK(Json(Old19{}).dump() == Json(New19{}).dump());
         CHECK((has_from<Json, Old19>::value == has_from<Json, New19>::value));
+        CHECK(has_write<Json, New19>::value);
+        CHECK(!has_write<Json, Old19>::value);
+        CHECK(written<Json>(New19{}) == Json(New19{}).dump());
+        CHECK(written<Json>(Old19{}) == Json(Old19{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old19>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New19>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
         CHECK(decode<Json, Old19>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true) == decode<Json, New19>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true));
@@ -1855,6 +1973,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_INTRUSIVE(Type) vs NLOHMANN_JSON_TYPE(options(intrusive))");
         CHECK(Json(Old20{}).dump() == Json(New20{}).dump());
         CHECK((has_from<Json, Old20>::value == has_from<Json, New20>::value));
+        CHECK(has_write<Json, New20>::value);
+        CHECK(!has_write<Json, Old20>::value);
+        CHECK(written<Json>(New20{}) == Json(New20{}).dump());
+        CHECK(written<Json>(Old20{}) == Json(Old20{}).dump());
         CHECK(noexcept(from_json(std::declval<const Json&>(), std::declval<Old20&>())) == noexcept(from_json(std::declval<const Json&>(), std::declval<New20&>())));
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old20>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New20>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
@@ -1883,6 +2005,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_NAMES vs NLOHMANN_JSON_TYPE(options(intrusive))");
         CHECK(Json(Old21{}).dump() == Json(New21{}).dump());
         CHECK((has_from<Json, Old21>::value == has_from<Json, New21>::value));
+        CHECK(has_write<Json, New21>::value);
+        CHECK(!has_write<Json, Old21>::value);
+        CHECK(written<Json>(New21{}) == Json(New21{}).dump());
+        CHECK(written<Json>(Old21{}) == Json(Old21{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old21>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false) == decode<Json, New21>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false));
         CHECK(decode<Json, Old21>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true) == decode<Json, New21>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true));
@@ -1910,6 +2036,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT vs NLOHMANN_JSON_TYPE(options(intrusive, defaults))");
         CHECK(Json(Old22{}).dump() == Json(New22{}).dump());
         CHECK((has_from<Json, Old22>::value == has_from<Json, New22>::value));
+        CHECK(has_write<Json, New22>::value);
+        CHECK(!has_write<Json, Old22>::value);
+        CHECK(written<Json>(New22{}) == Json(New22{}).dump());
+        CHECK(written<Json>(Old22{}) == Json(Old22{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old22>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New22>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
         CHECK(decode<Json, Old22>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true) == decode<Json, New22>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true));
@@ -1937,6 +2067,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Type) vs NLOHMANN_JSON_TYPE(options(intrusive, defaults))");
         CHECK(Json(Old23{}).dump() == Json(New23{}).dump());
         CHECK((has_from<Json, Old23>::value == has_from<Json, New23>::value));
+        CHECK(has_write<Json, New23>::value);
+        CHECK(!has_write<Json, Old23>::value);
+        CHECK(written<Json>(New23{}) == Json(New23{}).dump());
+        CHECK(written<Json>(Old23{}) == Json(Old23{}).dump());
         CHECK(noexcept(from_json(std::declval<const Json&>(), std::declval<Old23&>())) == noexcept(from_json(std::declval<const Json&>(), std::declval<New23&>())));
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old23>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New23>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
@@ -1965,6 +2099,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT_WITH_NAMES vs NLOHMANN_JSON_TYPE(options(intrusive, defaults))");
         CHECK(Json(Old24{}).dump() == Json(New24{}).dump());
         CHECK((has_from<Json, Old24>::value == has_from<Json, New24>::value));
+        CHECK(has_write<Json, New24>::value);
+        CHECK(!has_write<Json, Old24>::value);
+        CHECK(written<Json>(New24{}) == Json(New24{}).dump());
+        CHECK(written<Json>(Old24{}) == Json(Old24{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old24>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false) == decode<Json, New24>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false));
         CHECK(decode<Json, Old24>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true) == decode<Json, New24>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true));
@@ -1992,21 +2130,37 @@ void check_all()
         INFO("NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE vs NLOHMANN_JSON_TYPE(options(intrusive, only_serialize))");
         CHECK(Json(Old25{}).dump() == Json(New25{}).dump());
         CHECK((has_from<Json, Old25>::value == has_from<Json, New25>::value));
+        CHECK(has_write<Json, New25>::value);
+        CHECK(!has_write<Json, Old25>::value);
+        CHECK(written<Json>(New25{}) == Json(New25{}).dump());
+        CHECK(written<Json>(Old25{}) == Json(Old25{}).dump());
     }
     {
         INFO("NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(Type) vs NLOHMANN_JSON_TYPE(options(intrusive, only_serialize))");
         CHECK(Json(Old26{}).dump() == Json(New26{}).dump());
         CHECK((has_from<Json, Old26>::value == has_from<Json, New26>::value));
+        CHECK(has_write<Json, New26>::value);
+        CHECK(!has_write<Json, Old26>::value);
+        CHECK(written<Json>(New26{}) == Json(New26{}).dump());
+        CHECK(written<Json>(Old26{}) == Json(Old26{}).dump());
     }
     {
         INFO("NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE_WITH_NAMES vs NLOHMANN_JSON_TYPE(options(intrusive, only_serialize))");
         CHECK(Json(Old27{}).dump() == Json(New27{}).dump());
         CHECK((has_from<Json, Old27>::value == has_from<Json, New27>::value));
+        CHECK(has_write<Json, New27>::value);
+        CHECK(!has_write<Json, Old27>::value);
+        CHECK(written<Json>(New27{}) == Json(New27{}).dump());
+        CHECK(written<Json>(Old27{}) == Json(Old27{}).dump());
     }
     {
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE vs NLOHMANN_JSON_TYPE(options(intrusive, base(Base)))");
         CHECK(Json(Old28{}).dump() == Json(New28{}).dump());
         CHECK((has_from<Json, Old28>::value == has_from<Json, New28>::value));
+        CHECK(has_write<Json, New28>::value);
+        CHECK(!has_write<Json, Old28>::value);
+        CHECK(written<Json>(New28{}) == Json(New28{}).dump());
+        CHECK(written<Json>(Old28{}) == Json(Old28{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old28>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New28>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
         CHECK(decode<Json, Old28>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true) == decode<Json, New28>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true));
@@ -2034,6 +2188,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE(Type) vs NLOHMANN_JSON_TYPE(options(intrusive, base(Base)))");
         CHECK(Json(Old29{}).dump() == Json(New29{}).dump());
         CHECK((has_from<Json, Old29>::value == has_from<Json, New29>::value));
+        CHECK(has_write<Json, New29>::value);
+        CHECK(!has_write<Json, Old29>::value);
+        CHECK(written<Json>(New29{}) == Json(New29{}).dump());
+        CHECK(written<Json>(Old29{}) == Json(Old29{}).dump());
         CHECK(noexcept(from_json(std::declval<const Json&>(), std::declval<Old29&>())) == noexcept(from_json(std::declval<const Json&>(), std::declval<New29&>())));
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old29>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New29>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
@@ -2062,6 +2220,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE_WITH_NAMES vs NLOHMANN_JSON_TYPE(options(intrusive, base(Base)))");
         CHECK(Json(Old30{}).dump() == Json(New30{}).dump());
         CHECK((has_from<Json, Old30>::value == has_from<Json, New30>::value));
+        CHECK(has_write<Json, New30>::value);
+        CHECK(!has_write<Json, Old30>::value);
+        CHECK(written<Json>(New30{}) == Json(New30{}).dump());
+        CHECK(written<Json>(Old30{}) == Json(Old30{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old30>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false) == decode<Json, New30>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false));
         CHECK(decode<Json, Old30>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true) == decode<Json, New30>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true));
@@ -2089,6 +2251,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE_WITH_DEFAULT vs NLOHMANN_JSON_TYPE(options(intrusive, base(Base), defaults))");
         CHECK(Json(Old31{}).dump() == Json(New31{}).dump());
         CHECK((has_from<Json, Old31>::value == has_from<Json, New31>::value));
+        CHECK(has_write<Json, New31>::value);
+        CHECK(!has_write<Json, Old31>::value);
+        CHECK(written<Json>(New31{}) == Json(New31{}).dump());
+        CHECK(written<Json>(Old31{}) == Json(Old31{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old31>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New31>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
         CHECK(decode<Json, Old31>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true) == decode<Json, New31>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", true));
@@ -2116,6 +2282,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE_WITH_DEFAULT(Type) vs NLOHMANN_JSON_TYPE(options(intrusive, base(Base), defaults))");
         CHECK(Json(Old32{}).dump() == Json(New32{}).dump());
         CHECK((has_from<Json, Old32>::value == has_from<Json, New32>::value));
+        CHECK(has_write<Json, New32>::value);
+        CHECK(!has_write<Json, Old32>::value);
+        CHECK(written<Json>(New32{}) == Json(New32{}).dump());
+        CHECK(written<Json>(Old32{}) == Json(Old32{}).dump());
         CHECK(noexcept(from_json(std::declval<const Json&>(), std::declval<Old32&>())) == noexcept(from_json(std::declval<const Json&>(), std::declval<New32&>())));
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old32>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false) == decode<Json, New32>(R"({"base_val":3,"a":2,"b":"y","c":[7]})", false));
@@ -2144,6 +2314,10 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE_WITH_DEFAULT_WITH_NAMES vs NLOHMANN_JSON_TYPE(options(intrusive, base(Base), defaults))");
         CHECK(Json(Old33{}).dump() == Json(New33{}).dump());
         CHECK((has_from<Json, Old33>::value == has_from<Json, New33>::value));
+        CHECK(has_write<Json, New33>::value);
+        CHECK(!has_write<Json, Old33>::value);
+        CHECK(written<Json>(New33{}) == Json(New33{}).dump());
+        CHECK(written<Json>(Old33{}) == Json(Old33{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(decode<Json, Old33>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false) == decode<Json, New33>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", false));
         CHECK(decode<Json, Old33>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true) == decode<Json, New33>(R"({"base_val":3,"A":2,"B":"y","C":[7]})", true));
@@ -2171,21 +2345,34 @@ void check_all()
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE_ONLY_SERIALIZE vs NLOHMANN_JSON_TYPE(options(intrusive, base(Base), only_serialize))");
         CHECK(Json(Old34{}).dump() == Json(New34{}).dump());
         CHECK((has_from<Json, Old34>::value == has_from<Json, New34>::value));
+        CHECK(has_write<Json, New34>::value);
+        CHECK(!has_write<Json, Old34>::value);
+        CHECK(written<Json>(New34{}) == Json(New34{}).dump());
+        CHECK(written<Json>(Old34{}) == Json(Old34{}).dump());
     }
     {
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE_ONLY_SERIALIZE(Type) vs NLOHMANN_JSON_TYPE(options(intrusive, base(Base), only_serialize))");
         CHECK(Json(Old35{}).dump() == Json(New35{}).dump());
         CHECK((has_from<Json, Old35>::value == has_from<Json, New35>::value));
+        CHECK(has_write<Json, New35>::value);
+        CHECK(!has_write<Json, Old35>::value);
+        CHECK(written<Json>(New35{}) == Json(New35{}).dump());
+        CHECK(written<Json>(Old35{}) == Json(Old35{}).dump());
     }
     {
         INFO("NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE_ONLY_SERIALIZE_WITH_NAMES vs NLOHMANN_JSON_TYPE(options(intrusive, base(Base), only_serialize))");
         CHECK(Json(Old36{}).dump() == Json(New36{}).dump());
         CHECK((has_from<Json, Old36>::value == has_from<Json, New36>::value));
+        CHECK(has_write<Json, New36>::value);
+        CHECK(!has_write<Json, Old36>::value);
+        CHECK(written<Json>(New36{}) == Json(New36{}).dump());
+        CHECK(written<Json>(Old36{}) == Json(Old36{}).dump());
     }
     {
         INFO("63 members, no options");
         CHECK(sorted(Json(Wide63_0{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide63_0>::value == true));
+        CHECK(written<Json>(Wide63_0{}) == Json(Wide63_0{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(sorted(decode<Json, Wide63_0>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})", false)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})");
         CHECK(sorted(decode<Json, Wide63_0>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})", true)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})");
@@ -2196,6 +2383,7 @@ void check_all()
         INFO("63 members, options(defaults)");
         CHECK(sorted(Json(Wide63_1{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide63_1>::value == true));
+        CHECK(written<Json>(Wide63_1{}) == Json(Wide63_1{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(sorted(decode<Json, Wide63_1>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})", false)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})");
         CHECK(sorted(decode<Json, Wide63_1>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})", true)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})");
@@ -2206,11 +2394,13 @@ void check_all()
         INFO("63 members, options(only_serialize)");
         CHECK(sorted(Json(Wide63_2{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide63_2>::value == false));
+        CHECK(written<Json>(Wide63_2{}) == Json(Wide63_2{}).dump());
     }
     {
         INFO("63 members, options(intrusive)");
         CHECK(sorted(Json(Wide63_3{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide63_3>::value == true));
+        CHECK(written<Json>(Wide63_3{}) == Json(Wide63_3{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(sorted(decode<Json, Wide63_3>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})", false)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})");
         CHECK(sorted(decode<Json, Wide63_3>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})", true)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})");
@@ -2221,6 +2411,7 @@ void check_all()
         INFO("63 members, options(base(Base))");
         CHECK(sorted(Json(Wide63_4{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"base_val":5,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide63_4>::value == true));
+        CHECK(written<Json>(Wide63_4{}) == Json(Wide63_4{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(sorted(decode<Json, Wide63_4>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"base_val":105,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})", false)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"base_val":105,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})");
         CHECK(sorted(decode<Json, Wide63_4>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"base_val":105,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})", true)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"base_val":105,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})");
@@ -2231,11 +2422,13 @@ void check_all()
         INFO("63 members, options(intrusive, defaults, base(Base), only_serialize)");
         CHECK(sorted(Json(Wide63_5{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"base_val":5,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide63_5>::value == true));
+        CHECK(written<Json>(Wide63_5{}) == Json(Wide63_5{}).dump());
     }
     {
         INFO("63 members, nlohmann_json_options(defaults, intrusive)");
         CHECK(sorted(Json(Wide63_6{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide63_6>::value == true));
+        CHECK(written<Json>(Wide63_6{}) == Json(Wide63_6{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(sorted(decode<Json, Wide63_6>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})", false)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})");
         CHECK(sorted(decode<Json, Wide63_6>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})", true)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m8":108,"m9":109})");
@@ -2246,6 +2439,7 @@ void check_all()
         INFO("64 members, no options");
         CHECK(sorted(Json(Wide64_0{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m63":63,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide64_0>::value == true));
+        CHECK(written<Json>(Wide64_0{}) == Json(Wide64_0{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(sorted(decode<Json, Wide64_0>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})", false)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})");
         CHECK(sorted(decode<Json, Wide64_0>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})", true)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})");
@@ -2256,6 +2450,7 @@ void check_all()
         INFO("64 members, options(defaults)");
         CHECK(sorted(Json(Wide64_1{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m63":63,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide64_1>::value == true));
+        CHECK(written<Json>(Wide64_1{}) == Json(Wide64_1{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(sorted(decode<Json, Wide64_1>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})", false)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})");
         CHECK(sorted(decode<Json, Wide64_1>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})", true)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})");
@@ -2266,11 +2461,13 @@ void check_all()
         INFO("64 members, options(only_serialize)");
         CHECK(sorted(Json(Wide64_2{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m63":63,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide64_2>::value == false));
+        CHECK(written<Json>(Wide64_2{}) == Json(Wide64_2{}).dump());
     }
     {
         INFO("64 members, options(intrusive)");
         CHECK(sorted(Json(Wide64_3{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m63":63,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide64_3>::value == true));
+        CHECK(written<Json>(Wide64_3{}) == Json(Wide64_3{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(sorted(decode<Json, Wide64_3>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})", false)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})");
         CHECK(sorted(decode<Json, Wide64_3>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})", true)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})");
@@ -2281,6 +2478,7 @@ void check_all()
         INFO("64 members, options(base(Base))");
         CHECK(sorted(Json(Wide64_4{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"base_val":5,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m63":63,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide64_4>::value == true));
+        CHECK(written<Json>(Wide64_4{}) == Json(Wide64_4{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(sorted(decode<Json, Wide64_4>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"base_val":105,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})", false)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"base_val":105,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})");
         CHECK(sorted(decode<Json, Wide64_4>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"base_val":105,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})", true)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"base_val":105,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})");
@@ -2291,11 +2489,13 @@ void check_all()
         INFO("64 members, options(intrusive, defaults, base(Base), only_serialize)");
         CHECK(sorted(Json(Wide64_5{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"base_val":5,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m63":63,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide64_5>::value == true));
+        CHECK(written<Json>(Wide64_5{}) == Json(Wide64_5{}).dump());
     }
     {
         INFO("64 members, nlohmann_json_options(defaults, intrusive)");
         CHECK(sorted(Json(Wide64_6{}).dump()) == R"({"K1":1,"K10":10,"K13":13,"K16":16,"K19":19,"K22":22,"K25":25,"K28":28,"K31":31,"K34":34,"K37":37,"K4":4,"K40":40,"K43":43,"K46":46,"K49":49,"K52":52,"K55":55,"K58":58,"K61":61,"K7":7,"m0":0,"m11":11,"m12":12,"m14":14,"m15":15,"m17":17,"m18":18,"m2":2,"m20":20,"m21":21,"m23":23,"m24":24,"m26":26,"m27":27,"m29":29,"m3":3,"m30":30,"m32":32,"m33":33,"m35":35,"m36":36,"m38":38,"m39":39,"m41":41,"m42":42,"m44":44,"m45":45,"m47":47,"m48":48,"m5":5,"m50":50,"m51":51,"m53":53,"m54":54,"m56":56,"m57":57,"m59":59,"m6":6,"m60":60,"m62":62,"m63":63,"m8":8,"m9":9})");
         CHECK((has_from<Json, Wide64_6>::value == true));
+        CHECK(written<Json>(Wide64_6{}) == Json(Wide64_6{}).dump());
 #if !defined(JSON_NOEXCEPTION)
         CHECK(sorted(decode<Json, Wide64_6>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})", false)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})");
         CHECK(sorted(decode<Json, Wide64_6>(R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})", true)) == R"({"K1":101,"K10":110,"K13":113,"K16":116,"K19":119,"K22":122,"K25":125,"K28":128,"K31":131,"K34":134,"K37":137,"K4":104,"K40":140,"K43":143,"K46":146,"K49":149,"K52":152,"K55":155,"K58":158,"K61":161,"K7":107,"m0":100,"m11":111,"m12":112,"m14":114,"m15":115,"m17":117,"m18":118,"m2":102,"m20":120,"m21":121,"m23":123,"m24":124,"m26":126,"m27":127,"m29":129,"m3":103,"m30":130,"m32":132,"m33":133,"m35":135,"m36":136,"m38":138,"m39":139,"m41":141,"m42":142,"m44":144,"m45":145,"m47":147,"m48":148,"m5":105,"m50":150,"m51":151,"m53":153,"m54":154,"m56":156,"m57":157,"m59":159,"m6":106,"m60":160,"m62":162,"m63":163,"m8":108,"m9":109})");
@@ -2306,11 +2506,23 @@ void check_all()
         INFO("WideEnum0");
         CHECK(Json(WideEnum0::e63).dump() == R"("e63")");
         CHECK((Json("e63").template get<WideEnum0>() == WideEnum0::e63));
+        CHECK(has_write<Json, WideEnum0>::value);
+        CHECK(written<Json>(WideEnum0::e63) == R"("e63")");
+        CHECK(written<Json>(std::vector<WideEnum0> {WideEnum0::e1, WideEnum0::e0}) == R"(["e1","e0"])");
+#if !defined(JSON_NOEXCEPTION)
+        CHECK(write_or_exception<Json>(static_cast<WideEnum0>(64)) == dump_or_exception<Json>(static_cast<WideEnum0>(64)));
+#endif
     }
     {
         INFO("WideEnum1");
         CHECK(Json(WideEnum1::e63).dump() == R"("e63")");
         CHECK((Json("e63").template get<WideEnum1>() == WideEnum1::e63));
+        CHECK(has_write<Json, WideEnum1>::value);
+        CHECK(written<Json>(WideEnum1::e63) == R"("e63")");
+        CHECK(written<Json>(std::vector<WideEnum1> {WideEnum1::e1, WideEnum1::e0}) == R"(["e1","e0"])");
+#if !defined(JSON_NOEXCEPTION)
+        CHECK(write_or_exception<Json>(static_cast<WideEnum1>(64)) == dump_or_exception<Json>(static_cast<WideEnum1>(64)));
+#endif
     }
 }
 // NOLINTEND(misc-use-internal-linkage)

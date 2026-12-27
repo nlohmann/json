@@ -134,6 +134,13 @@ void from_json(const BasicJsonType& nlohmann_json_j, type& nlohmann_json_t)
 
     The `NLOHMANN_DEFINE_*TYPE*` macros remain available and are not deprecated.
 
+!!! tip "Writing without a json value"
+
+    The macro also defines a function that [`basic_json::write`](../basic_json/write.md) uses to write the type as JSON
+    text directly, without building a `basic_json` value first. Its members are written in the order they are listed,
+    so `ordered_json::write(value)` equals `ordered_json(value).dump()`. With `only_serialize`, the function is defined
+    too.
+
 ## Examples
 
 ??? example "Example: Basic usage and renamed members"
@@ -199,6 +206,7 @@ void from_json(const BasicJsonType& nlohmann_json_j, type& nlohmann_json_t)
 ## See also
 
 - [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md) - the corresponding macro for enums
+- [`basic_json::write`](../basic_json/write.md) - write a type as JSON text without building a `basic_json` value
 - [`NLOHMANN_DEFINE_TYPE_INTRUSIVE`](nlohmann_define_type_intrusive.md),
   [`NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE`](nlohmann_define_type_non_intrusive.md),
   [`NLOHMANN_DEFINE_DERIVED_TYPE_*`](nlohmann_define_derived_type.md),
@@ -208,3 +216,4 @@ void from_json(const BasicJsonType& nlohmann_json_j, type& nlohmann_json_t)
 ## Version history
 
 - Added in version 3.13.0.
+- Defines the function that `basic_json::write` uses since version 3.14.0.

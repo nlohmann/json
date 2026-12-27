@@ -281,6 +281,8 @@ Access to the JSON value
 ### Serialization / Dumping
 
 - [**dump**](dump.md) - serialization
+- [**write**](write.md) (_static_) - write a value of any type as JSON text, without building a `basic_json` value
+- [**write_to**](write_to.md) (_static_) - write a value of any type as JSON text to a string or stream, without building a `basic_json` value
 
 ### Deserialization / Parsing
 
