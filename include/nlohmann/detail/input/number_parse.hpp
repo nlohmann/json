@@ -311,10 +311,15 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t accumulate_digits(const char* data, std::s
         w = (w * 100000000u) + parse_eight_digits(v);
         i += 8;
     }
-    while ((is_stopped || i < avail) && data[i] >= '0' && data[i] <= '9')
+    for (; is_stopped || i < avail; ++i)
     {
-        w = (w * 10u) + static_cast<std::uint64_t>(data[i] - '0');
-        ++i;
+        // (unsigned: one comparison, and its operand is the digit to add)
+        const unsigned digit = static_cast<unsigned char>(data[i]) - static_cast<unsigned>('0');
+        if (digit > 9)
+        {
+            break;
+        }
+        w = (w * 10u) + digit;
     }
     return i;
 }
