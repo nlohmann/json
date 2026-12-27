@@ -5021,6 +5021,23 @@ class binary_writer
         JSON_THROW(type_error::create(exception_id::invalid_utf8, concat("invalid UTF-8 byte at index ", std::to_string(index), ": 0x", detail::hex_byte(data[index])), &context));
     }
 
+    /// whether @a s is valid UTF-8: with the vector check of check_utf8() for
+    /// strings of bytes, which only replace and ignore still did byte by byte
+    static bool is_well_formed_utf8(const string_t& s) noexcept
+    {
+        return is_well_formed_utf8(s, std::integral_constant<bool, sizeof(typename string_t::value_type) == 1> {});
+    }
+
+    static bool is_well_formed_utf8(const string_t& s, std::true_type /*is_byte*/) noexcept
+    {
+        return valid_utf8_string(reinterpret_cast<const unsigned char*>(s.data()), s.size());
+    }
+
+    static bool is_well_formed_utf8(const string_t& s, std::false_type /*is_byte*/) noexcept
+    {
+        return is_valid_utf8(s);
+    }
+
     /*!
     @brief return @a s as it should be written, honoring @ref error_handler
 
@@ -5068,7 +5085,7 @@ class binary_writer
             case error_handler_t::replace:
             case error_handler_t::ignore:
             default:
-                if (is_valid_utf8(s))
+                if (is_well_formed_utf8(s))
                 {
                     return s; // NOLINT(bugprone-return-const-ref-from-parameter): callers pass lvalues that outlive the call
                 }
@@ -5094,7 +5111,7 @@ class binary_writer
     */
     const string_t& sanitize_utf8_for_bson_write(const string_t& s, string_t& storage) const
     {
-        if (error_handler == error_handler_t::keep || error_handler == error_handler_t::strict || is_valid_utf8(s))
+        if (error_handler == error_handler_t::keep || error_handler == error_handler_t::strict || is_well_formed_utf8(s))
         {
             return s; // NOLINT(bugprone-return-const-ref-from-parameter): callers pass lvalues that outlive the call
         }
