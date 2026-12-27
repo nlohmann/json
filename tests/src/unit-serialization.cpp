@@ -969,6 +969,92 @@ TEST_CASE("serialization boundary values for the write buffer")
     }
 }
 
+TEST_CASE("every kind of element after a comma that ends at the end of the write buffer")
+{
+    // the comma after an element is written without a test for room, one byte
+    // behind the 1024 bytes of the write buffer if need be, so whatever comes
+    // next has to flush the buffer. A string before it moves the comma, and the
+    // elements after it, over the end of the buffer. The expected text is put
+    // together from the texts of the elements.
+    std::vector<std::uint8_t> bytes(256);
+    for (std::size_t i = 0; i < bytes.size(); ++i)
+    {
+        bytes[i] = static_cast<std::uint8_t>(i);
+    }
+    json deep = json::array();
+    for (int i = 0; i < 200; ++i)
+    {
+        deep = json::array({deep});
+    }
+    const std::vector<json> elements =
+    {
+        nullptr, true, false, 0, 7, -1, 42, 12345, std::numeric_limits<std::int64_t>::min(), std::numeric_limits<std::uint64_t>::max(),
+        0.0, -1.5, 1e300, 5e-324, std::numeric_limits<double>::infinity(), "", "a", "sixteen bytes...", std::string(40, 'b'), std::string(300, 'c'),
+        "\n", "\"quoted\"", std::string(20, '\x01'), "\xC3\xA4", "\xE2\x82\xAC\xF0\x9F\x98\x80", "plain and then \xC3\xA4 and more text after it",
+        json::array(), json::object(), {1, 2}, {{"k", 1}}, json::binary({}), json::binary({0}), json::binary(bytes), json::binary({1, 20, 255}, 300), deep
+    };
+
+    for (const bool ensure_ascii :
+            {
+                false, true
+            })
+    {
+        CAPTURE(ensure_ascii)
+        std::size_t mismatches = 0;
+        std::string first_mismatch;
+        const auto check = [&](const json & j, const std::string & expected)
+        {
+            if (j.dump(-1, ' ', ensure_ascii) != expected && mismatches++ == 0)
+            {
+                first_mismatch = expected;
+            }
+        };
+
+        for (std::size_t i = 0; i < elements.size(); ++i)
+        {
+            const json& element = elements[i];
+            const std::string text = element.dump(-1, ' ', ensure_ascii);
+            // an array: ["ff...ff",element,element,0]; the first comma is at
+            // the offset 3 + length
+            // an object: {"0":"ff...ff","<key>":element,"~":0}; the first comma
+            // is at the offset 7 + length, and another key follows each time
+            std::string key = "1" + (i % 3 == 0 ? std::string() : std::string(i, 'k')) + (i % 3 == 1 ? "\n" : "");
+            const std::string key_text = json(key).dump(-1, ' ', ensure_ascii);
+            for (std::size_t length = 1024 - 60; length <= 1024 + 2; ++length)
+            {
+                const std::string filler(length, 'f');
+                check(json::array({filler, element, element, 0}), "[\"" + filler + "\"," + text + "," + text + ",0]"); // NOLINT(performance-inefficient-string-concatenation)
+                check(json({{"0", filler}, {key, element}, {"~", 0}}), R"({"0":")" + filler + "\"," + key_text + ":" + text + ",\"~\":0}"); // NOLINT(performance-inefficient-string-concatenation)
+            }
+        }
+        CAPTURE(first_mismatch)
+        CHECK(mismatches == 0);
+    }
+
+    SECTION("bytes of a binary value")
+    {
+        // each of the bytes with one, two, and three digits at every offset
+        std::string bytes_text;
+        std::vector<std::uint8_t> many;
+        for (int i = 0; i < 1500; ++i)
+        {
+            many.push_back(static_cast<std::uint8_t>((i * 7) % 256));
+            bytes_text += (i == 0 ? "" : ",") + std::to_string((i * 7) % 256);
+        }
+        const json binary = json::binary(many);
+        std::size_t mismatches = 0;
+        for (std::size_t length = 0; length < 40; ++length)
+        {
+            const std::string filler(length, 'f');
+            const std::string expected = "[\"" + filler + R"(",{"bytes":[)" + bytes_text + "],\"subtype\":null}]"; // NOLINT(performance-inefficient-string-concatenation)
+            std::ostringstream o;
+            o << json::array({filler, binary});
+            mismatches += static_cast<std::size_t>(o.str() != expected);
+        }
+        CHECK(mismatches == 0);
+    }
+}
+
 TEST_CASE("serialization boundary values for the string buffer")
 {
     // string_buffer is a std::array<char, 512>. dump_escaped_impl() flushes it

@@ -29,6 +29,33 @@ namespace detail
 
 // ---- integers -------------------------------------------------------------------
 
+/// the rule of byte_texts(): the digits of byte c, then their number
+struct byte_text_entry
+{
+    static constexpr std::array<char, 4> at(const unsigned char c) noexcept
+    {
+        // NOLINTBEGIN(readability-avoid-nested-conditional-operator): a constant expression of C++11
+        return c >= 100 ? std::array<char, 4> {{digit(c / 100), digit((c / 10) % 10), digit(c % 10), 3}}
+               : c >= 10 ? std::array<char, 4> {{digit(c / 10), digit(c % 10), 0, 2}}
+               : std::array<char, 4> {{digit(c), 0, 0, 1}};
+        // NOLINTEND(readability-avoid-nested-conditional-operator)
+    }
+
+    static constexpr char digit(const int d) noexcept
+    {
+        return static_cast<char>('0' + d);
+    }
+};
+
+/// each byte as up to three digits; the last of the 4 bytes of an entry is
+/// their number, so that writing a byte takes one store and no branch
+inline const std::array<std::array<char, 4>, 256>& byte_texts() noexcept
+{
+    // constant-initialized from the rule: no runtime loop, no guard
+    static constexpr std::array<std::array<char, 4>, 256> texts = make_byte_table<std::array<char, 4>, byte_text_entry>(make_index_sequence<256> {});
+    return texts;
+}
+
 /*!
 @brief write the digits of @a value (not zero) at @a p, as dump() writes them
 
