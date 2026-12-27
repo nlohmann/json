@@ -330,7 +330,7 @@ TEST_CASE("JSON pointers")
         }
     }
 
-    SECTION("an element behind the end of an array that gets members")
+    SECTION("an element behind the end of an array that receives members")
     {
         // the index is the size of the array, or larger
         json j = {1};

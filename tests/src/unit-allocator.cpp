@@ -76,6 +76,10 @@ struct balanced_allocator : std::allocator<T>
         std::allocator<T>::deallocate(p, n);
     }
 
+    // std::allocator has this function since C++23; containers would call it
+    // instead of allocate(), and the elements would not be counted
+    void allocate_at_least(std::size_t n) = delete;
+
     template <class U>
     struct rebind
     {
