@@ -212,7 +212,9 @@ TEST_CASE("parsing from a FILE*")
         // the first character of the parser is already in the file's buffer
         const file_ptr f = open_with(name, "x" + text);
         REQUIRE(f != nullptr);
-        CHECK(std::fgetc(f.get()) == 'x');
+        std::array<char, 2> first{};
+        CHECK(std::fgets(first.data(), static_cast<int>(first.size()), f.get()) != nullptr);
+        CHECK(first[0] == 'x');
         CHECK_THROWS_WITH_AS(_ = json::parse(f.get()), expected.c_str(), json::parse_error&);
     }
 
