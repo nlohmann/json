@@ -2251,10 +2251,14 @@ public:
     stack instead - but it is a way to fail that the operators did not have.
     With @a IgnoreObjectOrder, the caller is not noexcept and an allocation
     failure propagates as std::bad_alloc.
+
+    If @a skipped is not 0, @a lhs and @a rhs are arrays with more than that many
+    elements, and their first @a skipped ones do not decide the comparison.
     */
     template<bool Ordered, bool IgnoreObjectOrder = false>
     static compare_result compare_iteratively(const_reference lhs, const_reference rhs,
-            const bool unordered_compares_equal) noexcept(!IgnoreObjectOrder)
+            const bool unordered_compares_equal,
+            const difference_type skipped = 0) noexcept(!IgnoreObjectOrder)
     {
         static_assert(!IgnoreObjectOrder || !Ordered, "ignoring object order is only defined for equality");
 
@@ -2281,6 +2285,21 @@ public:
         std::size_t depth = 0;
         const basic_json* left = &lhs;
         const basic_json* right = &rhs;
+
+        if (skipped != 0)
+        {
+            // continue as if the loop below had just reached these elements
+            frame& first = first_frames[0];
+            first.lhs_value = left;
+            first.rhs_value = right;
+            first.lhs_array_it = std::next(left->m_data.m_value.array->cbegin(), skipped);
+            first.rhs_array_it = std::next(right->m_data.m_value.array->cbegin(), skipped);
+            left = &(*first.lhs_array_it);
+            right = &(*first.rhs_array_it);
+            ++first.lhs_array_it;
+            ++first.rhs_array_it;
+            depth = 1;
+        }
 
         for (;;)
         {
@@ -5784,6 +5803,93 @@ public:
                                 to_partial_ordering(compare_iteratively<true>(lhs, rhs, false)), true)
     }
 #else
+    /// @brief order two values or two strings: negative, zero, or positive; zero
+    ///        also if they cannot be ordered (NaN)
+    template<typename T>
+    static int order_values(const T& lhs, const T& rhs) noexcept
+    {
+        return lhs < rhs ? -1 : static_cast<int>(rhs < lhs);
+    }
+
+    static int order_values(const std::string& lhs, const std::string& rhs) noexcept
+    {
+        return lhs.compare(rhs);
+    }
+
+    /// @brief order two array elements that are not both containers
+    /// @return as order_values(); values that cannot be ordered count as equal,
+    ///         as they do for std::lexicographical_compare
+    JSON_HEDLEY_ALWAYS_INLINE
+    static int order_elements(const_reference lhs, const_reference rhs) noexcept
+    {
+        if (lhs.m_data.m_type == rhs.m_data.m_type)
+        {
+            switch (lhs.m_data.m_type)
+            {
+                case value_t::null:
+                    return 0;
+                case value_t::boolean:
+                    return order_values(lhs.m_data.m_value.boolean, rhs.m_data.m_value.boolean);
+                case value_t::number_integer:
+                    return order_values(lhs.m_data.m_value.number_integer, rhs.m_data.m_value.number_integer);
+                case value_t::number_unsigned:
+                    return order_values(lhs.m_data.m_value.number_unsigned, rhs.m_data.m_value.number_unsigned);
+                case value_t::number_float:
+                    return order_values(lhs.m_data.m_value.number_float, rhs.m_data.m_value.number_float);
+                case value_t::string:
+                    return order_values(*lhs.m_data.m_value.string, *rhs.m_data.m_value.string);
+                case value_t::object:
+                case value_t::array:
+                case value_t::binary:
+                case value_t::discarded:
+                default:
+                    break;
+            }
+        }
+
+        const compare_result result = compare_leaves<true>(lhs, rhs);
+        return result == compare_result::less ? -1 : static_cast<int>(result == compare_result::greater);
+    }
+
+    /// @brief whether the array or object @a lhs is less than @a rhs, which has
+    ///        the same type
+    /// Arrays are compared here up to the first element that is a container:
+    /// most arrays that are compared or sorted have none.
+    static bool less_containers(const_reference lhs, const_reference rhs) noexcept
+    {
+        difference_type skipped = 0;
+        if (lhs.m_data.m_type == value_t::array)
+        {
+            const array_t& a = *lhs.m_data.m_value.array;
+            const array_t& b = *rhs.m_data.m_value.array;
+            const auto end_a = a.cend();
+            const auto end_b = b.cend();
+            auto it_a = a.cbegin();
+            auto it_b = b.cbegin();
+            for (;; ++it_a, ++it_b, ++skipped)
+            {
+                if (it_b == end_b)
+                {
+                    return false;
+                }
+                if (it_a == end_a)
+                {
+                    return true;
+                }
+                if (it_a->is_structured())
+                {
+                    break;
+                }
+                const int order = order_elements(*it_a, *it_b);
+                if (order != 0)
+                {
+                    return order < 0;
+                }
+            }
+        }
+        return compare_iteratively<true>(lhs, rhs, true, skipped) == compare_result::less;
+    }
+
     JSON_HEDLEY_NEVER_INLINE
     static bool less_general(const_reference lhs, const_reference rhs) noexcept
     {
@@ -5791,7 +5897,7 @@ public:
         // we compare types. Note we have to call the operator explicitly,
         // because MSVC has problems otherwise.
         JSON_IMPLEMENT_OPERATOR( <, false, operator<(lhs_type, rhs_type),
-                                 compare_iteratively<true>(lhs, rhs, true) == compare_result::less, false)
+                                 less_containers(lhs, rhs), false)
     }
 #endif
 

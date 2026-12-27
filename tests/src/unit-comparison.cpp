@@ -1302,6 +1302,89 @@ TEST_CASE("containers are compared element by element")
     }
 }
 
+TEST_CASE("arrays with containers after plain elements are ordered")
+{
+    // both directions, against literal results
+    const auto less = [](const char* a, const char* b)
+    {
+        CAPTURE(a)
+        CAPTURE(b)
+        const json x = json::parse(a);
+        const json y = json::parse(b);
+        CHECK((x < y));
+        CHECK_FALSE((y < x));
+        CHECK_FALSE((x < x));
+        CHECK_FALSE((y < y));
+    };
+    less("[1,[2]]", "[1,[3]]");
+    less("[1,[2]]", "[1,[2],0]");
+    less("[1,[2],4]", "[1,[2],5]");
+    less("[1,3]", "[1,[2]]");
+    less("[1,{\"a\":1}]", "[1,[0]]");
+    less("[1,[[[[[2]]]]]]", "[1,[[[[[3]]]]]]");
+    less("[1,\"a\",[2],[3,4]]", "[1,\"a\",[2],[3,5]]");
+    less("[]", "[[]]");
+    less("[1,{\"a\":[1,[2]]}]", "[1,{\"a\":[1,[3]]}]");
+
+#if !JSON_HAS_THREE_WAY_COMPARISON
+    // (with operator<=>, values that cannot be ordered end the comparison)
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    json x = {1, json::array({nan}), 2};
+    json y = {1, json::array({nan}), 3};
+    CHECK((x < y));
+    CHECK_FALSE((y < x));
+#endif
+
+    // nested deeper than the recursion limit
+    json deep_x = json::array({1, 2});
+    json deep_y = json::array({1, 3});
+    for (int i = 0; i < 2000; ++i)
+    {
+        json outer_x = json::array();
+        outer_x.push_back(1);
+        outer_x.push_back(std::move(deep_x));
+        deep_x = std::move(outer_x);
+        json outer_y = json::array();
+        outer_y.push_back(1);
+        outer_y.push_back(std::move(deep_y));
+        deep_y = std::move(outer_y);
+    }
+    CHECK((deep_x < deep_y));
+    CHECK_FALSE((deep_y < deep_x));
+
+#if !JSON_HAS_THREE_WAY_COMPARISON
+    // every pair of arrays is ordered like std::vector orders its elements
+    const std::vector<json> elements = {nullptr, true, false, -1, 1, 1u, 2u, 1.0, 1.5, nan, "", "a", "ab", std::string("a\0b", 3), "abcdefghijk", "abcdefghijl",
+                                        json::array(), json::array({1}), json::array({1, json::array({2})}), json::object(), {{"a", 1}}, {{"a", 2}},
+                                        json::binary({1, 2}), json::binary({1, 2}, 7), json(json::value_t::discarded)
+                                       };
+    std::vector<json> arrays;
+    for (const auto& a : elements)
+    {
+        json one = json::array();
+        one.push_back(a);
+        arrays.push_back(one);
+        for (const auto& b : elements)
+        {
+            json two = one;
+            two.push_back(b);
+            arrays.push_back(two);
+        }
+    }
+    std::size_t differences = 0;
+    for (const auto& a : arrays)
+    {
+        for (const auto& b : arrays)
+        {
+            const auto& va = a.get_ref<const json::array_t&>();
+            const auto& vb = b.get_ref<const json::array_t&>();
+            differences += (a < b) != std::lexicographical_compare(va.begin(), va.end(), vb.begin(), vb.end()) ? 1 : 0;
+        }
+    }
+    CHECK(differences == 0);
+#endif
+}
+
 #if JSON_HAS_THREE_WAY_COMPARISON
 // JSON_HAS_CPP_20 (do not remove; see note at top of file)
 TEST_CASE("operator<=> of binary values with a different subtype does not depend on nesting depth")
