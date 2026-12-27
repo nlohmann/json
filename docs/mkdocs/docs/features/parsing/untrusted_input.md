@@ -227,6 +227,19 @@ index, not with the size of the pointer: on a 64-bit platform, the index `100000
 indices (or the pointer as a whole) before using them, or use [`at`](../../api/basic_json/at.md) or
 [`contains`](../../api/basic_json/contains.md), which never add values.
 
+## JSON Patches
+
+A [JSON Patch](../json_patch.md) can come from untrusted input as well, for instance as the body of an HTTP `PATCH`
+request. Each "copy" operation can double the size of the document, for example when it copies the whole document into a
+new member of itself, which [RFC 6902](https://tools.ietf.org/html/rfc6902) allows. The time and memory used by
+[`patch`](../../api/basic_json/patch.md) and [`patch_inplace`](../../api/basic_json/patch_inplace.md) can therefore grow
+exponentially with the number of "copy" operations: applied to an empty object, 22 operations that copy the document
+from `""` to `/0`, `/1`, ..., `/21` (805 bytes) create more than four million objects, which take several hundred
+megabytes on a 64-bit platform. Copying alternately between two values (`/a` to `/b/0`, then `/b` to `/a/1`, and so on)
+grows exponentially as well, so it is not enough to reject copies of a value into itself. The library does not limit the
+number of operations or the size of the result. For patches from untrusted input, reject "copy" operations, or limit
+their number as well as the size of the document and of the patch before applying it.
+
 ## Checklist
 
 - Wrap parsing in a `#!cpp try`/`#!cpp catch` block, or use `allow_exceptions=false`/`accept()` if your environment
@@ -248,6 +261,8 @@ indices (or the pointer as a whole) before using them, or use [`at`](../../api/b
 - Do not enable `ignore_comments` or `ignore_trailing_commas` for input that must be strictly conforming JSON.
 - Check the array indices of untrusted JSON Pointers and flattened keys before passing them to the non-const
   `operator[]` or `unflatten()`, which fill arrays with `#!json null` values up to the index.
+- Reject "copy" operations in untrusted JSON Patches, or limit their number as well as the size of the document and of
+  the patch, before passing it to `patch()` or `patch_inplace()`: each of them can double the size of the document.
 
 For the broader design rationale and how it is tested (fuzzing, sanitizers, static analysis), see the
 [assurance case](../../community/assurance_case.md) and [quality assurance](../../community/quality_assurance.md). To

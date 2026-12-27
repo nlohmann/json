@@ -61,6 +61,10 @@ patch.
 Linear in the size of the JSON value and the length of the JSON patch. As usually the patch affects only a fraction of
 the JSON value, the complexity can usually be neglected.
 
+This does not hold for "copy" operations: each of them can double the size of the JSON value, so time and memory can
+grow exponentially with their number (see
+[Parsing untrusted input](../../features/parsing/untrusted_input.md#json-patches)).
+
 ## Notes
 
 Unlike [`patch`](patch.md), `patch_inplace` applies the operation "in place" and no copy of the JSON value is created.

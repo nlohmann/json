@@ -63,6 +63,10 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
 Linear in the size of the JSON value and the length of the JSON patch. As usually the patch affects only a fraction of
 the JSON value, the complexity can usually be neglected.
 
+This does not hold for "copy" operations: each of them can double the size of the JSON value, so time and memory can
+grow exponentially with their number (see
+[Parsing untrusted input](../../features/parsing/untrusted_input.md#json-patches)).
+
 ## Notes
 
 The application of a patch is atomic: Either all operations succeed and the patched document is returned or an exception
