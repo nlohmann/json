@@ -1302,15 +1302,19 @@ TEST_CASE("containers are compared element by element")
     }
 }
 
-TEST_CASE("arrays with containers after plain elements are ordered")
+namespace
+{
+template<typename Json>
+/// @param[in] stride  compare every stride-th array of the pairwise check with all others
+void check_arrays_with_containers(const std::size_t stride)
 {
     // both directions, against literal results
     const auto less = [](const char* a, const char* b)
     {
         CAPTURE(a)
         CAPTURE(b)
-        const json x = json::parse(a);
-        const json y = json::parse(b);
+        const Json x = Json::parse(a);
+        const Json y = Json::parse(b);
         CHECK((x < y));
         CHECK_FALSE((y < x));
         CHECK_FALSE((x < x));
@@ -1329,22 +1333,22 @@ TEST_CASE("arrays with containers after plain elements are ordered")
 #if !JSON_HAS_THREE_WAY_COMPARISON
     // (with operator<=>, values that cannot be ordered end the comparison)
     const double nan = std::numeric_limits<double>::quiet_NaN();
-    json x = {1, json::array({nan}), 2};
-    json y = {1, json::array({nan}), 3};
+    Json x = {1, Json::array({nan}), 2};
+    Json y = {1, Json::array({nan}), 3};
     CHECK((x < y));
     CHECK_FALSE((y < x));
 #endif
 
     // nested deeper than the recursion limit
-    json deep_x = json::array({1, 2});
-    json deep_y = json::array({1, 3});
+    Json deep_x = Json::array({1, 2});
+    Json deep_y = Json::array({1, 3});
     for (int i = 0; i < 2000; ++i)
     {
-        json outer_x = json::array();
+        Json outer_x = Json::array();
         outer_x.push_back(1);
         outer_x.push_back(std::move(deep_x));
         deep_x = std::move(outer_x);
-        json outer_y = json::array();
+        Json outer_y = Json::array();
         outer_y.push_back(1);
         outer_y.push_back(std::move(deep_y));
         deep_y = std::move(outer_y);
@@ -1354,35 +1358,50 @@ TEST_CASE("arrays with containers after plain elements are ordered")
 
 #if !JSON_HAS_THREE_WAY_COMPARISON
     // every pair of arrays is ordered like std::vector orders its elements
-    const std::vector<json> elements = {nullptr, true, false, -1, 1, 1u, 2u, 1.0, 1.5, nan, "", "a", "ab", std::string("a\0b", 3), "abcdefghijk", "abcdefghijl",
-                                        json::array(), json::array({1}), json::array({1, json::array({2})}), json::object(), {{"a", 1}}, {{"a", 2}},
-                                        json::binary({1, 2}), json::binary({1, 2}, 7), json(json::value_t::discarded)
-                                       };
-    std::vector<json> arrays;
+    const std::vector<Json> elements = {nullptr, true, false, -1, 1, 1u, 2u, 1.0, 1.5, nan, "", "a", "ab", std::string("a\0b", 3), "abcdefghijk", "abcdefghijl",
+    Json::array(), Json::array({1}), Json::array({1, Json::array({2})}), Json::object(), {{"a", 1}}, {{"a", 2}},
+    Json::binary({1, 2}), Json::binary({1, 2}, 7), Json(Json::value_t::discarded)
+            };
+    std::vector<Json> arrays;
     for (const auto& a : elements)
     {
-        json one = json::array();
+        Json one = Json::array();
         one.push_back(a);
         arrays.push_back(one);
         for (const auto& b : elements)
         {
-            json two = one;
+            Json two = one;
             two.push_back(b);
             arrays.push_back(two);
         }
     }
     std::size_t differences = 0;
-    for (const auto& a : arrays)
+    for (std::size_t i = 0; i < arrays.size(); i += stride)
     {
+        const Json& a = arrays[i];
         for (const auto& b : arrays)
         {
-            const auto& va = a.get_ref<const json::array_t&>();
-            const auto& vb = b.get_ref<const json::array_t&>();
-            differences += (a < b) != std::lexicographical_compare(va.begin(), va.end(), vb.begin(), vb.end()) ? 1 : 0;
+            const auto& va = a.template get_ref<const typename Json::array_t&>();
+            const auto& vb = b.template get_ref<const typename Json::array_t&>();
+            differences += (a < b) != std::lexicographical_compare(va.begin(), va.end(), vb.begin(), vb.end()) ? 1u : 0u;
         }
     }
     CHECK(differences == 0);
+#else
+    static_cast<void>(stride);
 #endif
+}
+} // namespace
+
+TEST_CASE("arrays with containers after plain elements are ordered")
+{
+    check_arrays_with_containers<json>(1);
+}
+
+TEST_CASE("arrays with containers after plain elements are ordered in ordered_json")
+{
+    // (fewer pairs, to keep the run short)
+    check_arrays_with_containers<nlohmann::ordered_json>(5);
 }
 
 #if JSON_HAS_THREE_WAY_COMPARISON
