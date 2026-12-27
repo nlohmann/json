@@ -1079,3 +1079,56 @@ TEST_CASE("json_view read() of inputs the check must accept")
     e.read(edited);
     CHECK(e.root().size() == 16);
 }
+
+TEST_CASE("json_view builder: the text of comments")
+{
+    // the end of a comment is searched in blocks; every length and position of
+    // the characters that end one, and of those that differ from them in one
+    // bit, must give what json::parse() gives
+    const std::vector<char> specials =
+    {
+        '*', '/', '\n', '\r', '\0', '+', '.', '\x0B', '\x0C', '\x01', '\x8A', '\x8D', '\xAA', '\x80'
+    };
+    std::string mismatches;
+    const auto check = [&mismatches](const std::string & text)
+    {
+        const json expected = json::parse(text, nullptr, false, true);
+        for (const bool sentinel :
+                {
+                    true, false
+                })
+        {
+            const built b = build(text, true, false, sentinel);
+            if (b.ok != !expected.is_discarded() || (b.ok && value_of(b) != expected))
+            {
+                mismatches += json(text).dump(-1, ' ', true, json::error_handler_t::replace) + " ";
+            }
+        }
+    };
+
+    for (std::size_t length = 0; length <= 17; ++length)
+    {
+        for (const char filler :
+                {
+                    'x', '*'
+                })
+        {
+            const std::string plain(length, filler);
+            for (std::size_t pos = 0; pos <= length; ++pos)
+            {
+                for (const char special : specials)
+                {
+                    std::string comment = plain;
+                    comment.insert(pos, 1, special);
+                    check("[1,/*" + comment + "*/2]");
+                    check("[1,/*" + comment + "**/2]//*/");
+                    check("[1]/*" + comment);
+                    check("[1,//" + comment + "\n2]");
+                    check("[1,//" + comment + "\r2]//" + comment); // NOLINT(performance-inefficient-string-concatenation)
+                    check("[1]//" + comment);
+                }
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+}

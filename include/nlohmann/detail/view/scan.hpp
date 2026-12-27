@@ -178,11 +178,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char
 template<bool NulIsEnd = false>
 inline const unsigned char* skip_line_comment(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && *p != '\n' && *p != '\r' && !(NulIsEnd && *p == 0))
-    {
-        ++p;
-    }
-    return p;
+    return find_first_of(p, e, '\n', '\r', NulIsEnd ? '\0' : '\r');
 }
 
 /// the "*/" that ends a block comment whose text starts at p (after its "/*");
@@ -191,11 +187,24 @@ inline const unsigned char* skip_line_comment(const unsigned char* p, const unsi
 template<bool NulIsEnd = false>
 inline const unsigned char* find_block_comment_end(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && !(NulIsEnd && *p == 0) && !(*p == '*' && p + 1 != e && p[1] == '/'))
+    for (;;)
     {
+        p = find_first_of(p, e, '*', '*', NulIsEnd ? '\0' : '*');
+        if (p == e || *p != '*')
+        {
+            return p;
+        }
+        // the last of a run of '*' (as in a banner) is the one that counts
+        while (p + 1 != e && p[1] == '*')
+        {
+            ++p;
+        }
+        if (p + 1 != e && p[1] == '/')
+        {
+            return p;
+        }
         ++p;
     }
-    return p;
 }
 
 /// The digits of a fraction, whose number varies from one number to the next: skip_digits() with 16 bytes compared at
