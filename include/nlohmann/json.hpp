@@ -3670,7 +3670,16 @@ public:
     static auto object_lookup(Self& j, KeyType&& key)
     -> decltype(j.m_data.m_value.object->find(lookup_key(std::forward<KeyType>(key))))
     {
-#if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup)
+#if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 220000 && defined(JSON_HAS_CPP_14)
+        using lookup_key_t = typename std::decay<decltype(lookup_key(std::forward<KeyType>(key)))>::type;
+        return find_member(*j.m_data.m_value.object, lookup_key(std::forward<KeyType>(key)), std::integral_constant < bool,
+                           (std::is_same<lookup_key_t, const char*>::value || std::is_same<lookup_key_t, char*>::value
+#ifdef JSON_HAS_CPP_17
+                            || std::is_same<lookup_key_t, std::string_view>::value
+#endif
+                           ) && std::is_same<StringType, std::string>::value
+                           && std::is_same<object_t, standard_object_t>::value > {});
+#elif defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup)
         // C strings are searched for by words in the default object type; with
         // libc++, searching for a C string is slower than for a key
         using key_decay_t = typename std::decay<KeyType>::type;
@@ -3683,8 +3692,78 @@ public:
 #endif
     }
 
+    /// @brief look up a reference token of a JSON pointer in the object @a j
+    /// Like a C string, it is searched for by words in the default object type.
+    /// (Not with Clang, which inlines the comparison of two strings well.)
+    template<typename Self, typename TokenType>
+    static auto token_lookup(Self& j, const TokenType& token)
+    -> decltype(j.m_data.m_value.object->find(token))
+    {
+#if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup) && !defined(__clang__)
+        return j.m_data.m_value.object->find(search_key(token, std::integral_constant < bool,
+                                             std::is_same<TokenType, std::string>::value
+                                             && std::is_same<StringType, std::string>::value
+                                             && std::is_same<object_t, standard_object_t>::value > {}));
+#else
+        return j.m_data.m_value.object->find(token);
+#endif
+    }
+
+#if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 220000 && defined(JSON_HAS_CPP_14)
+    /// @brief search the default object type for a C string or std::string_view
+    /// @note libc++ compares a std::string with each visited key once, but other
+    ///       types up to twice. Short keys fit into a std::string without allocation.
+    template<typename Object, typename KeyType>
+    static auto find_member(Object& object, KeyType&& key, std::true_type /*text*/)
+    -> decltype(object.find(key))
+    {
+        constexpr std::size_t max_size = sizeof(std::string) - 2;
+        const std::size_t size = member_name_size(key);
+        if (JSON_HEDLEY_LIKELY(size <= max_size))
+        {
+            return object.find(typename object_t::key_type(member_name_data(key), size));
+        }
+        return object.find(key);
+    }
+
+    template<typename Object, typename KeyType>
+    static auto find_member(Object& object, KeyType&& key, std::false_type /*other key*/)
+    -> decltype(object.find(std::forward<KeyType>(key)))
+    {
+        return object.find(std::forward<KeyType>(key));
+    }
+
+    /// a null pointer gets a size that is too large to be copied
+    static std::size_t member_name_size(const char* key) noexcept
+    {
+        return key != nullptr ? std::strlen(key) : static_cast<std::size_t>(-1);
+    }
+
+    static const char* member_name_data(const char* key) noexcept
+    {
+        return key;
+    }
+
+#ifdef JSON_HAS_CPP_17
+    static std::size_t member_name_size(std::string_view key) noexcept
+    {
+        return key.size();
+    }
+
+    static const char* member_name_data(std::string_view key) noexcept
+    {
+        return key.data();
+    }
+#endif
+#endif
+
 #if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup)
     static detail::c_string_key search_key(const char* key, std::true_type /*C string*/) noexcept
+    {
+        return detail::c_string_key(key);
+    }
+
+    static detail::c_string_key search_key(const std::string& key, std::true_type /*reference token*/) noexcept
     {
         return detail::c_string_key(key);
     }

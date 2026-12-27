@@ -320,13 +320,17 @@ JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_word(const char* p, std::size_t n)
     return n == 0 ? 0 : (byte(0) | byte(n / 2) | byte(n - 1));
 }
 
-/// a C string to search a std::map with std::string keys and std::less<> for:
-/// its length and first bytes are determined once, not for each visited node
+/// a text to search a std::map with std::string keys and std::less<> for: its
+/// length and first bytes are determined once, not for each visited node
 class c_string_key
 {
   public:
     explicit c_string_key(const char* s) noexcept
         : text(s), size(s != nullptr ? std::strlen(s) : 0), word(first_word(s, size))
+    {}
+
+    explicit c_string_key(const std::string& s) noexcept
+        : text(s.data()), size(s.size()), word(first_word(text, size))
     {}
 
     friend bool operator<(const std::string& lhs, const c_string_key& rhs) noexcept
