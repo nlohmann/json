@@ -13,7 +13,8 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint32_t
 #include <cstring> // memcpy
-#include <memory> // shared_ptr, make_shared
+#include <memory> // addressof, shared_ptr, make_shared
+#include <new> // placement new
 #include <string> // basic_string
 #include <type_traits> // conditional, integral_constant, is_same
 #include <utility> // move
@@ -694,23 +695,47 @@ class output_adapter
   public:
     template<typename AllocatorType = std::allocator<CharType>>
     output_adapter(std::vector<CharType, AllocatorType>& vec)
-        : oa(std::make_shared<output_vector_adapter<CharType, AllocatorType>>(vec)) {}
+        : target(std::addressof(vec)), make(&make_adapter<output_vector_adapter<CharType, AllocatorType>, std::vector<CharType, AllocatorType>>) {}
 
 #ifndef JSON_NO_IO
     output_adapter(typename output_adapter_ostream_type<CharType>::type& s)
-        : oa(std::make_shared<output_stream_adapter<CharType>>(s)) {}
+        : target(std::addressof(s)), make(&make_adapter<output_stream_adapter<CharType>, typename output_adapter_ostream_type<CharType>::type>) {}
 #endif  // JSON_NO_IO
 
     output_adapter(StringType& s)
-        : oa(std::make_shared<output_string_adapter<CharType, StringType>>(s)) {}
+        : target(std::addressof(s)), make(&make_adapter<output_string_adapter<CharType, StringType>, StringType>) {}
 
+    /// an adapter of its own, which may outlive this object
     operator output_adapter_t<CharType>()
     {
-        return oa;
+        return make(target, nullptr);
+    }
+
+    /// the adapter in the space of this object, without an allocation; the
+    /// pointer does not own it and must not outlive this object
+    output_adapter_t<CharType> borrow()
+    {
+        return make(target, storage);
     }
 
   private:
-    output_adapter_t<CharType> oa = nullptr;
+    // the adapters only hold a reference, so they can be created when needed
+    template<typename Adapter, typename Target>
+    static output_adapter_t<CharType> make_adapter(void* t, void* space)
+    {
+        static_assert(sizeof(Adapter) <= 2 * sizeof(void*), "the adapter does not fit");
+        static_assert(alignof(Adapter) <= alignof(void*), "the adapter is over-aligned");
+        if (space == nullptr)
+        {
+            return std::make_shared<Adapter>(*static_cast<Target*>(t));
+        }
+        // nothing to destroy: the adapter holds a reference only
+        return output_adapter_t<CharType>(output_adapter_t<CharType>(), ::new (space) Adapter(*static_cast<Target*>(t)));
+    }
+
+    void* target;
+    output_adapter_t<CharType> (*make)(void*, void*);
+    alignas(void*) unsigned char storage[2 * sizeof(void*)] = {}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
 };
 
 }  // namespace detail

@@ -7116,7 +7116,7 @@ public:
     static void to_cbor(const basic_json& j, detail::output_adapter<std::uint8_t> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_cbor(j);
         writer.flush();
     }
@@ -7126,7 +7126,7 @@ public:
     static void to_cbor(const basic_json& j, detail::output_adapter<char> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_cbor(j);
         writer.flush();
     }
@@ -7147,7 +7147,7 @@ public:
     static void to_msgpack(const basic_json& j, detail::output_adapter<std::uint8_t> o,
                            const error_handler_t error_handler = error_handler_t::keep)
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_msgpack(j);
         writer.flush();
     }
@@ -7157,7 +7157,7 @@ public:
     static void to_msgpack(const basic_json& j, detail::output_adapter<char> o,
                            const error_handler_t error_handler = error_handler_t::keep)
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_msgpack(j);
         writer.flush();
     }
@@ -7181,7 +7181,7 @@ public:
                           const bool use_size = false, const bool use_type = false,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type);
         writer.flush();
     }
@@ -7192,7 +7192,7 @@ public:
                           const bool use_size = false, const bool use_type = false,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type);
         writer.flush();
     }
@@ -7218,7 +7218,7 @@ public:
                           const bjdata_version_t version = bjdata_version_t::draft2,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type, true, true, version);
         writer.flush();
     }
@@ -7230,7 +7230,7 @@ public:
                           const bjdata_version_t version = bjdata_version_t::draft2,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type, true, true, version);
         writer.flush();
     }
@@ -7251,7 +7251,7 @@ public:
     static void to_bson(const basic_json& j, detail::output_adapter<std::uint8_t> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_bson(j);
         writer.flush();
     }
@@ -7261,7 +7261,7 @@ public:
     static void to_bson(const basic_json& j, detail::output_adapter<char> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_bson(j);
         writer.flush();
     }
@@ -7280,7 +7280,7 @@ public:
     /// @sa https://json.nlohmann.me/api/basic_json/to_bon8/
     static void to_bon8(const basic_json& j, detail::output_adapter<std::uint8_t> o)
     {
-        binary_writer<std::uint8_t> writer(o);
+        binary_writer<std::uint8_t> writer(o.borrow());
         writer.write_bon8(j);
         writer.flush();
     }
@@ -7289,7 +7289,7 @@ public:
     /// @sa https://json.nlohmann.me/api/basic_json/to_bon8/
     static void to_bon8(const basic_json& j, detail::output_adapter<char> o)
     {
-        binary_writer<char> writer(o);
+        binary_writer<char> writer(o.borrow());
         writer.write_bon8(j);
         writer.flush();
     }

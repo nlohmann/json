@@ -938,3 +938,38 @@ TEST_CASE("output adapters")
     }
 #endif
 }
+
+TEST_CASE("output adapters that outlive the object they are made from")
+{
+    // the binary writers borrow the adapter; a caller who converts to the
+    // shared pointer gets one of its own
+    std::vector<char> as_vector;
+    std::ostringstream as_stream;
+    std::string as_string;
+    const std::vector<nlohmann::detail::output_adapter_t<char>> adapters =
+    {
+        nlohmann::detail::output_adapter<char>(as_vector),
+        nlohmann::detail::output_adapter<char>(as_stream),
+        nlohmann::detail::output_adapter<char>(as_string)
+    };
+    for (const auto& adapter : adapters)
+    {
+        adapter->write_character('a');
+        adapter->write_characters("bc", 2);
+    }
+    CHECK(as_vector == std::vector<char>({'a', 'b', 'c'}));
+    CHECK(as_stream.str() == "abc");
+    CHECK(as_string == "abc");
+
+    // one object, and a copy of it, for several values
+    std::vector<std::uint8_t> bytes;
+    const nlohmann::detail::output_adapter<std::uint8_t> output(bytes);
+    auto copy = output;
+    json::to_cbor(json(1), output);
+    json::to_msgpack(json(2), copy);
+    json::to_ubjson(json(nullptr), output);
+    json::to_bjdata(json(true), copy);
+    json::to_bon8(json(nullptr), output);
+    json::to_bson(json::object(), copy);
+    CHECK(bytes == std::vector<std::uint8_t>({1, 2, 'Z', 'T', 0xFA, 5, 0, 0, 0, 0}));
+}
