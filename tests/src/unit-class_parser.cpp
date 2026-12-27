@@ -34,6 +34,7 @@ using nlohmann::json;
     using namespace nlohmann::literals; // NOLINT(google-build-using-namespace)
 #endif
 
+#include <functional>
 #include <valarray>
 #include <algorithm>
 #include <cstdio>
@@ -3495,5 +3496,78 @@ TEST_CASE("parse error message of a long token")
             }
         }
     }
+}
+#endif
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("comments of every length")
+{
+    // The text of a comment is skipped 8 characters at a time in contiguous
+    // input, but read one by one from std::list iterators: characters that can
+    // end a comment, count as a line break, or are only close to them, at each
+    // position and with every number of characters behind the comment. The text
+    // ends in an error, so that the message has the line and the column.
+    const auto outcome = [](const std::function<json()>& parse)
+    {
+        try
+        {
+            return parse().dump();
+        }
+        catch (const json::parse_error& e)
+        {
+            return std::to_string(e.byte) + " " + e.what();
+        }
+    };
+
+    const std::vector<std::string> pieces =
+    {
+        "", "*", "/", "**", "*/", "* /", "\n", "\r", "\r\n", "\n\n", "\t", "\x1F", " ", "!", "+", ")", "\x7F",
+        "\x80", "\x9F", "\xAA", "\xFF", "\n*", "*\n", std::string(1, '\0')
+    };
+    // what follows the comment; two of them for each comment
+    const std::vector<std::string> ends = {"", "*/", "\n", "*/\n1 ]", "*/ 1]            ", "\n!", "*/ 0123456"};
+    std::size_t end = 0;
+    std::string mismatches;
+    for (const char* const start :
+            {
+                "/*", "//"
+            })
+    {
+        for (const std::size_t length :
+                {
+                    0u, 6u, 7u, 8u, 9u, 15u, 17u
+                })
+        {
+            for (std::size_t position = 0; position <= length; ++position)
+            {
+                for (const auto& piece : pieces)
+                {
+                    const std::string comment = start + std::string(position, 'c') + piece + std::string(length - position, 'c');
+                    for (int i = 0; i < 2; ++i)
+                    {
+                        const std::string text = "[\n" + comment + ends[end++ % ends.size()];
+                        const std::string actual = outcome([&]()
+                        {
+                            return json::parse(text, nullptr, true, true);
+                        });
+                        const std::list<char> chars(text.begin(), text.end());
+                        const std::string expected = outcome([&]()
+                        {
+                            return json::parse(chars.begin(), chars.end(), nullptr, true, true);
+                        });
+                        if (actual != expected)
+                        {
+                            mismatches.append(actual).append("\nexpected: ").append(expected).append("\n");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CHECK(mismatches == "");
+
+    json _;
+    CHECK(json::parse("[1, /* 0123456789 *** \n */ 2 // 0123456789\n]", nullptr, true, true) == json({1, 2}));
+    CHECK_THROWS_WITH_AS(_ = json::parse(std::string("[1, /* 0123456\n789 */ x"), nullptr, true, true), "[json.exception.parse_error.101] parse error at line 2, column 8: syntax error while parsing value - invalid literal; last read: '1, /* 0123456<U+000A>789 */ x'", json::parse_error&);
 }
 #endif

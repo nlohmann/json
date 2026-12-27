@@ -943,6 +943,45 @@ class lexer : public lexer_base<BasicJsonType>
     }
 
     /*!
+    @brief contiguous input: skip the text of a comment 8 bytes at a time
+
+    Stops at a "*" and at every control character, so that scan_comment() sees
+    everything that can end a comment, and get() every newline. The last 7
+    bytes of the input are left to get() as well.
+    */
+    void skip_comment_text(std::true_type /*bulk*/)
+    {
+        if (next_unget)
+        {
+            return;
+        }
+        const std::size_t remaining = ia.bulk_remaining();
+        if (remaining < 8)
+        {
+            return;
+        }
+        constexpr std::uint64_t ones = 0x0101010101010101ull;
+        const char* const data = reinterpret_cast<const char*>(ia.bulk_data());
+        std::size_t pos = 0;
+        for (; pos + 8 <= remaining; pos += 8)
+        {
+            const std::uint64_t v = read_eight_bytes(data + pos);
+            const std::uint64_t star = v ^ (ones * 0x2Au);
+            const std::uint64_t stop = (((star - ones) & ~star) | ((v - (ones * 0x20u)) & ~v)) & (ones << 7u);
+            if (stop != 0)
+            {
+                // little-endian: the lowest bit set belongs to the first such byte
+                pos += static_cast<std::size_t>(count_trailing_zeros(stop)) / 8;
+                break;
+            }
+        }
+        bulk_consume(data, pos);
+    }
+
+    /// streaming input: no bulk fast path
+    void skip_comment_text(std::false_type /*bulk*/) const noexcept {}
+
+    /*!
      * @brief scan a comment
      * @return whether comment could be scanned successfully
      */
@@ -955,6 +994,7 @@ class lexer : public lexer_base<BasicJsonType>
             {
                 while (true)
                 {
+                    skip_comment_text(std::integral_constant<bool, bulk_scan> {});
                     switch (get())
                     {
                         case '\n':
@@ -983,6 +1023,7 @@ class lexer : public lexer_base<BasicJsonType>
             {
                 while (true)
                 {
+                    skip_comment_text(std::integral_constant<bool, bulk_scan> {});
                     switch (get())
                     {
 #if !JSON_STRICT_NUL_HANDLING
