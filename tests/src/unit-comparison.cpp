@@ -1065,6 +1065,162 @@ TEST_CASE("equality of an object whose comparator treats different keys as equiv
     }
 }
 
+namespace
+{
+/// whether two values are equal, with a comparison of the elements of the
+/// containers that is written recursively
+template<typename BasicJsonType>
+bool reference_equal(const BasicJsonType& lhs, const BasicJsonType& rhs, const bool ignore_order)
+{
+    if (lhs.is_array() && rhs.is_array())
+    {
+        bool result = lhs.size() == rhs.size();
+        for (std::size_t i = 0; result && i < lhs.size(); ++i)
+        {
+            result = reference_equal(lhs[i], rhs[i], ignore_order);
+        }
+        return result;
+    }
+    if (lhs.is_object() && rhs.is_object())
+    {
+        bool result = lhs.size() == rhs.size();
+        auto it_rhs = rhs.begin();
+        for (auto it = lhs.begin(); result && it != lhs.end(); ++it, ++it_rhs)
+        {
+            const auto other = ignore_order ? rhs.find(it.key()) : it_rhs;
+            result = other != rhs.end() && other.key() == it.key() && reference_equal(it.value(), other.value(), ignore_order);
+        }
+        return result;
+    }
+    if (lhs.is_structured() || rhs.is_structured())
+    {
+        return false;
+    }
+    // two values without elements
+    return lhs == rhs;
+}
+
+/// values of every type, and containers that differ in size, order, a key, or
+/// one element
+template<typename BasicJsonType>
+std::vector<BasicJsonType> values_to_compare()
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    std::vector<BasicJsonType> values =
+    {
+        nullptr, true, false, 0, 1, 1u, 1.0, 1.5, nan, "", "a", "a string that needs an allocation",
+        BasicJsonType::binary({1, 2}), BasicJsonType::binary({1, 3}), BasicJsonType::binary({1, 2}, 7), BasicJsonType::binary({}),
+        BasicJsonType(BasicJsonType::value_t::discarded)
+    };
+    const std::size_t scalars = values.size();
+    values.push_back(BasicJsonType::array());
+    values.push_back(BasicJsonType::object());
+    for (std::size_t i = 0; i < scalars; ++i)
+    {
+        const BasicJsonType& v = values[i];
+        BasicJsonType object = BasicJsonType::object();
+        object["k"] = v;
+        BasicJsonType array = BasicJsonType::array();
+        array.push_back(v);
+        BasicJsonType longer = array;
+        longer.push_back(2);
+        BasicJsonType more = object;
+        more["l"] = longer;
+        BasicJsonType reordered = BasicJsonType::object();
+        reordered["l"] = longer;
+        reordered["k"] = v;
+        BasicJsonType other_key = BasicJsonType::object();
+        other_key["j"] = v;
+        BasicJsonType nested = BasicJsonType::array({0, object, 1});
+        for (auto* p :
+                {
+                    &object, &array, &longer, &more, &reordered, &other_key, &nested
+                })
+        {
+            values.push_back(std::move(*p));
+        }
+    }
+    return values;
+}
+} // namespace
+
+TEST_CASE("equality of nested values of every pair of types")
+{
+    // Objects and arrays are compared by functions of their own, the values in
+    // them in part by their callers: each pair of values, on its own, in
+    // containers, and on either side of the bound of the recursion.
+    const std::size_t limit = nlohmann::detail::recursion_depth_limit();
+
+    SECTION("operator==")
+    {
+        const std::vector<json> values = values_to_compare<json>();
+        std::size_t wrong = 0;
+        for (const std::size_t depth : std::vector<std::size_t> {0, 1, limit - 1, limit})
+        {
+            // the values in arrays and objects by turns
+            std::vector<json> nested = values;
+            for (std::size_t i = 0; i < depth; ++i)
+            {
+                for (auto& value : nested)
+                {
+                    json outer = i % 2 == 0 ? json::array() : json::object();
+                    if (i % 2 == 0)
+                    {
+                        outer.push_back(std::move(value));
+                    }
+                    else
+                    {
+                        outer["o"] = std::move(value);
+                    }
+                    value = std::move(outer);
+                }
+            }
+            for (std::size_t i = 0; i < values.size(); ++i)
+            {
+                for (std::size_t k = 0; k < values.size(); ++k)
+                {
+                    const bool expected = reference_equal(values[i], values[k], false);
+                    wrong += static_cast<std::size_t>((nested[i] == nested[k]) != expected);
+                    wrong += static_cast<std::size_t>((nested[i] != nested[k]) == expected);
+                }
+            }
+        }
+        CHECK(wrong == 0);
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    SECTION("the test operation of JSON Patch ignores the order of the members")
+    {
+        using nlohmann::ordered_json;
+        const std::vector<ordered_json> values = values_to_compare<ordered_json>();
+        std::size_t wrong = 0;
+        for (const auto& lhs : values)
+        {
+            for (const auto& rhs : values)
+            {
+                bool equal = true;
+                try
+                {
+                    ordered_json operation = {{"op", "test"}, {"path", "/v"}};
+                    operation["value"] = rhs;
+                    ordered_json patch = ordered_json::array();
+                    patch.push_back(std::move(operation));
+                    ordered_json document = ordered_json::object();
+                    document["v"] = lhs;
+                    document.patch_inplace(patch);
+                }
+                catch (const ordered_json::other_error&)
+                {
+                    equal = false;
+                }
+                wrong += static_cast<std::size_t>(equal != reference_equal(lhs, rhs, true));
+            }
+        }
+        CHECK(wrong == 0);
+    }
+#endif
+}
+
 TEST_CASE("containers are compared element by element")
 {
     // Containers nested deeper than a bound are compared without the call
