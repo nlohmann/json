@@ -1023,16 +1023,24 @@
 #define NLOHMANN_JSON_DT_TO_NAMED(m, key) nlohmann_json_j[key] = nlohmann_json_t.m;
 #define NLOHMANN_JSON_DT_TO(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_TO_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 
+// ", name" for names that are kept for later calls: null unless the key is written as a string
+// literal, because any other expression (a variable, b ? "x" : "y") may have another value then
+#define NLOHMANN_JSON_DT_KEY_0(m) , #m
+#define NLOHMANN_JSON_DT_KEY_1(km) NLOHMANN_JSON_DT_KEY_NAMED km
+#define NLOHMANN_JSON_DT_KEY_NAMED(m, key) , ((#key)[0] == '"' ? ::nlohmann::detail::define_type_name(key) : nullptr)
+#define NLOHMANN_JSON_DT_KEY(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_KEY_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
+
 // from_json, one member: today's NLOHMANN_JSON_FROM(_WITH_NAME), or with defaults
-// NLOHMANN_JSON_FROM_WITH_DEFAULT(_WITH_NAME), token for token. The member is assigned
+// NLOHMANN_JSON_FROM_WITH_DEFAULT(_WITH_NAME), with at() and value() of a reader that may
+// have found the members already (see define_type_reader). The member is assigned
 // or passed to get_to() directly, never bound to a helper's reference, so bit-fields
 // work with defaults as they do today.
-#define NLOHMANN_JSON_DT_FROM_00(m) nlohmann_json_j.at(#m).get_to(nlohmann_json_t.m);
+#define NLOHMANN_JSON_DT_FROM_00(m) nlohmann_json_r.at(#m, nlohmann_json_i++).get_to(nlohmann_json_t.m);
 #define NLOHMANN_JSON_DT_FROM_01(km) NLOHMANN_JSON_DT_FROM_NAMED km
-#define NLOHMANN_JSON_DT_FROM_NAMED(m, key) nlohmann_json_j.at(key).get_to(nlohmann_json_t.m);
-#define NLOHMANN_JSON_DT_FROM_10(m) nlohmann_json_t.m = !nlohmann_json_j.is_null() ? nlohmann_json_j.value(#m, nlohmann_json_default_obj.m) : nlohmann_json_default_obj.m;
+#define NLOHMANN_JSON_DT_FROM_NAMED(m, key) nlohmann_json_r.at(key, nlohmann_json_i++).get_to(nlohmann_json_t.m);
+#define NLOHMANN_JSON_DT_FROM_10(m) nlohmann_json_t.m = !nlohmann_json_j.is_null() ? nlohmann_json_r.value(#m, nlohmann_json_default_obj.m, nlohmann_json_i++) : nlohmann_json_default_obj.m;
 #define NLOHMANN_JSON_DT_FROM_11(km) NLOHMANN_JSON_DT_FROM_DEFAULT_NAMED km
-#define NLOHMANN_JSON_DT_FROM_DEFAULT_NAMED(m, key) nlohmann_json_t.m = !nlohmann_json_j.is_null() ? nlohmann_json_j.value(key, nlohmann_json_default_obj.m) : nlohmann_json_default_obj.m;
+#define NLOHMANN_JSON_DT_FROM_DEFAULT_NAMED(m, key) nlohmann_json_t.m = !nlohmann_json_j.is_null() ? nlohmann_json_r.value(key, nlohmann_json_default_obj.m, nlohmann_json_i++) : nlohmann_json_default_obj.m;
 #define NLOHMANN_JSON_DT_FROM_0(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_FROM_0, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 #define NLOHMANN_JSON_DT_FROM_1(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_FROM_1, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 
@@ -1109,6 +1117,10 @@
         static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
         ::nlohmann::detail::define_type_from_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
         NLOHMANN_JSON_DT_DEFAULT_OBJ(Type, Options) \
+        /* NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays) we don't want to depend on <array> */ \
+        static const char* const nlohmann_json_names[] = {nullptr NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_KEY, __VA_ARGS__))}; \
+        const ::nlohmann::detail::define_type_reader<BasicJsonType, Type, (sizeof(nlohmann_json_names) / sizeof(nlohmann_json_names[0])) - 1> nlohmann_json_r(nlohmann_json_j, nlohmann_json_names + 1); \
+        std::size_t nlohmann_json_i = 0; \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_FROM_ALL(NLOHMANN_JSON_DT_FROM_SEL(Options), __VA_ARGS__)) \
     }
 
