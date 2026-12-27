@@ -27,7 +27,10 @@
 using nlohmann::json;
 
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <fstream>
 #include <limits>
@@ -1131,4 +1134,298 @@ TEST_CASE("json_view builder: the text of comments")
         }
     }
     CHECK(mismatches.empty());
+}
+
+TEST_CASE("json_view builder: numbers at the end of the text")
+{
+    // runs of digits of the lengths around the steps they are read in, as the
+    // last bytes of the text, before a bracket, and before a NUL; check_same()
+    // builds with and without a NUL after the text
+    for (const std::size_t length :
+            {
+                std::size_t{1}, std::size_t{7}, std::size_t{8}, std::size_t{9}, std::size_t{15}, std::size_t{16}, std::size_t{17}, std::size_t{32}
+            })
+    {
+        CAPTURE(length)
+        std::string digits;
+        for (std::size_t i = 0; i < length; ++i)
+        {
+            digits += static_cast<char>('1' + (i % 9));
+        }
+        for (const std::string& number :
+                {
+                    digits, "-" + digits, "0." + digits
+                })
+        {
+            check_same(number);
+            check_same("[" + number);
+            check_same("[" + number + "]");
+            check_same("[123," + number);
+            check_same(number + std::string(1, '\0'));
+            check_same(number + std::string(1, '\0') + "9");
+            check_same("[" + number + std::string(1, '\0') + "]");
+
+            // the same from a pointer and a length without a NUL behind it
+            const std::vector<char> bytes(number.begin(), number.end());
+            const auto doc = nlohmann::json_document::parse(bytes.data(), bytes.data() + bytes.size());
+            CHECK(doc.root().materialize() == json::parse(number));
+            const auto broken = nlohmann::json_document::parse("[" + number, false);
+            CHECK(broken.is_discarded());
+        }
+    }
+    check_same("[123");
+    check_same("123");
+}
+
+TEST_CASE("json_view builder: nesting around 64 levels with siblings after the nested value")
+{
+    for (const std::size_t depth :
+            {
+                std::size_t{63}, std::size_t{64}, std::size_t{65}, std::size_t{66}, std::size_t{130}
+            })
+    {
+        for (std::size_t shift = 0; shift < 2; ++shift)
+        {
+            CAPTURE(depth)
+            CAPTURE(shift)
+            // arrays and objects in turn, each with a value before the nested
+            // one and a container and a value after it
+            std::string open;
+            std::string close;
+            for (std::size_t i = 0; i < depth; ++i)
+            {
+                const bool is_object = (i + shift) % 2 == 0;
+                open += is_object ? R"({"a":)" : "[1,";
+                close.insert(0, is_object ? R"(,"b":[2],"c":3})" : R"(,{"d":[]},4])");
+            }
+            const std::string text = open + "0" + close; // NOLINT(performance-inefficient-string-concatenation)
+            check_same(text);
+            check_accept(text);
+            check_accept(text.substr(0, text.size() - 1));
+            check_accept(open + "0" + close.substr(0, close.size() / 2));
+
+            const auto doc = nlohmann::json_document::parse(text);
+            CHECK(doc.root().materialize() == json::parse(text));
+            CHECK(doc.root().dump() == json::parse(text).dump());
+        }
+    }
+}
+
+TEST_CASE("json_view builder: the node array grows inside open containers")
+{
+    // compact text with a node every two bytes needs more nodes than the
+    // estimate, so the array moves while containers are open
+    for (const std::size_t depth :
+            {
+                std::size_t{3}, std::size_t{70}
+            })
+    {
+        for (const std::size_t count :
+                {
+                    std::size_t{10}, std::size_t{40}, std::size_t{100}, std::size_t{1000}
+                })
+        {
+            CAPTURE(depth)
+            CAPTURE(count)
+            std::string values = "1";
+            for (std::size_t i = 1; i < count; ++i)
+            {
+                values += ",1";
+            }
+            std::string text = std::string(depth, '[') + values;
+            for (std::size_t i = 0; i < depth; ++i)
+            {
+                text += ",[2]," + (i % 16 == 0 ? values : std::string("3")) + "]";
+            }
+            const built b = build(text, false, false, false);
+            REQUIRE(b.ok);
+            if (count >= 100)
+            {
+                CHECK(b.data->node_capacity > nlohmann::detail::view::estimate_nodes(text.data(), text.size()));
+            }
+            CHECK(value_of(b) == json::parse(text));
+
+            // an error after the array has grown
+            const std::string broken = text.substr(0, text.size() - 1) + ",x]";
+            const auto doc = nlohmann::json_document::parse(broken, false);
+            CHECK(doc.is_discarded());
+            CHECK(doc.root().is_discarded());
+            CHECK(doc.node_count() == 0);
+
+            // and in the middle, with containers still open
+            std::string middle = text;
+            middle[middle.size() * 3 / 4] = 'x';
+            const auto doc2 = nlohmann::json_document::parse(middle, false);
+            CHECK(doc2.is_discarded());
+            CHECK(doc2.root().is_discarded());
+            CHECK(doc2.node_count() == 0);
+        }
+    }
+}
+
+TEST_CASE("json_view builder: a large object inside nesting")
+{
+    std::string members;
+    for (int i = 0; i < 200; ++i)
+    {
+        members += (i == 0 ? "\"k" : ",\"k") + std::to_string(i) + "\":" + std::to_string(i);
+    }
+    // the object is open while the node array grows, and values follow it
+    const std::string text = R"([[{"o":{)" + members + R"(},"after":[true]},5],6])";
+    check_same(text);
+    const auto doc = nlohmann::json_document::parse(text);
+    const auto object = doc.root()[0][0]["o"];
+    CHECK(object.size() == 200);
+    for (int i = 0; i < 200; ++i)
+    {
+        CAPTURE(i)
+        CHECK(object["k" + std::to_string(i)].get<int>() == i);
+    }
+    CHECK(doc.root()[0][0]["after"].size() == 1);
+    CHECK(doc.root()[0][1].get<int>() == 5);
+    CHECK(doc.root()[1].get<int>() == 6);
+}
+
+TEST_CASE("json_view builder: a special byte at each of the first 33 positions")
+{
+    // a byte or sequence, and whether a string with it is valid; the text
+    // behind it must not start with a letter that would complete an escape
+    const std::array<std::pair<const char*, bool>, 13> specials =
+    {
+        {
+            {"\"", false}, {"\\", false}, {"\\n", true}, {"\x01", false}, {"\x1f", false}, {"\x7f", true},
+            {"\xc3\xa9", true}, {"\xe2\x82\xac", true}, {"\xf0\x9f\x98\x80", true},
+            {"\x80", false}, {"\xc3", false}, {"\xe2\x82", false}, {"\xff", false}
+        }
+    };
+    for (const auto& special : specials)
+    {
+        const std::string bytes = special.first;
+        CAPTURE(bytes)
+        for (std::size_t position = 0; position < 33; ++position)
+        {
+            CAPTURE(position)
+            for (const std::size_t after :
+                    {
+                        std::size_t{0}, std::size_t{20}
+                    })
+            {
+                const std::string content = std::string(position, 'a') + bytes + std::string(after, 'z');
+                // as a value and as a key
+                CHECK(json::accept("[\"" + content + "\"]") == special.second);
+                CHECK(json::accept("{\"" + content + "\":1}") == special.second);
+                check_string(content);
+            }
+        }
+    }
+}
+
+namespace
+{
+using float_value_json = nlohmann::basic_json<std::map, std::vector, std::string, bool, std::int64_t, std::uint64_t, float>;
+
+// a number token as the whole text, as the only element, and as the first one:
+// Json and its view agree with each other and with strtod() or strtof()
+template<typename Json, typename Float>
+void check_long_number(const std::string& token, Float (*convert)(const char*, char**))
+{
+    using document = nlohmann::basic_json_document<Json>;
+    const Float expected = convert(token.c_str(), nullptr);
+    const bool finite = !std::isinf(expected);
+
+    const std::array<std::string, 3> texts = {{token, "[" + token + "]", "[" + token + ",12345678901234567890]"}};
+    for (std::size_t i = 0; i < texts.size(); ++i)
+    {
+        CAPTURE(i)
+        const std::string& text = texts[i];
+        // a std::string has a NUL behind the text, the vector does not
+        const std::vector<char> exact(text.begin(), text.end());
+        CHECK(Json::accept(text) == finite);
+        CHECK(document::accept(text) == finite);
+        CHECK(document::accept(exact) == finite);
+        CHECK(document::parse(text, false).is_discarded() != finite);
+        CHECK(document::parse(exact.data(), exact.data() + exact.size(), false).is_discarded() != finite);
+        if (finite)
+        {
+            const Json j = Json::parse(text);
+            const auto terminated = document::parse(text);
+            const auto unterminated = document::parse(exact.data(), exact.data() + exact.size());
+            for (const auto* doc :
+                    {
+                        &terminated, &unterminated
+                    })
+            {
+                const auto root = doc->root();
+                const Float actual = i == 0 ? root.template get<Float>() : root[0].template get<Float>();
+                const Float from_json = i == 0 ? j.template get<Float>() : j[0].template get<Float>();
+                CHECK(std::memcmp(&actual, &expected, sizeof(Float)) == 0); // NOLINT(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c,bugprone-suspicious-string-compare)
+                CHECK(std::memcmp(&from_json, &expected, sizeof(Float)) == 0); // NOLINT(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c,bugprone-suspicious-string-compare)
+                CHECK(root.dump() == j.dump());
+            }
+        }
+#if !defined(JSON_NOEXCEPTION)
+        else
+        {
+            Json _;
+            document d;
+            CHECK_THROWS_AS(_ = Json::parse(text), typename Json::out_of_range&);
+            CHECK_THROWS_AS(d = document::parse(text), typename Json::out_of_range&);
+            CHECK_THROWS_AS(d = document::parse(exact.data(), exact.data() + exact.size()), typename Json::out_of_range&);
+        }
+#endif
+    }
+}
+
+void check_long_number_both(const std::string& token)
+{
+    CAPTURE(token)
+    check_long_number<json, double>(token, &std::strtod);
+    check_long_number<float_value_json, float>(token, &std::strtof);
+}
+} // namespace
+
+TEST_CASE("json_view builder: number tokens around 256 characters")
+{
+    // digits from 1 to 9, so that no digit can be dropped unnoticed
+    const auto digits = [](std::size_t count)
+    {
+        std::string result;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            result += static_cast<char>('1' + ((i * 7) % 9));
+        }
+        return result;
+    };
+
+    for (const std::size_t length :
+            {
+                std::size_t{253}, std::size_t{254}, std::size_t{255}, std::size_t{256}, std::size_t{257}, std::size_t{258}, std::size_t{300}, std::size_t{330}
+            })
+    {
+        CAPTURE(length)
+        // the length is in the integer part (330 digits overflow a double,
+        // and all of these a float), in the fraction, or in both
+        check_long_number_both(digits(length));
+        check_long_number_both("-" + digits(length - 1));
+        check_long_number_both(digits(length - 2) + ".5");
+        check_long_number_both("7." + digits(length - 2));
+        check_long_number_both("-0." + digits(length - 3));
+        check_long_number_both(digits(length / 2) + "." + digits(length - (length / 2) - 1));
+    }
+
+    // 1e-301: a double, but zero as a float
+    check_long_number_both("0." + std::string(300, '0') + "1");
+    check_long_number_both("-0." + std::string(300, '0') + "1");
+
+    // overflow and its neighbors in long tokens
+    check_long_number_both("1" + std::string(308, '0'));
+    check_long_number_both("2" + std::string(308, '0'));
+    check_long_number_both("1" + std::string(309, '0'));
+    check_long_number_both("-1" + std::string(309, '0'));
+    check_long_number_both(std::string(300, '9') + "e8");
+    check_long_number_both(std::string(300, '9') + "e9");
+    check_long_number_both("1" + std::string(260, '0') + "." + digits(20) + "e48");
+    check_long_number_both("1" + std::string(260, '0') + "." + digits(20) + "e49");
+    check_long_number_both("0." + std::string(260, '0') + "1e569");
+    check_long_number_both("0." + std::string(260, '0') + "1e570");
 }
