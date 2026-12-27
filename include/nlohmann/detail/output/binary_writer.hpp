@@ -5031,7 +5031,7 @@ class binary_writer
     @throw type_error.316 if @a s is not valid UTF-8, because the end of a
            string is determined from its encoding
     */
-    void write_bon8_string(const string_t& s, bool& string_open, const BasicJsonType& context)
+    JSON_HEDLEY_ALWAYS_INLINE void write_bon8_string(const string_t& s, bool& string_open, const BasicJsonType& context)
     {
         check_utf8(s, context);
 
