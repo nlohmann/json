@@ -5965,6 +5965,34 @@ public:
         return equal_bounded<true>(lhs, rhs, 0);
     }
 
+    /// @brief whether a value of @a ScalarType is a C string that is known to be
+    ///        converted to a string with the same characters
+    /// @note only for json and ordered_json: any other basic_json may have a
+    ///       to_json() for C strings, in its serializer or found by the
+    ///       namespaces of its template arguments
+    template<typename ScalarType>
+  struct compares_as_c_string : detail::conjunction <
+          std::is_same<const typename std::remove_pointer<ScalarType>::type, const char>,
+          std::is_pointer<ScalarType>,
+          detail::disjunction<std::is_same<basic_json, nlohmann::json>, std::is_same<basic_json, nlohmann::ordered_json>>,
+          detail::is_primary_serializer<JSONSerializer<ScalarType, void> >> {};
+
+    /// @brief compare with a C string without converting it
+    static bool equal_scalar(const_reference lhs, const char* rhs, std::true_type /*C string*/)
+    {
+        // a null pointer is reported by the conversion
+        return JSON_HEDLEY_LIKELY(rhs != nullptr)
+               ? lhs.is_string() && *lhs.m_data.m_value.string == rhs
+               : lhs == basic_json(rhs);
+    }
+
+    /// @brief compare with any other scalar
+    template<typename ScalarType>
+    static bool equal_scalar(const_reference lhs, ScalarType rhs, std::false_type /*C string*/)
+    {
+        return lhs == basic_json(rhs);
+    }
+
   public:
 #if JSON_HAS_THREE_WAY_COMPARISON
     /// @brief comparison: equal
@@ -5989,7 +6017,7 @@ public:
     requires std::is_scalar_v<ScalarType>
     bool operator==(ScalarType rhs) const noexcept(std::is_nothrow_constructible<basic_json, ScalarType>::value)
     {
-        return *this == basic_json(rhs);
+        return equal_scalar(*this, rhs, compares_as_c_string<ScalarType> {});
     }
 
     /// @brief comparison: 3-way
@@ -6104,7 +6132,7 @@ public:
                  std::is_scalar<ScalarType>::value, int>::type = 0>
     friend bool operator==(const_reference lhs, ScalarType rhs) noexcept(std::is_nothrow_constructible<detail::uncvref_t<decltype(lhs)>, ScalarType>::value)
     {
-        return lhs == basic_json(rhs);
+        return equal_scalar(lhs, rhs, compares_as_c_string<ScalarType> {});
     }
 
     /// @brief comparison: equal
@@ -6113,7 +6141,7 @@ public:
                  std::is_scalar<ScalarType>::value, int>::type = 0>
     friend bool operator==(ScalarType lhs, const_reference rhs) noexcept(std::is_nothrow_constructible<detail::uncvref_t<decltype(rhs)>, ScalarType>::value)
     {
-        return basic_json(lhs) == rhs;
+        return equal_scalar(rhs, lhs, compares_as_c_string<ScalarType> {});
     }
 
     /// @brief comparison: not equal
@@ -6129,7 +6157,7 @@ public:
                  std::is_scalar<ScalarType>::value, int>::type = 0>
     friend bool operator!=(const_reference lhs, ScalarType rhs) noexcept(std::is_nothrow_constructible<detail::uncvref_t<decltype(lhs)>, ScalarType>::value)
     {
-        return lhs != basic_json(rhs);
+        return !equal_scalar(lhs, rhs, compares_as_c_string<ScalarType> {});
     }
 
     /// @brief comparison: not equal
@@ -6138,7 +6166,7 @@ public:
                  std::is_scalar<ScalarType>::value, int>::type = 0>
     friend bool operator!=(ScalarType lhs, const_reference rhs) noexcept(std::is_nothrow_constructible<detail::uncvref_t<decltype(rhs)>, ScalarType>::value)
     {
-        return basic_json(lhs) != rhs;
+        return !equal_scalar(rhs, lhs, compares_as_c_string<ScalarType> {});
     }
 
     /// @brief comparison: less than

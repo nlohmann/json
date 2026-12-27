@@ -1239,5 +1239,11 @@ struct is_transparent : bool_constant<impl::is_transparent<T>()> {};
 
 ///////////////////////////////////////////////////////////////////////////////
 
+/// whether a serializer is the primary template of adl_serializer, not a specialization by the user
+template<typename Serializer, typename = void>
+struct is_primary_serializer : std::false_type {};
+template<typename Serializer>
+struct is_primary_serializer<Serializer, typename Serializer::nlohmann_json_primary_adl_serializer> : std::true_type {};
+
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END
