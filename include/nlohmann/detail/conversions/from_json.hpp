@@ -597,8 +597,26 @@ void from_json_object_assign(ConstructibleObjectType& obj, Key&& key, Value&& va
     obj.emplace(std::forward<Key>(key), std::forward<Value>(value));
 }
 
+// whether a JSON type's own object type can be copied as a whole: the member by
+// member copy below neither takes over the state of a comparator nor, for types
+// that are not known, anything else the object may hold
+template<typename ObjectType>
+struct is_copied_as_a_whole : is_nlohmann_ordered_map<ObjectType> {};
+
+template<typename Key, typename T, typename Compare, typename Allocator>
+struct is_copied_as_a_whole<std::map<Key, T, Compare, Allocator>> : std::is_empty<Compare> {};
+
+// (only for object_t itself: a type derived from it is filled member by member)
+template < typename BasicJsonType, typename ConstructibleObjectType, enable_if_t < !is_json_view<BasicJsonType>::value
+           && std::is_same<ConstructibleObjectType, typename BasicJsonType::object_t>::value
+           && is_copied_as_a_whole<ConstructibleObjectType>::value, int > = 0 >
+void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret, priority_tag<1> /*unused*/)
+{
+    ret = *j.template get_ptr<const typename BasicJsonType::object_t*>();
+}
+
 template<typename BasicJsonType, typename ConstructibleObjectType, enable_if_not_view_t<BasicJsonType> = 0>
-void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret)
+void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret, priority_tag<0> /*unused*/)
 {
     const auto* inner_object = j.template get_ptr<const typename BasicJsonType::object_t*>();
     reserve_if_possible(ret, inner_object->size(), priority_tag<1> {});
@@ -609,7 +627,7 @@ void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret)
 }
 
 template<typename View, typename ConstructibleObjectType, enable_if_t<is_json_view<View>::value, int> = 0>
-void from_json_object_impl(const View& v, ConstructibleObjectType& ret)
+void from_json_object_impl(const View& v, ConstructibleObjectType& ret, priority_tag<0> /*unused*/)
 {
     using string_t = typename View::basic_json_type::object_t::key_type;
     reserve_if_possible(ret, v.size(), priority_tag<1> {});
@@ -630,7 +648,7 @@ inline void from_json(const BasicJsonType& j, ConstructibleObjectType& obj)
     }
 
     ConstructibleObjectType ret;
-    from_json_object_impl(j, ret);
+    from_json_object_impl(j, ret, priority_tag<1> {});
     obj = std::move(ret);
 }
 

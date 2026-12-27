@@ -1260,6 +1260,53 @@ TEST_CASE("value conversion")
     #undef JSON_HAS_CPP_17
 #endif
 
+// a type of the user's that is derived from object_t
+template<typename Json>
+struct derived_object : Json::object_t
+{
+    int extra = 7;
+};
+
+TEST_CASE_TEMPLATE("an object is read as a type derived from object_t", Json, nlohmann::json, nlohmann::ordered_json)
+{
+    const Json value = {{"a", 1}, {"b", {1, 2}}};
+    const auto object = value.template get<derived_object<Json>>();
+    CHECK(object.size() == 2);
+    CHECK(object.at("b") == value.at("b"));
+    CHECK(object.extra == 7);
+}
+
+TEST_CASE_TEMPLATE("an object is read as object_t", Json, nlohmann::json, nlohmann::ordered_json)
+{
+    // the object is copied as a whole; the copy is independent and replaces
+    // what the target held before
+    const Json value = Json::parse(R"({"z":{"n":[1,{"m":null}]},"a":1.5,"m":"a string that is longer than a short string","":[]})");
+    using object_t = typename Json::object_t;
+
+    auto object = value.template get<object_t>();
+    CHECK(object.size() == value.size());
+    CHECK((Json(object) == value));
+    CHECK(Json(object).dump() == value.dump());
+
+    object.begin()->second = 1;
+    object.erase("z");
+    CHECK(value.size() == 4);
+    CHECK((value == Json::parse(value.dump())));
+
+    object_t target;
+    target.emplace("old", 1);
+    value.get_to(target);
+    CHECK((Json(target) == value));
+    Json(Json::object()).get_to(target);
+    CHECK(target.empty());
+
+#if !defined(JSON_NOEXCEPTION)
+    target.emplace("old", 1);
+    CHECK_THROWS_WITH_AS(Json(1).get_to(target), "[json.exception.type_error.302] type must be object, but is number", typename Json::type_error&);
+    CHECK(target.size() == 1);
+#endif
+}
+
 TEST_CASE("get<T>() of a boolean (#5988)")
 {
     // a boolean converts to 0/1 for every arithmetic type except number_integer_t, number_unsigned_t and
