@@ -155,10 +155,11 @@ stop:
     }
 }
 
-/// advance over ASCII digits
-NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char* p, const unsigned char* e) noexcept
+/// advance over ASCII digits; terminated: *e can be read and is no digit, so that the end needs no test (a byte is only
+/// read if all bytes before it are digits)
+NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char* p, const unsigned char* e, bool terminated = false) noexcept
 {
-    while (e - p >= 16)
+    while (terminated || e - p >= 16)
     {
 #define NLOHMANN_VIEW_STEP(i) if (NLOHMANN_VIEW_LIKELY(is_digit(p[i]))) {} else { return p + (i); }
         NLOHMANN_VIEW_REPEAT16(NLOHMANN_VIEW_STEP)

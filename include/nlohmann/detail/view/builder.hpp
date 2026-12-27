@@ -1185,7 +1185,7 @@ indent_done:
             else
             {
                 // (a digit: the dispatch or the check after the sign saw it)
-                p = skip_digits(p + 1, e);
+                p = skip_digits(p + 1, e, Sentinel);
             }
             const auto int_digits = static_cast<std::size_t>(p - int_start);
             std::size_t frac_digits = 0;
