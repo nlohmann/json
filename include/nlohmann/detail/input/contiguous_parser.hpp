@@ -642,9 +642,9 @@ done:
     // have too few registers; GCC, which finds enough, is slower with a call.
     // (no overloads: a user may choose the same type for both)
 #if defined(__clang__)
-    #define JSON_CONTIGUOUS_LONG_INTEGER JSON_HEDLEY_NEVER_INLINE
+#define JSON_CONTIGUOUS_LONG_INTEGER JSON_HEDLEY_NEVER_INLINE
 #else
-    #define JSON_CONTIGUOUS_LONG_INTEGER JSON_HEDLEY_ALWAYS_INLINE
+#define JSON_CONTIGUOUS_LONG_INTEGER JSON_HEDLEY_ALWAYS_INLINE
 #endif
 
     static JSON_CONTIGUOUS_LONG_INTEGER bool long_integer_unsigned(const char* first, const char* last, number_unsigned_t& value) noexcept
