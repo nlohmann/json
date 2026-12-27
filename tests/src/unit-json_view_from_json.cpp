@@ -25,6 +25,7 @@ using nlohmann::ordered_json_document;
 #include <cstdint>
 #include <deque>
 #include <forward_list>
+#include <functional>
 #include <list>
 #include <map>
 #include <set>
@@ -732,6 +733,66 @@ TEST_CASE_TEMPLATE("issue #6212 - nonassignable values use the documented emplac
     CHECK(materialized.at("a").data == "last");
 }
 
+namespace view_from_json
+{
+// before C++17, string_view_t has no std::hash
+struct string_view_hash
+{
+    std::size_t operator()(json_view::string_view_t s) const
+    {
+        return std::hash<std::string>()(std::string(s.data(), s.size()));
+    }
+};
+using string_view_map = std::map<json_view::string_view_t, int>;
+using string_view_unordered_map = std::unordered_map<json_view::string_view_t, int, string_view_hash>;
+
+// a function and not a lambda in the test: Clang 3.4 crashes on a lambda in a
+// function template
+template<typename Map>
+static void check_borrowed_keys(const json_document& document, const Map& result)
+{
+    using string_view_t = json_view::string_view_t;
+    const std::string plain = "a key that is longer than the small-string buffer";
+    const std::string escaped = "an escaped\nkey that is longer than the small-string buffer";
+
+    REQUIRE(result.size() == 2);
+    // the last value of a repeated key is kept
+    CHECK(result.at(string_view_t(plain.data(), plain.size())) == 3);
+    CHECK(result.at(string_view_t(escaped.data(), escaped.size())) == 2);
+
+    // the keys are those of the document, not copies
+    for (const auto& entry : result)
+    {
+        bool borrowed = false;
+        for (const auto item : document.root().items())
+        {
+            borrowed = borrowed || item.key().data() == entry.first.data();
+        }
+        CHECK(borrowed);
+    }
+}
+}  // namespace view_from_json
+
+TEST_CASE_TEMPLATE("json_view from_json: string_view_t map keys borrow from the document", Map,
+                   view_from_json::string_view_map, view_from_json::string_view_unordered_map)
+{
+    // the keys are longer than the small-string buffer, so a key made from a
+    // temporary string would point to freed memory
+    const std::string text = R"({"a key that is longer than the small-string buffer":1,"an escaped\nkey that is longer than the small-string buffer":2,"a key that is longer than the small-string buffer":3})";
+    const auto document = json_document::parse(text);
+
+    SECTION("get")
+    {
+        view_from_json::check_borrowed_keys(document, document.root().template get<Map>());
+    }
+
+    SECTION("get_to")
+    {
+        Map result;
+        document.root().get_to(result);
+        view_from_json::check_borrowed_keys(document, result);
+    }
+}
 
 DOCTEST_CLANG_SUPPRESS_WARNING_POP
 DOCTEST_GCC_SUPPRESS_WARNING_POP

@@ -49,6 +49,9 @@ const json_document doc = json_document::parse(text);  // borrows text
 const record r = doc.root().get<record>();             // r.name points into text, valid while text and doc are
 ```
 
+The same holds for the keys of a map with `#!cpp std::string_view` keys, such as
+`#!cpp std::map<std::string_view, int>`: they are not copied, and are valid for as long as such a member is.
+
 !!! warning "Decoding into a `string_view` from a `json` value dangles at once"
 
     The same struct also compiles with `#!cpp json::parse(text).get<record>()`, but there `name` points into the

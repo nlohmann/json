@@ -6846,11 +6846,15 @@ template<typename View, typename ConstructibleObjectType, enable_if_t<is_json_vi
 void from_json_object_impl(const View& v, ConstructibleObjectType& ret)
 {
     using string_t = typename View::basic_json_type::object_t::key_type;
+    using string_view_t = typename View::string_view_t;
+    // a string_view_t key borrows from the document, like a string_view_t value;
+    // made from a temporary string_t, it would dangle
+    using key_t = typename std::conditional<std::is_same<typename ConstructibleObjectType::key_type, string_view_t>::value, string_view_t, string_t>::type;
     reserve_if_possible(ret, v.size(), priority_tag<1> {});
     for (const auto item : v.items())
     {
         const auto key = item.key();
-        from_json_object_assign(ret, string_t(key.data(), key.size()), item.value().template get<typename ConstructibleObjectType::mapped_type>(), priority_tag<2> {});
+        from_json_object_assign(ret, key_t(key.data(), key.size()), item.value().template get<typename ConstructibleObjectType::mapped_type>(), priority_tag<2> {});
     }
 }
 
