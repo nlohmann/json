@@ -4005,6 +4005,100 @@ public:
         m_data.m_type = value_t::object;
     }
 
+    /// @brief the member @a key of this object, added as null if it does not exist
+    template<typename KeyType>
+    reference find_or_emplace_null(KeyType&& key, std::false_type /*search first*/)
+    {
+        return m_data.m_value.object->emplace(std::forward<KeyType>(key), nullptr).first->second;
+    }
+
+    /// @brief the same for a std::map that would create a node before searching
+    template<typename KeyType>
+    reference find_or_emplace_null(KeyType&& key, std::true_type /*search first*/)
+    {
+        auto& object = *m_data.m_value.object;
+        auto it = object.lower_bound(key);
+        if (it == object.end() || object.key_comp()(key, it->first))
+        {
+            it = object.emplace_hint(it, std::forward<KeyType>(key), nullptr);
+        }
+        return it->second;
+    }
+
+    /// @brief the key argument of emplace() as it is searched for and inserted
+    /// @note A C string is converted once instead of in each comparison.
+    static const StringType& emplace_key(const StringType& key) noexcept
+    {
+        return key; // NOLINT(bugprone-return-const-ref-from-parameter): the caller holds the key
+    }
+#ifdef JSON_HAS_CPP_17
+    static std::string_view emplace_key(const char* key)
+    {
+        return key;
+    }
+    static std::string_view emplace_key(std::string_view key) noexcept
+    {
+        return key;
+    }
+#else
+    static StringType emplace_key(const char* key)
+    {
+        return key;
+    }
+#endif
+
+    /// @brief whether emplace(@a Args...) of a default std::map may look for the
+    ///        key before it creates a member, as the caller cannot see the difference
+    /// @note Without a new member, the arguments are neither moved from nor
+    ///       converted. So this is limited to lvalues and types without a move,
+    ///       and to conversions that run no user code.
+    template<typename... Args>
+    struct emplace_searches_first : std::false_type {};
+
+    template<typename KeyType, typename ValueType>
+    struct emplace_searches_first<KeyType, ValueType>
+    {
+        using key_t = typename std::decay<KeyType>::type;
+        using value_type_t = typename std::decay<ValueType>::type;
+
+        template<typename T>
+        using is_c_string = std::integral_constant < bool, std::is_same<T, const char*>::value || std::is_same<T, char*>::value >;
+
+        static constexpr bool value =
+            std::is_same<StringType, std::string>::value
+            && (is_c_string<key_t>::value
+                || (std::is_lvalue_reference<KeyType>::value && std::is_same<key_t, StringType>::value)
+#ifdef JSON_HAS_CPP_17
+                || std::is_same<key_t, std::string_view>::value
+#endif
+               )
+            && (is_c_string<value_type_t>::value || std::is_arithmetic<value_type_t>::value || std::is_same<value_type_t, std::nullptr_t>::value
+                || (std::is_lvalue_reference<ValueType>::value
+                    && (std::is_same<value_type_t, StringType>::value || std::is_same<value_type_t, basic_json>::value)));
+    };
+
+    /// @brief emplace() of the object, for all other arguments and object types
+    template<typename... Args>
+    auto emplace_member(std::false_type /*search first*/, Args&& ... args)
+    -> decltype(std::declval<object_t&>().emplace(std::forward<Args>(args)...))
+    {
+        return m_data.m_value.object->emplace(std::forward<Args>(args)...);
+    }
+
+    /// @brief the same without creating a node if the key exists
+    template<typename KeyType, typename ValueType>
+    std::pair<typename object_t::iterator, bool> emplace_member(std::true_type /*search first*/, KeyType&& key, ValueType&& value) // NOLINT(cppcoreguidelines-missing-std-forward): forwarded as search_key
+    {
+        auto& object = *m_data.m_value.object;
+        auto&& search_key = emplace_key(key);
+        const auto it = object.lower_bound(search_key);
+        if (it != object.end() && !object.key_comp()(search_key, it->first))
+        {
+            return {it, false};
+        }
+        return {object.emplace_hint(it, std::forward<decltype(search_key)>(search_key), std::forward<ValueType>(value)), true};
+    }
+
     /// @brief throws because operator[] is not supported for the type of this value
     /// @param[in] argument  the kind of the operator's argument, "numeric" or "string"
     /// @throw type_error.305 always
@@ -4149,8 +4243,13 @@ public:
         if (JSON_HEDLEY_LIKELY(is_object()))
         {
             const auto old_capacity = container_capacity();
-            auto result = m_data.m_value.object->emplace(std::move(key), nullptr);
-            return set_parent_after_insert(result.first->second, old_capacity);
+#if defined(__GLIBCXX__) && !defined(JSON_HAS_CPP_17)
+            // before C++17, libstdc++ creates a node before it searches
+            using search_first = std::is_same<object_t, standard_object_t>;
+#else
+            using search_first = std::false_type;
+#endif
+            return set_parent_after_insert(find_or_emplace_null(std::move(key), search_first {}), old_capacity);
         }
 
         throw_subscript_wrong_type("string");
@@ -4201,8 +4300,16 @@ public:
         if (JSON_HEDLEY_LIKELY(is_object()))
         {
             const auto old_capacity = container_capacity();
-            auto result = m_data.m_value.object->emplace(lookup_key(std::forward<KeyType>(key)), nullptr);
-            return set_parent_after_insert(result.first->second, old_capacity);
+#ifdef JSON_HAS_CPP_17
+            // a node is created before the search if the key is no key_type
+            using search_first = std::integral_constant < bool,
+                  std::is_same<detail::uncvref_t<decltype(lookup_key(std::forward<KeyType>(key)))>, std::string_view>::value
+                  && std::is_same<StringType, std::string>::value
+                  && std::is_same<object_t, standard_object_t>::value >;
+#else
+            using search_first = std::false_type;
+#endif
+            return set_parent_after_insert(find_or_emplace_null(lookup_key(std::forward<KeyType>(key)), search_first {}), old_capacity);
         }
 
         throw_subscript_wrong_type("string");
@@ -5200,7 +5307,8 @@ public:
 
         // add the element to the array (perfect forwarding)
         const auto old_capacity = container_capacity();
-        auto res = m_data.m_value.object->emplace(std::forward<Args>(args)...);
+        using search_first = std::integral_constant < bool, std::is_same<object_t, standard_object_t>::value && emplace_searches_first<Args...>::value >;
+        auto res = emplace_member(search_first {}, std::forward<Args>(args)...);
         set_parent_after_insert(res.first->second, old_capacity);
 
         // create a result iterator and set iterator to the result of emplace

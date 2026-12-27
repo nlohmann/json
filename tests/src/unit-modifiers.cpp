@@ -1176,6 +1176,90 @@ TEST_CASE("modifiers")
     }
 }
 
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+TEST_CASE("emplace() with all kinds of keys and values")
+{
+    // some arguments are searched for before a member is created; the result is
+    // the one of std::map::emplace() for new keys at every position and for
+    // those that exist
+    const std::vector<std::string> keys = {"", "a", "b", "ba", "c", "a key that is longer than a short string", std::string("a\0b", 3)};
+    std::string mismatches;
+    // all subsets of the keys exist before
+    for (unsigned int subset = 0; subset < (1u << keys.size()); ++subset)
+    {
+        json j = json::object();
+        for (std::size_t i = 0; i < keys.size(); ++i)
+        {
+            if (((subset >> i) & 1u) != 0)
+            {
+                j[keys[i]] = i;
+            }
+        }
+        for (std::size_t i = 0; i < keys.size(); ++i)
+        {
+            const std::string& key = keys[i];
+            const bool is_new = ((subset >> i) & 1u) == 0;
+            const auto check = [&](json & target, const std::pair<json::iterator, bool>& result, const json & value)
+            {
+                json expected = j;
+                if (is_new)
+                {
+                    expected[key] = value;
+                }
+                if (result.second != is_new || result.first.key() != key || *result.first != (is_new ? value : json(i)) || target != expected)
+                {
+                    mismatches += std::to_string(subset) + "/" + std::to_string(i) + " ";
+                }
+            };
+
+            const std::string string_value = "a value that is longer than a short string";
+            const json json_value = {1, {{"x", string_value}}};
+            json t = j;
+            check(t, t.emplace(key, string_value), string_value);
+            t = j;
+            check(t, t.emplace(key, json_value), json_value);
+            t = j;
+            check(t, t.emplace(std::string(key), 1.5), 1.5);
+            t = j;
+            json moved = json_value;
+            check(t, t.emplace(key, std::move(moved)), json_value);
+            if (key.find('\0') == std::string::npos) // NOLINT(abseil-string-find-str-contains)
+            {
+                t = j;
+                check(t, t.emplace(key.c_str(), "text"), "text");
+                t = j;
+                check(t, t.emplace(key.c_str(), nullptr), nullptr);
+                t = j;
+                std::vector<char> characters(key.begin(), key.end());
+                characters.push_back('\0');
+                check(t, t.emplace(characters.data(), true), true);
+            }
+#ifdef JSON_HAS_CPP_17
+            t = j;
+            check(t, t.emplace(std::string_view(key), -1), -1);
+            // (not followed by a null character)
+            const std::string longer = key + "zz";
+            t = j;
+            check(t, t.emplace(std::string_view(longer.data(), key.size()), string_value), string_value);
+#endif
+            // arguments that belong to the object
+            for (auto it = j.begin(); it != j.end(); ++it)
+            {
+                t = j;
+                const auto member = t.find(it.key());
+                check(t, t.emplace(key, *member), it.value());
+            }
+            t = j;
+            check(t, t.emplace(key, t), j);
+        }
+    }
+    CHECK(mismatches.empty());
+
+    json ordered_by_null;
+    CHECK(ordered_by_null.emplace("self", ordered_by_null).second);
+    CHECK(ordered_by_null == json({{"self", json::object()}}));
+}
+
 TEST_CASE("update() on deeply nested values")
 {
     SECTION("merging past the descent bound gives the same result")
