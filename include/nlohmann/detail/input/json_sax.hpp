@@ -1173,7 +1173,11 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     /// store the members of a new object directly in it
     bool start_stored_object(std::size_t len)
     {
-        BasicJsonType* const ref = store(BasicJsonType::value_t::object);
+        // a null whose place is known, then the object: storing a value_t selects
+        // the type at run time and moves the value to its place through memory
+        BasicJsonType* const ref = store(nullptr);
+        ref->m_data.m_value.object = BasicJsonType::template create<object_t>();
+        ref->m_data.m_type = BasicJsonType::value_t::object;
         frames.push_back(frame{ref->m_data.m_value.object, nullptr, ref, 0, ordered_state(0, false)});
         in_object = true;
         stored_array = nullptr;
@@ -1369,7 +1373,9 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     /// store the elements of a new array directly in it
     void start_stored_array(const std::size_t len)
     {
-        BasicJsonType* const ref = store(BasicJsonType::value_t::array);
+        BasicJsonType* const ref = store(nullptr); // (see start_stored_object())
+        ref->m_data.m_value.array = BasicJsonType::template create<array_t>();
+        ref->m_data.m_type = BasicJsonType::value_t::array;
         frames.push_back(frame{nullptr, ref->m_data.m_value.array, ref, 0, ordered_state(0, false)});
         in_object = false;
         stored_array = ref->m_data.m_value.array;
