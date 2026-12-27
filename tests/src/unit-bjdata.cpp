@@ -5061,3 +5061,111 @@ TEST_CASE("BJData optimized arrays from contiguous and non-contiguous input")
               == json::sax_parse(bytewise.begin(), bytewise.end(), &from_bytewise, json::input_format_t::bjdata));
     }
 }
+
+TEST_CASE("BJData and UBJSON: the common type of the elements")
+{
+    // an optimized container is written only if all elements have one type
+    // marker; one element that differs is found at each position
+    std::string mismatches;
+    for (std::size_t size = 1; size <= 12; ++size)
+    {
+        for (std::size_t pos = 0; pos <= size; ++pos)
+        {
+            json array = json::array();
+            json object = json::object();
+            for (std::size_t i = 0; i < size; ++i)
+            {
+                // (at the position size, no element differs)
+                array.push_back(i == pos ? 1000 : 1);
+                object[std::string(1, static_cast<char>('a' + i))] = i == pos ? 1000 : 1;
+            }
+            const bool same = pos == size || size == 1;
+            for (const json& j :
+                    {
+                        array, object
+                    })
+            {
+                const auto ubjson = json::to_ubjson(j, true, true);
+                const auto bjdata = json::to_bjdata(j, true, true);
+                if ((ubjson[1] == '$') != same || (bjdata[1] == '$') != same || json::from_ubjson(ubjson) != j || json::from_bjdata(bjdata) != j)
+                {
+                    mismatches += std::to_string(pos) + "/" + std::to_string(size) + " ";
+                }
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+}
+
+TEST_CASE("BJData: the limits of the elements of an ND-array")
+{
+    // an annotated array is written as an ND-array only if every element fits
+    // the type; both kinds of integers are checked around each limit
+    struct limits
+    {
+        const char* type;
+        std::int64_t lowest;
+        std::uint64_t highest;
+    };
+    const std::vector<limits> types =
+    {
+        {"uint8", 0, 255}, {"byte", 0, 255}, {"char", 0, 127}, {"int8", -128, 127}, {"uint16", 0, 65535}, {"int16", -32768, 32767},
+        {"uint32", 0, 4294967295u}, {"int32", -2147483647LL - 1, 2147483647}, {"uint64", 0, 18446744073709551615u},
+        {"int64", (std::numeric_limits<std::int64_t>::min)(), 9223372036854775807u}
+    };
+
+    std::vector<json> values;
+    for (const auto& type : types)
+    {
+        for (const std::uint64_t value :
+                {
+                    type.highest - 1, type.highest, type.highest + 1
+                })
+        {
+            values.emplace_back(value);
+            if (value <= 9223372036854775807u)
+            {
+                values.emplace_back(static_cast<std::int64_t>(value));
+                values.emplace_back(-static_cast<std::int64_t>(value));
+            }
+        }
+        values.emplace_back(type.lowest);
+        values.emplace_back(type.lowest + 1);
+        if (type.lowest > (std::numeric_limits<std::int64_t>::min)())
+        {
+            values.emplace_back(type.lowest - 1);
+        }
+    }
+
+    std::string mismatches;
+    for (const auto& type : types)
+    {
+        for (const auto& value : values)
+        {
+            const bool fits = value.is_number_unsigned() ? value.get<std::uint64_t>() <= type.highest
+                              : value.get<std::int64_t>() < 0 ? value.get<std::int64_t>() >= type.lowest // NOLINT(readability-avoid-nested-conditional-operator)
+                              : static_cast<std::uint64_t>(value.get<std::int64_t>()) <= type.highest;
+            // the value at the first and at the last position
+            for (const std::size_t pos :
+                    {
+                        std::size_t{0}, std::size_t{3}
+                    })
+            {
+                json data = {1, 1, 1, 1};
+                data[pos] = value;
+                const json j = {{"_ArrayType_", type.type}, {"_ArraySize_", {2, 2}}, {"_ArrayData_", data}};
+                const auto bjdata = json::to_bjdata(j, true, true, json::bjdata_version_t::draft3);
+                if ((bjdata[0] == '[') != fits || json::from_bjdata(bjdata) != j)
+                {
+                    mismatches += type.type + std::string(":") + value.dump() + "@" + std::to_string(pos) + " ";
+                }
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+
+    // all numbers that are floats fit a double
+    const json doubles = {{"_ArrayType_", "double"}, {"_ArraySize_", {2, 2}}, {"_ArrayData_", {0.1, -1e300, 5e-324, 1.5}}};
+    CHECK(json::to_bjdata(doubles)[0] == '[');
+    CHECK(json::from_bjdata(json::to_bjdata(doubles)) == doubles);
+}

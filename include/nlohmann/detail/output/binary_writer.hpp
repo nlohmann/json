@@ -13,6 +13,7 @@
 #include <cmath> // isnan, isinf
 #include <cstdint> // uint8_t, uint16_t, uint32_t, uint64_t
 #include <cstring> // memcpy
+#include <iterator> // next
 #include <limits> // numeric_limits
 #include <string> // string
 #include <type_traits> // enable_if, is_constructible
@@ -1146,6 +1147,39 @@ class binary_writer
         write_container_iterative<msgpack_walk>(root);
     }
 
+    /*!
+    @brief whether the values of the non-empty array or object @a container all
+           have the type marker @a prefix, which is that of the first one
+
+    A loop over the container itself: an iterator of basic_json looks at the
+    type of the value it belongs to in each step.
+    */
+    template<typename ContainerType>
+    bool all_ubjson_prefixes(const ContainerType& container, const CharType prefix, const bool use_bjdata) const
+    {
+        // the first element has been compared with itself
+        for (auto it = std::next(container.begin()); it != container.end(); ++it)
+        {
+            if (ubjson_prefix(element_value(*it), use_bjdata) != prefix)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// the value of an element of an array
+    static const BasicJsonType& element_value(const BasicJsonType& element) noexcept
+    {
+        return element; // NOLINT(bugprone-return-const-ref-from-parameter): only called with elements of an array
+    }
+
+    /// the value of a member of an object
+    static const BasicJsonType& element_value(const typename BasicJsonType::object_t::value_type& member) noexcept
+    {
+        return member.second;
+    }
+
     // a function, not an inline condition: for an object the type is never
     // valueless and MSVC would warn about a constant expression (C4127)
     static constexpr bool valueless_array_fits(const bool valueless_type, const std::size_t size,
@@ -1180,12 +1214,9 @@ class binary_writer
                 throw_size_marker_required(j);
             }
             const CharType first_prefix = ubjson_prefix(j.front(), use_bjdata);
-            // the first element of an array has been compared with itself
-            const bool same_prefix = std::all_of(IsArray ? j.begin() + 1 : j.begin(), j.end(),
-                                                 [this, first_prefix, use_bjdata](const BasicJsonType & v)
-            {
-                return ubjson_prefix(v, use_bjdata) == first_prefix;
-            });
+            const bool same_prefix = IsArray
+                                     ? all_ubjson_prefixes(*j.m_data.m_value.array, first_prefix, use_bjdata)
+                                     : all_ubjson_prefixes(*j.m_data.m_value.object, first_prefix, use_bjdata);
 
             // an optimized array of a valueless type carries no payload, so a
             // reader has nothing but the declared count to bound the allocation
@@ -4266,54 +4297,85 @@ class binary_writer
     */
     static bool bjdata_ndarray_elements_in_range(const BasicJsonType& array_data, const CharType dtype)
     {
-        for (const auto& el : array_data)
+        // 'D' (double) already spans the full range of number_float_t
+        if (dtype == 'D')
         {
-            bool ok = true;
-            switch (dtype)
-            {
-                case 'U':
-                case 'B':
-                    ok = bjdata_ndarray_value_in_range<std::uint8_t>(el);
-                    break;
-                case 'C':
-                    // BJData limits a char to 0..127 (the intersection of the int8 and uint8 ranges)
-                    ok = bjdata_ndarray_value_in_range<std::int8_t>(el) && bjdata_ndarray_value_in_range<std::uint8_t>(el);
-                    break;
-                case 'i':
-                    ok = bjdata_ndarray_value_in_range<std::int8_t>(el);
-                    break;
-                case 'u':
-                    ok = bjdata_ndarray_value_in_range<std::uint16_t>(el);
-                    break;
-                case 'I':
-                    ok = bjdata_ndarray_value_in_range<std::int16_t>(el);
-                    break;
-                case 'm':
-                    ok = bjdata_ndarray_value_in_range<std::uint32_t>(el);
-                    break;
-                case 'l':
-                    ok = bjdata_ndarray_value_in_range<std::int32_t>(el);
-                    break;
-                case 'M':
-                    ok = bjdata_ndarray_value_in_range<std::uint64_t>(el);
-                    break;
-                case 'L':
-                    ok = bjdata_ndarray_value_in_range<std::int64_t>(el);
-                    break;
-                case 'd':
-                    ok = bjdata_ndarray_float_in_range(el);
-                    break;
-                case 'D':
-                default:
-                    // 'D' (double) already spans the full range of number_float_t
-                    break;
-            }
-            if (!ok)
+            return true;
+        }
+
+        // the dtype is looked at once and not for every element
+        const bool is_float = dtype == 'd';
+        std::int64_t lowest = 0;
+        std::uint64_t highest = 0;
+        bjdata_ndarray_limits(dtype, lowest, highest);
+        for (const auto& el : *array_data.m_data.m_value.array) // NOLINT(readability-use-anyofallof)
+        {
+            if (!(is_float ? bjdata_ndarray_float_in_range(el) : bjdata_ndarray_integer_in_range(el, lowest, highest)))
             {
                 return false;
             }
         }
         return true;
+    }
+
+    /// the smallest and the largest integer of the ND-array dtype marker
+    /// @a dtype; not used for the floating-point ones
+    static void bjdata_ndarray_limits(const CharType dtype, std::int64_t& lowest, std::uint64_t& highest) noexcept
+    {
+        switch (dtype)
+        {
+            case 'U':
+            case 'B':
+                highest = (std::numeric_limits<std::uint8_t>::max)();
+                break;
+            case 'C':
+                // BJData limits a char to 0..127 (the intersection of the int8 and uint8 ranges)
+                highest = 127;
+                break;
+            case 'i':
+                lowest = (std::numeric_limits<std::int8_t>::min)(); // NOLINT(bugprone-signed-char-misuse,cert-str34-c): the sign is wanted
+                highest = 127;
+                break;
+            case 'u':
+                highest = (std::numeric_limits<std::uint16_t>::max)();
+                break;
+            case 'I':
+                lowest = (std::numeric_limits<std::int16_t>::min)();
+                highest = 32767;
+                break;
+            case 'm':
+                highest = (std::numeric_limits<std::uint32_t>::max)();
+                break;
+            case 'l':
+                lowest = (std::numeric_limits<std::int32_t>::min)();
+                highest = 2147483647;
+                break;
+            case 'M':
+                highest = (std::numeric_limits<std::uint64_t>::max)();
+                break;
+            case 'L':
+                lowest = (std::numeric_limits<std::int64_t>::min)();
+                highest = static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)());
+                break;
+            default:
+                break;
+        }
+    }
+
+    /// whether the integer @a el, of either kind, is in [@a lowest, @a highest];
+    /// see @ref bjdata_ndarray_value_in_range
+    static bool bjdata_ndarray_integer_in_range(const BasicJsonType& el, const std::int64_t lowest, const std::uint64_t highest) noexcept
+    {
+        if (el.is_number_unsigned())
+        {
+            return integer_fits_max<std::uint64_t>(el.m_data.m_value.number_unsigned) && static_cast<std::uint64_t>(el.m_data.m_value.number_unsigned) <= highest;
+        }
+        if (!integer_fits<std::int64_t>(el.m_data.m_value.number_integer))
+        {
+            return false;
+        }
+        const auto value = static_cast<std::int64_t>(el.m_data.m_value.number_integer);
+        return value < 0 ? value >= lowest : static_cast<std::uint64_t>(value) <= highest;
     }
 
     /*!
@@ -4429,7 +4491,7 @@ class binary_writer
         // API stores int literals as signed), so both are accepted here and the
         // writes below go through get<>, which reads the member that is active.
         const bool ndarray_is_float = (dtype == 'd' || dtype == 'D');
-        for (const auto& el : array_data)
+        for (const auto& el : *array_data.m_data.m_value.array)
         {
             if (ndarray_is_float ? !el.is_number_float() : !el.is_number_integer())
             {
