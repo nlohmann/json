@@ -1808,6 +1808,83 @@ TEST_CASE("short strings are written like the reference, as values and as keys")
     }
 }
 
+TEST_CASE("each byte at each position of a short string is written like the reference")
+{
+    // short strings are tested in words or vectors for all bytes that need an
+    // escape at once; the characters around the string are chosen from both
+    // sides of these bytes, so that a carry from one byte to the next shows
+    const auto reference = [](const std::string & s)
+    {
+        std::string result = "\"";
+        for (const char c : s)
+        {
+            const auto byte = static_cast<unsigned char>(c);
+            switch (byte)
+            {
+                case '"':
+                    result += "\\\"";
+                    break;
+                case '\\':
+                    result += "\\\\";
+                    break;
+                case '\b':
+                    result += "\\b";
+                    break;
+                case '\f':
+                    result += "\\f";
+                    break;
+                case '\n':
+                    result += "\\n";
+                    break;
+                case '\r':
+                    result += "\\r";
+                    break;
+                case '\t':
+                    result += "\\t";
+                    break;
+                default:
+                    if (byte < 0x20)
+                    {
+                        const std::string digits = "0123456789abcdef";
+                        result += "\\u00";
+                        result += digits[byte / 16];
+                        result += digits[byte % 16];
+                    }
+                    else
+                    {
+                        result += c;
+                    }
+                    break;
+            }
+        }
+        return result + "\"";
+    };
+
+    std::string mismatches;
+    for (const char filler :
+            {
+                'k', ' ', '!', '#', '[', ']', '~'
+            })
+    {
+        for (std::size_t length = 1; length <= 17; ++length)
+        {
+            for (std::size_t pos = 0; pos < length; ++pos)
+            {
+                for (int byte = 0; byte < 256; ++byte)
+                {
+                    std::string s(length, filler);
+                    s[pos] = static_cast<char>(static_cast<unsigned char>(byte));
+                    if (json(s).dump(-1, ' ', false, json::error_handler_t::keep) != reference(s))
+                    {
+                        mismatches += std::to_string(byte) + "@" + std::to_string(pos) + "/" + std::to_string(length) + filler + " ";
+                    }
+                }
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+}
+
 TEST_CASE("runs of multi-byte characters are escaped like the reference under ensure_ascii")
 {
     // a run of well-formed multi-byte characters is escaped straight into the

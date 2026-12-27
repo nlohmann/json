@@ -277,10 +277,12 @@ constexpr std::size_t plain_short_max = JSON_SCAN_VECTOR ? 32 : 16;
 inline std::uint64_t swar_not_plain(const std::uint64_t v) noexcept
 {
     constexpr std::uint64_t ones = 0x0101010101010101ull;
-    const std::uint64_t q = v ^ 0x2222222222222222ull; // '"'
+    // flipping bit 1 moves the quote next to the control characters: both are
+    // the bytes below 0x21 then (see vector_plain_run())
+    const std::uint64_t f = v ^ 0x0202020202020202ull;
     const std::uint64_t b = v ^ 0x5C5C5C5C5C5C5C5Cull; // '\\'
     // (see swar_string_special(): the bytes from 0x80 are flagged anyway)
-    return ((q - ones) | (b - ones) | (v - 0x2020202020202020ull) | v | (v + ones)) & 0x8080808080808080ull;
+    return ((f - 0x2121212121212121ull) | (b - ones) | v | (v + ones)) & 0x8080808080808080ull;
 }
 
 template<typename WordType>
