@@ -1064,6 +1064,42 @@ TEST_CASE("std::tuple elements are converted in order")
 }
 #endif
 
+// JSON_HAS_CPP_20 (do not remove; see note at top of file)
+#if JSON_HAS_RANGES
+TEST_CASE("arrays from views with and without a known size")
+{
+    const std::vector<int> numbers = {1, 2, 3, 4, 5, 6, 7};
+    const json expected = numbers;
+
+    // sized: also if the size is not a std::size_t, or needs a view that is not const
+    CHECK(json(numbers | std::views::transform([](const int i) noexcept
+    {
+        return i;
+    })) == expected);
+    CHECK(json(std::views::iota(1LL, 8LL)) == expected);
+    CHECK(json(std::views::iota(1, 8) | std::views::take(20)) == expected);
+    CHECK(json(std::views::iota(1, 8) | std::views::reverse | std::views::reverse) == expected);
+    CHECK(json(std::views::empty<int>) == json::array());
+    const std::list<int> list(numbers.begin(), numbers.end());
+    CHECK(json(list | std::views::drop(0)) == expected);
+
+    // not sized
+    CHECK(json(numbers | std::views::filter([](const int /*unused*/) noexcept
+    {
+        return true;
+    })) == expected);
+    CHECK(json(std::views::iota(1) | std::views::take_while([](const int i) noexcept
+    {
+        return i < 8;
+    })) == expected);
+
+    // an array type without reserve()
+    using deque_json = nlohmann::basic_json<std::map, std::deque>;
+    CHECK(deque_json(std::views::iota(1, 8)).dump() == expected.dump());
+    CHECK(deque_json(numbers | std::views::drop(0)).dump() == expected.dump());
+}
+#endif
+
 #ifdef JSON_HAS_CPP_17
     #undef JSON_HAS_CPP_17
 #endif
