@@ -15,9 +15,11 @@
 #include <limits> // numeric_limits
 #include <memory> // unique_ptr
 #include <new> // operator new
+#include <map> // map
 #include <string> // string
+#include <tuple> // forward_as_tuple, tuple
 #include <type_traits> // enable_if_t
-#include <utility> // move, pair
+#include <utility> // move, pair, piecewise_construct
 #include <vector> // vector
 
 #include <nlohmann/detail/exceptions.hpp>
@@ -633,6 +635,15 @@ struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_
 /// the number of keys from which an object looks them up in a hash table
 JSON_INLINE_VARIABLE constexpr std::size_t key_index_threshold = 64;
 
+/// whether @a ObjectType is the std::map of libstdc++ with keys of type @a StringType
+template<typename ObjectType, typename StringType>
+struct is_libstdcxx_map : std::false_type {};
+
+#ifdef __GLIBCXX__
+template<typename StringType, typename Value, typename Compare, typename Allocator>
+struct is_libstdcxx_map<std::map<StringType, Value, Compare, Allocator>, StringType> : std::true_type {};
+#endif
+
 /*!
 @brief SAX implementation to create a JSON value from SAX events
 
@@ -739,8 +750,7 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     bool key_chars(const char* first, const std::size_t length)
     {
         JSON_HEDLEY_ASSUME(first != nullptr); // (see string_chars())
-        string_t k(first, length);
-        return key(k);
+        return key_chars(first, length, is_libstdcxx_map<object_t, string_t> {});
     }
 
     bool binary(binary_t& val)
@@ -1040,10 +1050,46 @@ class json_sax_dom_parser : public json_sax_dom_error_state
 
     static void release_key_index(const frame& /*f*/, std::false_type /*indexed*/) noexcept {}
 
+    /// a key from characters: constructed in the new member, not moved there
+    bool key_chars(const char* first, const std::size_t length, std::true_type /*libstdc++ map*/)
+    {
+        JSON_ASSERT(!frames.empty());
+        JSON_ASSERT(frames.back().object != nullptr);
+        object_element = emplace_null(*frames.back().object, first, length);
+        return true;
+    }
+
+    bool key_chars(const char* first, const std::size_t length, std::false_type /*libstdc++ map*/)
+    {
+        string_t k(first, length);
+        return key(k);
+    }
+
+    /// add null with the key constructed from @a key_args to @a object (or find the key, if it is there)
+    template<typename... KeyArgs>
+    static BasicJsonType* emplace_null(object_t& object, KeyArgs&& ... key_args)
+    {
+        return &object.emplace(std::piecewise_construct, std::forward_as_tuple(std::forward<KeyArgs>(key_args)...), std::tuple<>()).first->second;
+    }
+
     /// add @a key to the object of @a f (or find it, if it is there), searching it in std::map
     static BasicJsonType* insert_key(frame& f, string_t&& key, std::false_type /*indexed*/)
     {
-        return &f.object->operator[](std::move(key));
+        return insert_in_map(*f.object, std::move(key), is_libstdcxx_map<object_t, string_t> {});
+    }
+
+    /// For a new key, operator[] of libstdc++ compares up to three times more
+    /// after the search: once itself, and then to check the hint it passes on.
+    /// emplace() compares once. It creates the member before the search and
+    /// drops it if the key is there, but repeated keys are rare.
+    static BasicJsonType* insert_in_map(object_t& object, string_t&& key, std::true_type /*libstdc++ map*/)
+    {
+        return emplace_null(object, std::move(key));
+    }
+
+    static BasicJsonType* insert_in_map(object_t& object, string_t&& key, std::false_type /*libstdc++ map*/)
+    {
+        return &object[std::move(key)];
     }
 
     /// add @a key to the object of @a f (or find it, if it is there), searching it in a vector
