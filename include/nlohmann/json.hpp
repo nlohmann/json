@@ -2274,7 +2274,11 @@ public:
                      empty_object_order_index>::type rhs_sorted{};
         };
 
-        std::vector<frame> stack;
+        // the first levels are kept here, so that comparing values that are not
+        // nested deeply allocates nothing; the others go to a vector
+        std::array<frame, 4> first_frames{};
+        std::vector<frame> deep_frames;
+        std::size_t depth = 0;
         const basic_json* left = &lhs;
         const basic_json* right = &rhs;
 
@@ -2285,8 +2289,13 @@ public:
             if (type == right->m_data.m_type && (type == value_t::array || type == value_t::object))
             {
                 // descend: the elements decide, and are compared further down
-                stack.emplace_back();
-                frame& pushed = stack.back();
+                if (depth >= first_frames.size())
+                {
+                    deep_frames.emplace_back();
+                }
+                frame& pushed = depth < first_frames.size() ? first_frames[depth] : deep_frames.back();
+                ++depth;
+                pushed.rhs_sorted = decltype(pushed.rhs_sorted)(); // the frame may have been used before
                 pushed.lhs_value = left;
                 pushed.rhs_value = right;
 
@@ -2322,13 +2331,30 @@ public:
             // next pair of elements from the innermost one that is not
             for (;;)
             {
-                if (stack.empty())
+                if (depth == 0)
                 {
                     return compare_result::equal;
                 }
 
-                frame& current = stack.back();
+                frame& current = depth <= first_frames.size() ? first_frames[depth - 1] : deep_frames.back();
                 const bool is_object = current.lhs_value->m_data.m_type == value_t::object;
+
+                if (!is_object)
+                {
+                    // compare elements that are no containers right here
+                    const auto lhs_end = current.lhs_value->m_data.m_value.array->cend();
+                    const auto rhs_end = current.rhs_value->m_data.m_value.array->cend();
+                    for (; current.lhs_array_it != lhs_end && current.rhs_array_it != rhs_end && !current.lhs_array_it->is_structured();
+                            ++current.lhs_array_it, ++current.rhs_array_it)
+                    {
+                        const compare_result result = compare_leaves<Ordered>(*current.lhs_array_it, *current.rhs_array_it);
+                        if (result != compare_result::equal &&
+                                !(unordered_compares_equal && result == compare_result::unordered))
+                        {
+                            return result;
+                        }
+                    }
+                }
 
                 const bool lhs_done = is_object
                                       ? current.lhs_object_it == current.lhs_value->m_data.m_value.object->cend()
@@ -2346,7 +2372,11 @@ public:
                         return lhs_done ? compare_result::less : compare_result::greater;
                     }
 
-                    stack.pop_back();
+                    if (depth > first_frames.size())
+                    {
+                        deep_frames.pop_back();
+                    }
+                    --depth;
                     continue;
                 }
 

@@ -1195,6 +1195,74 @@ TEST_CASE("operator<=> of binary values with a different subtype does not depend
 }
 #endif
 
+TEST_CASE("arrays are ordered like the reference")
+{
+    // elements that are no containers are compared in a loop of their own; all
+    // pairs of short arrays with both kinds of elements give the same as the
+    // algorithm of the standard library does with the elements
+    const std::vector<json> elements =
+    {
+        nullptr, false, 1, 1.5, 2u, std::numeric_limits<double>::quiet_NaN(), "a", json::binary({1}),
+        json::array(), json::array({1}), json::array({std::numeric_limits<double>::quiet_NaN()}), {{"a", 1}}
+    };
+    std::vector<json> arrays = {json::array()};
+    for (const auto& a : elements)
+    {
+        arrays.push_back(json::array({a}));
+        for (const auto& b : elements)
+        {
+            arrays.push_back(json::array({a, b}));
+            // (a third element that decides if the first two do not)
+            arrays.push_back(json::array({a, b, 1}));
+            arrays.push_back(json::array({a, b, 2}));
+        }
+    }
+
+    std::string mismatches;
+    for (const auto& lhs : arrays)
+    {
+        for (const auto& rhs : arrays)
+        {
+#if JSON_HAS_THREE_WAY_COMPARISON
+            // JSON_HAS_CPP_20 (do not remove; see note at top of file)
+            const auto order = std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
+            const bool less = order == std::partial_ordering::less;
+            const bool same = (lhs <=> rhs) == order; // *NOPAD*
+#else
+            const bool less = std::lexicographical_compare(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
+            const bool same = true;
+#endif
+            if ((lhs < rhs) != less || (rhs > lhs) != less || !same)
+            {
+                mismatches += lhs.dump() + "<" + rhs.dump() + " ";
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+
+    // the same below the bound of the recursion
+    const auto deep = [](const json & j)
+    {
+        json result = j;
+        for (int i = 0; i < 200; ++i)
+        {
+            result = json::array({std::move(result)});
+        }
+        return result;
+    };
+    for (std::size_t i = 0; i < arrays.size(); i += 7)
+    {
+        for (std::size_t k = 0; k < arrays.size(); k += 11)
+        {
+            if ((deep(arrays[i]) < deep(arrays[k])) != (arrays[i] < arrays[k]))
+            {
+                mismatches += arrays[i].dump() + "<<" + arrays[k].dump() + " ";
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+}
+
 TEST_CASE("comparison of scalars (inline fast path)")
 {
     const json::number_integer_t neg = -1;
