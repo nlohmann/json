@@ -19,6 +19,9 @@
 #include <nlohmann/json.hpp>
 using nlohmann::json;
 
+#include <string>
+#include <vector>
+
 // This test suite uses range for loops where values are copied. This is inefficient in usual code, but required to achieve 100% coverage.
 DOCTEST_GCC_SUPPRESS_WARNING_PUSH
 #if DOCTEST_GCC >= DOCTEST_COMPILER(11, 0, 0)
@@ -1425,3 +1428,63 @@ TEST_CASE("items()")
 
 DOCTEST_GCC_SUPPRESS_WARNING_POP
 DOCTEST_CLANG_SUPPRESS_WARNING_POP
+
+TEST_CASE("copies of the elements of items()")
+{
+    // a copy takes over the string of an index only if there is one; key()
+    // must be right for every combination of calls before and after the copy
+    const json j(std::vector<int>(120, 7));
+    std::string mismatches;
+    for (std::size_t asked = 0; asked < 12; ++asked)
+    {
+        auto it = j.items().begin();
+        for (std::size_t i = 0; i < asked; ++i)
+        {
+            ++it;
+        }
+        CHECK(it.key() == std::to_string(asked));
+        for (std::size_t i = asked; i < j.size(); ++i, ++it)
+        {
+            // copied without, and copied after a call of key()
+            const auto copy = it; // NOLINT(performance-unnecessary-copy-initialization) the copy is tested
+            auto assigned = j.items().begin();
+            assigned = copy;
+            const auto of_copy = copy; // NOLINT(performance-unnecessary-copy-initialization)
+            auto next = copy;
+            if (i % 3 == 0)
+            {
+                CHECK(it.key() == std::to_string(i));
+            }
+            const auto later = it; // NOLINT(performance-unnecessary-copy-initialization)
+            if (copy.key() != std::to_string(i) || of_copy.key() != copy.key() || assigned.key() != copy.key() || later.key() != copy.key() || later.value() != 7)
+            {
+                mismatches += std::to_string(asked) + "/" + std::to_string(i) + " ";
+            }
+            ++next;
+            if (next.key() != std::to_string(i + 1))
+            {
+                mismatches += "next " + std::to_string(asked) + "/" + std::to_string(i) + " ";
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+
+    // the first index after a later one
+    auto last = j.items().begin();
+    ++last;
+    CHECK(last.key() == "1");
+    last = j.items().begin();
+    const auto first = last; // NOLINT(performance-unnecessary-copy-initialization)
+    CHECK(first.key() == "0");
+
+    const json object = {{"k", 1}};
+    const json number = 1;
+    for (auto item : object.items()) // NOLINT(performance-for-range-copy)
+    {
+        CHECK(item.key() == "k");
+    }
+    for (auto item : number.items()) // NOLINT(performance-for-range-copy)
+    {
+        CHECK(item.key().empty());
+    }
+}

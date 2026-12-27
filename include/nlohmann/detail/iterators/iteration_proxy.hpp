@@ -58,7 +58,19 @@ template<typename IteratorType> class iteration_proxy_value
         , array_index(array_index_)
     {}
 
-    iteration_proxy_value(iteration_proxy_value const&) = default;
+    // a loop variable taken by value is copied in every iteration, so leave the
+    // strings alone where they still have their initial values: array_index_str
+    // is "0" until key() sets array_index_last, and empty_str is always empty
+    iteration_proxy_value(iteration_proxy_value const& other)
+        : anchor(other.anchor)
+        , array_index(other.array_index)
+        , array_index_last(other.array_index_last)
+    {
+        if (array_index_last != 0)
+        {
+            array_index_str = other.array_index_str;
+        }
+    }
     iteration_proxy_value& operator=(iteration_proxy_value const&) = default;
     // older GCCs are a bit fussy and require explicit noexcept specifiers on defaulted functions
     iteration_proxy_value(iteration_proxy_value&&)
