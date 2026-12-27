@@ -25,6 +25,7 @@ using nlohmann::json;
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <list>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -846,6 +847,110 @@ TEST_CASE("single BON8 roundtrip")
         CHECK(j1 == json::from_bon8(packed.begin() + 5, packed.end()));
     }
 }
+
+// the test catches the exceptions of invalid input
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("long BON8 strings with non-ASCII characters from contiguous and stream input")
+{
+    // The end of a BON8 string is only known once it is reached. Contiguous
+    // and stream input is checked in blocks after the first 64 bytes from the
+    // first non-ASCII character on; list iterators are read byte by byte and
+    // are the reference: strings that end, or have an error, at every position
+    // of the blocks, with and without more input behind them.
+    const auto read = [](const bytes & input, const int kind)
+    {
+        try
+        {
+            if (kind == 0)
+            {
+                const std::list<std::uint8_t> l(input.begin(), input.end());
+                return json::from_bon8(l.begin(), l.end()).dump();
+            }
+            if (kind == 1)
+            {
+                std::istringstream is(str(input));
+                return json::from_bon8(is).dump();
+            }
+            return json::from_bon8(input).dump();
+        }
+        catch (const json::parse_error& e)
+        {
+            return std::string(e.what()); // NOLINT(modernize-return-braced-init-list)
+        }
+    };
+
+    // what follows the characters of the string: its end, the next value of
+    // the array (whose first byte can also be the lead byte of a character),
+    // and invalid or incomplete UTF-8
+    const std::vector<bytes> endings =
+    {
+        {0xFF}, {0x91}, {0xFE}, {0xC2, 0x05}, {0xE2, 0x05, 0x00}, {0xF0, 0x05, 0x00, 0x00}, {0xC0},
+        {0x80, 0xFF}, {0xE0, 0x80, 0x80, 0xFF}, {0xED, 0xA0, 0x80, 0xFF}, {0xF4, 0x90, 0x80, 0x80, 0xFF},
+        {}, {0xE2, 0x82, 0x2F, 0xFF}, {0xF0, 0x9F, 0x98, 0x2F, 0xFF}, {0xC3, 0xFF}, {0xF0, 0x9F, 0x98}
+    };
+    const std::vector<bytes> characters =
+    {
+        {0xC3, 0xA9}, {0xE6, 0x97, 0xA5}, {0xF0, 0x9F, 0x98, 0x80},
+        {0xC3, 0xA9, 'a', 0xE6, 0x97, 0xA5, 'b', 'c', 0xF0, 0x9F, 0x98, 0x80}
+    };
+
+    std::size_t strings = 0;
+    std::string mismatches;
+    for (const std::size_t ascii :
+            {
+                0u, 1u, 2u, 3u, 15u, 16u, 17u, 33u
+            })
+    {
+        for (const auto& character : characters)
+        {
+            for (std::size_t length = character.size(); length <= 150; length += character.size())
+            {
+                bytes text(ascii, static_cast<std::uint8_t>('x'));
+                for (std::size_t i = 0; i < length; i += character.size())
+                {
+                    text.insert(text.end(), character.begin(), character.end());
+                }
+                const std::size_t e = strings++ % endings.size();
+                // two of the endings for each text, but all of them around the end of the first 64 bytes
+                for (std::size_t k = 0; k < endings.size(); ++k)
+                {
+                    if (k != e && k != (e + 7) % endings.size() && (length < 56 || length > 72))
+                    {
+                        continue;
+                    }
+                    for (const std::size_t rest :
+                            {
+                                0u, 1u, 100u
+                            })
+                    {
+                        // an array of the string and more values
+                        bytes input = concat(concat({0x85}, text), endings[k]);
+                        if (rest != 0) // otherwise, the input ends here
+                        {
+                            input.insert(input.end(), rest - 1, static_cast<std::uint8_t>(0x92));
+                            input.push_back(0xFE);
+                        }
+                        input.shrink_to_fit(); // let sanitizers see reads behind the end
+                        const std::string expected = read(input, 0);
+                        for (const int kind :
+                                {
+                                    1, 2
+                                })
+                        {
+                            const std::string actual = read(input, kind);
+                            if (actual != expected)
+                            {
+                                mismatches.append(actual).append("\nexpected: ").append(expected).append("\n");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CHECK(mismatches == "");
+}
+#endif
 
 TEST_CASE("Parse BON8 directly from a file using iterator and sentinel")
 {

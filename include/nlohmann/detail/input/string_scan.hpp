@@ -509,21 +509,67 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix_run_non_ascii(const unsi
     }
 }
 
+#if JSON_SCAN_VECTOR_UTF8
+// Continue valid_utf8_prefix() at pos (a character boundary) with the vector
+// check, and one sequence at a time in the block where it stops. Kept out of
+// line so the callers stay small.
+JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_vector(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
+{
+#if JSON_SCAN_SSSE3_DISPATCH
+    if (cpu_has_ssse3())
+#endif
+    {
+        const unsigned char* const start = data + pos;
+        pos = static_cast<std::size_t>(utf8_block_boundary(start, vector_utf8_valid_blocks(start, data + n)) - data);
+    }
+    if (pos == n)
+    {
+        return n;
+    }
+    // valid_utf8_prefix_after_non_ascii() expects an ASCII character at pos
+    return data[pos] < 0x80u ? valid_utf8_prefix_after_non_ascii(data, data + pos, data + n) : valid_utf8_prefix_run_non_ascii(data, n, pos);
+}
+#endif
+
+// valid_utf8_prefix_run_non_ascii() for a string whose length is not known
+// (BON8): n is the rest of the input and says nothing about the length of the
+// string, so the vector check starts only after 64 bytes that belong to it.
+inline std::size_t valid_utf8_prefix_run_open_end(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
+{
+#if JSON_SCAN_VECTOR_UTF8
+    constexpr std::size_t head = 64;
+    if (n - pos > head)
+    {
+        // the next value of a BON8 message often starts like a character
+        if ((data[pos + 1] & 0xC0u) != 0x80u)
+        {
+            return pos;
+        }
+        const std::size_t length = valid_utf8_prefix_run_non_ascii(data, pos + head, pos);
+        // a sequence of up to 4 bytes may be cut at the end of the head
+        return JSON_HEDLEY_UNLIKELY(length > pos + head - 4) ? valid_utf8_prefix_vector(data, n, length) : length;
+    }
+#endif
+    return valid_utf8_prefix_run_non_ascii(data, n, pos);
+}
+
 // Stop at an invalid UTF-8 lead byte (e.g. BON8 0xFF) at @a pos, or validate
 // a valid non-ASCII lead byte.
+template<bool OpenEnd>
 JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix_at_non_ascii(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
 {
     if (data[pos] < 0xC2u || data[pos] > 0xF4u)
     {
         return pos;
     }
-    return valid_utf8_prefix_run_non_ascii(data, n, pos);
+    return OpenEnd ? valid_utf8_prefix_run_open_end(data, n, pos) : valid_utf8_prefix_run_non_ascii(data, n, pos);
 }
 
 // Scan ASCII runs longer than 16 bytes (or short <= 16-byte inputs containing
 // a non-ASCII byte after byte 0) with SSE2/NEON/SWAR + CTZ. Kept out of line
 // so valid_utf8_prefix() stays small when inlined into callers.
-JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
+template<bool OpenEnd>
+JSON_HEDLEY_NEVER_INLINE std::size_t valid_utf8_prefix_ascii_long(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
 {
 #if JSON_SCAN_SSE2
     // NOLINTBEGIN(portability-simd-intrinsics)
@@ -534,7 +580,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
         if (mask != 0)
         {
             pos += static_cast<std::size_t>(count_trailing_zeros(static_cast<std::uint64_t>(mask)));
-            return valid_utf8_prefix_at_non_ascii(data, n, pos);
+            return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
         }
         pos += 16;
     }
@@ -551,7 +597,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
             return n;
         }
         pos = (n - 16) + static_cast<std::size_t>(count_trailing_zeros(static_cast<std::uint64_t>(mask)));
-        return valid_utf8_prefix_at_non_ascii(data, n, pos);
+        return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
     }
     // NOLINTEND(portability-simd-intrinsics)
 #elif JSON_SCAN_NEON
@@ -563,7 +609,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
             const uint8x16_t hi = vcltq_s8(vreinterpretq_s8_u8(v), vdupq_n_s8(0));
             const std::uint64_t bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(hi), 4)), 0);
             pos += static_cast<std::size_t>(count_trailing_zeros(bits) >> 2u);
-            return valid_utf8_prefix_at_non_ascii(data, n, pos);
+            return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
         }
         pos += 16;
     }
@@ -581,7 +627,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
         const uint8x16_t hi = vcltq_s8(vreinterpretq_s8_u8(vtail), vdupq_n_s8(0));
         const std::uint64_t bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(hi), 4)), 0);
         pos = (n - 16) + static_cast<std::size_t>(count_trailing_zeros(bits) >> 2u);
-        return valid_utf8_prefix_at_non_ascii(data, n, pos);
+        return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
     }
 #else
     constexpr std::uint64_t high = 0x8080808080808080ull;
@@ -591,7 +637,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
         if (bad != 0)
         {
             pos += static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u;
-            return valid_utf8_prefix_at_non_ascii(data, n, pos);
+            return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
         }
         pos += 8;
     }
@@ -607,14 +653,14 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
             return n;
         }
         pos = (n - 8) + (static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u);
-        return valid_utf8_prefix_at_non_ascii(data, n, pos);
+        return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
     }
 #endif
     while (pos < n && data[pos] < 0x80u)
     {
         ++pos;
     }
-    return pos == n ? n : valid_utf8_prefix_at_non_ascii(data, n, pos);
+    return pos == n ? n : valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
 }
 
 // Return the length of the longest prefix of [data, data+n) that consists of
@@ -625,6 +671,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
 // short BON8 ASCII strings (stopping at 0xFF within the first 16 bytes) finish
 // inline; longer ASCII runs continue in valid_utf8_prefix_ascii_long() with
 // SSE2/NEON/SWAR + CTZ.
+template<bool OpenEnd = false>
 JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) noexcept
 {
     if (n == 0)
@@ -636,7 +683,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* dat
     {
         if (n <= 16)
         {
-            return is_short_ascii(data, n) ? n : valid_utf8_prefix_ascii_long(data, n, 0);
+            return is_short_ascii(data, n) ? n : valid_utf8_prefix_ascii_long<OpenEnd>(data, n, 0);
         }
 #if JSON_SCAN_SSE2
         // NOLINTBEGIN(portability-simd-intrinsics)
@@ -644,7 +691,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* dat
         const auto mask = static_cast<unsigned int>(_mm_movemask_epi8(v));
         if (mask == 0)
         {
-            return valid_utf8_prefix_ascii_long(data, n, 16);
+            return valid_utf8_prefix_ascii_long<OpenEnd>(data, n, 16);
         }
         pos = static_cast<std::size_t>(count_trailing_zeros(static_cast<std::uint64_t>(mask)));
         // NOLINTEND(portability-simd-intrinsics)
@@ -660,7 +707,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* dat
             bad = read_eight_bytes(data + 8) & high;
             if (bad == 0)
             {
-                return valid_utf8_prefix_ascii_long(data, n, 16);
+                return valid_utf8_prefix_ascii_long<OpenEnd>(data, n, 16);
             }
             pos = 8u + (static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u);
         }
@@ -670,7 +717,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* dat
             return pos;
         }
     }
-    return valid_utf8_prefix_run_non_ascii(data, n, pos);
+    return OpenEnd ? valid_utf8_prefix_run_open_end(data, n, pos) : valid_utf8_prefix_run_non_ascii(data, n, pos);
 }
 
 // Continue valid_utf8_string() for inputs longer than 16 bytes or containing

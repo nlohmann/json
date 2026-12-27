@@ -591,7 +591,7 @@ inline bool check_contents(const unsigned char* text, const unsigned char* arena
     })
     && check_distinct_ranges(decoded_strings, [arena](const byte_range & r)
     {
-        return valid_utf8_prefix(arena + r.off, r.len) == r.len;
+        return valid_utf8_string(arena + r.off, r.len);
     })
     && check_float_ranges(floats, text);
 }

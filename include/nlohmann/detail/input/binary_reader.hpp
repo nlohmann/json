@@ -4930,7 +4930,7 @@ class binary_reader
             return;
         }
         const auto* const data = reinterpret_cast<const unsigned char*>(ia.bulk_data());
-        const std::size_t length = valid_utf8_prefix(data, remaining);
+        const std::size_t length = valid_utf8_prefix<true>(data, remaining);
         if (length != 0)
         {
             result.append(reinterpret_cast<const typename string_t::value_type*>(data), length);
