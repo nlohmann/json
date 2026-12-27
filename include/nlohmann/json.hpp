@@ -4053,7 +4053,7 @@ public:
     ///       converted. So this is limited to lvalues and types without a move,
     ///       and to conversions that run no user code.
     template<typename... Args>
-    struct emplace_searches_first : std::false_type {};
+  struct emplace_searches_first : std::false_type {};
 
     template<typename KeyType, typename ValueType>
     struct emplace_searches_first<KeyType, ValueType>

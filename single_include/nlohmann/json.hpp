@@ -6837,8 +6837,26 @@ void from_json_object_assign(ConstructibleObjectType& obj, Key&& key, Value&& va
     obj.emplace(std::forward<Key>(key), std::forward<Value>(value));
 }
 
+// whether a JSON type's own object type can be copied as a whole: the member by
+// member copy below neither takes over the state of a comparator nor, for types
+// that are not known, anything else the object may hold
+template<typename ObjectType>
+struct is_copied_as_a_whole : is_nlohmann_ordered_map<ObjectType> {};
+
+template<typename Key, typename T, typename Compare, typename Allocator>
+struct is_copied_as_a_whole<std::map<Key, T, Compare, Allocator>> : std::is_empty<Compare> {};
+
+// (only for object_t itself: a type derived from it is filled member by member)
+template < typename BasicJsonType, typename ConstructibleObjectType, enable_if_t < !is_json_view<BasicJsonType>::value
+           && std::is_same<ConstructibleObjectType, typename BasicJsonType::object_t>::value
+           && is_copied_as_a_whole<ConstructibleObjectType>::value, int > = 0 >
+void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret, priority_tag<1> /*unused*/)
+{
+    ret = *j.template get_ptr<const typename BasicJsonType::object_t*>();
+}
+
 template<typename BasicJsonType, typename ConstructibleObjectType, enable_if_not_view_t<BasicJsonType> = 0>
-void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret)
+void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret, priority_tag<0> /*unused*/)
 {
     const auto* inner_object = j.template get_ptr<const typename BasicJsonType::object_t*>();
     reserve_if_possible(ret, inner_object->size(), priority_tag<1> {});
@@ -6849,7 +6867,7 @@ void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret)
 }
 
 template<typename View, typename ConstructibleObjectType, enable_if_t<is_json_view<View>::value, int> = 0>
-void from_json_object_impl(const View& v, ConstructibleObjectType& ret)
+void from_json_object_impl(const View& v, ConstructibleObjectType& ret, priority_tag<0> /*unused*/)
 {
     using string_t = typename View::basic_json_type::object_t::key_type;
     reserve_if_possible(ret, v.size(), priority_tag<1> {});
@@ -6870,7 +6888,7 @@ inline void from_json(const BasicJsonType& j, ConstructibleObjectType& obj)
     }
 
     ConstructibleObjectType ret;
-    from_json_object_impl(j, ret);
+    from_json_object_impl(j, ret, priority_tag<1> {});
     obj = std::move(ret);
 }
 
@@ -6922,6 +6940,26 @@ detail::uncvref_t<Type> from_json_tuple_get_impl(BasicJsonType && j, detail::ide
 template<std::size_t PTagValue, typename BasicJsonType, typename... Types>
 using tuple_type = std::tuple < decltype(from_json_tuple_get_impl(std::declval<BasicJsonType>(), detail::identity_tag<Types> {}, detail::priority_tag<PTagValue> {}))... >;
 
+// element idx of j, which the caller has found to be an array: only the bounds
+// are left to check, and at() reports a missing element as before
+template<typename BasicJsonType, enable_if_not_view_t<BasicJsonType> = 0>
+const BasicJsonType & array_element(const BasicJsonType& j, const std::size_t idx)
+{
+    const auto& arr = array_elements(j);
+    if (JSON_HEDLEY_LIKELY(idx < arr.size()))
+    {
+        return arr[static_cast<typename BasicJsonType::size_type>(idx)];
+    }
+    return j.at(static_cast<typename BasicJsonType::size_type>(idx));
+}
+
+// (a view has no random access to the elements)
+template<typename View, enable_if_t<is_json_view<View>::value, int> = 0>
+auto array_element(const View& v, const std::size_t idx) -> decltype(v.at(idx))
+{
+    return v.at(idx);
+}
+
 template<std::size_t PTagValue, typename... Args, typename BasicJsonType, std::size_t... Idx>
 tuple_type<PTagValue, const BasicJsonType&, Args...> from_json_tuple_impl_base(const BasicJsonType& j, index_sequence<Idx...> /*unused*/)
 {
@@ -6937,8 +6975,8 @@ std::tuple<> from_json_tuple_impl_base(const BasicJsonType& /*unused*/, index_se
 template < typename BasicJsonType, class A1, class A2 >
 std::pair<A1, A2> from_json_tuple_impl(const BasicJsonType& j, identity_tag<std::pair<A1, A2>> /*unused*/, priority_tag<0> /*unused*/)
 {
-    return {j.at(0).template get<A1>(),
-            j.at(1).template get<A2>()};
+    return {array_element(j, 0).template get<A1>(),
+            array_element(j, 1).template get<A2>()};
 }
 
 template<typename BasicJsonType, typename A1, typename A2>
@@ -6983,13 +7021,14 @@ void from_json_pair_array_to_map(const BasicJsonType& j, MapType& m)
         throw_type_must_be("array", j);
     }
     m.clear();
-    for (const auto& p : j)
+    for (const auto& p : array_elements(j))
     {
         if (JSON_HEDLEY_UNLIKELY(!p.is_array()))
         {
             throw_type_must_be("array", p);
         }
-        m.emplace(p.at(0).template get<typename MapType::key_type>(), p.at(1).template get<typename MapType::mapped_type>());
+        // the keys are sorted if a std::map wrote them: hint the end
+        from_json_object_emplace(m, array_element(p, 0).template get<typename MapType::key_type>(), array_element(p, 1).template get<typename MapType::mapped_type>(), priority_tag<1> {});
     }
 }
 
@@ -7727,10 +7766,10 @@ template<typename IteratorType> class iteration_proxy_value
     std::size_t array_index = 0;
     /// last stringified array index
     mutable std::size_t array_index_last = 0;
-    /// a string representation of the array index
-    mutable string_type array_index_str = "0";
-    /// an empty string (to return a reference for primitive values)
-    string_type empty_str{};
+    /// a string representation of array_index_last; empty until it is needed,
+    /// and always for other values than arrays, so that it is also the key of
+    /// primitive values
+    mutable string_type array_index_str{};
 
   public:
     explicit iteration_proxy_value() = default;
@@ -7741,7 +7780,19 @@ template<typename IteratorType> class iteration_proxy_value
         , array_index(array_index_)
     {}
 
-    iteration_proxy_value(iteration_proxy_value const&) = default;
+    // a loop variable taken by value is copied in every iteration, so leave the
+    // string alone where it is empty or quickly made again: array_index_str is
+    // empty or "0" until key() sets array_index_last
+    iteration_proxy_value(iteration_proxy_value const& other)
+        : anchor(other.anchor)
+        , array_index(other.array_index)
+        , array_index_last(other.array_index_last)
+    {
+        if (array_index_last != 0)
+        {
+            array_index_str = other.array_index_str;
+        }
+    }
     iteration_proxy_value& operator=(iteration_proxy_value const&) = default;
     // older GCCs are a bit fussy and require explicit noexcept specifiers on defaulted functions
     iteration_proxy_value(iteration_proxy_value&&)
@@ -7795,7 +7846,7 @@ template<typename IteratorType> class iteration_proxy_value
         if (anchor.m_object->is_array())
         {
             // use integer array index as key
-            if (array_index != array_index_last)
+            if (array_index != array_index_last || array_index_str.empty())
             {
                 int_to_string( array_index_str, array_index );
                 array_index_last = array_index;
@@ -7810,7 +7861,7 @@ template<typename IteratorType> class iteration_proxy_value
         }
 
         // use an empty key for all primitive types
-        return empty_str;
+        return array_index_str;
     }
 
     /// return value of the iterator
@@ -8132,6 +8183,12 @@ struct external_constructor<value_t::array>
         // no range constructor: a view's begin() and end() may have different
         // types, and the view may only be iterable once
         typename BasicJsonType::array_t elements;
+        // only a sized_range knows its size without being iterated; an array_t
+        // may be without reserve()
+        if constexpr (std::ranges::sized_range<CompatibleArrayType> && requires { elements.reserve(typename BasicJsonType::array_t::size_type{}); })
+        {
+            elements.reserve(static_cast<typename BasicJsonType::array_t::size_type>(std::ranges::size(arr)));
+        }
         for (auto&& x : std::forward<CompatibleArrayType>(arr))
         {
             elements.push_back(x);
@@ -9097,11 +9154,12 @@ std::size_t hash(const BasicJsonType& j, const std::size_t depth = 0)
             }
 
             auto seed = combine(type, j.size());
-            for (const auto& element : j.items())
+            // the object itself, not items(), whose iterators carry two strings
+            for (const auto& member : *j.template get_ptr<const typename BasicJsonType::object_t*>())
             {
-                const auto h = std::hash<string_t> {}(element.key());
+                const auto h = std::hash<string_t> {}(member.first);
                 seed = combine(seed, h);
-                seed = combine(seed, hash(element.value(), depth + 1));
+                seed = combine(seed, hash(member.second, depth + 1));
             }
             return seed;
         }
@@ -9114,7 +9172,7 @@ std::size_t hash(const BasicJsonType& j, const std::size_t depth = 0)
             }
 
             auto seed = combine(type, j.size());
-            for (const auto& element : j)
+            for (const auto& element : *j.template get_ptr<const typename BasicJsonType::array_t*>())
             {
                 seed = combine(seed, hash(element, depth + 1));
             }
@@ -43767,6 +43825,71 @@ public:
         return next;
     }
 
+    /// @brief whether the elements of an array can be shifted by assigning type
+    /// and value: a default array whose elements have no other members
+#if JSON_DIAGNOSTICS || JSON_DIAGNOSTIC_POSITIONS
+    using has_plain_elements = std::false_type;
+#else
+    using has_plain_elements = std::integral_constant < bool,
+          std::is_same<array_t, std::vector<basic_json, std::allocator<basic_json>>>::value
+          && std::is_same<json_base_class_t, json_default_base>::value >;
+#endif
+
+    /// @brief erase elements from the array and return the following one
+    /// Same result as std::vector::erase(), which calls operator= (two swaps
+    /// and a destructor) for every element it shifts. A template, because
+    /// array_t::iterator may need basic_json to be complete.
+    template<typename It>
+    It erase_from_array(It first, It last, std::true_type /*plain elements*/)
+    {
+        auto& array = *m_data.m_value.array;
+        const auto offset = first - array.begin();
+        auto count = last - first;
+        if (count == 0)
+        {
+            return last;
+        }
+
+        for (auto it = first; it != last; ++it)
+        {
+            it->m_data.m_value.destroy(it->m_data.m_type);
+        }
+
+        // from here on, some elements own nothing or share their value with
+        // another one; nothing below can throw
+        for (; last != array.end(); ++first, ++last)
+        {
+            first->m_data.m_type = last->m_data.m_type;
+            first->m_data.m_value = last->m_data.m_value;
+        }
+
+        for (; count != 0; --count)
+        {
+            array.back().m_data.m_type = value_t::null;
+            array.pop_back();
+        }
+        return array.begin() + offset;
+    }
+
+    template<typename It>
+    It erase_from_array(It pos, std::true_type plain_elements)
+    {
+        return erase_from_array(pos, pos + 1, plain_elements);
+    }
+
+    /// @brief the same for all other arrays
+    template<typename It>
+    It erase_from_array(It first, It last, std::false_type /*plain elements*/)
+    {
+        return m_data.m_value.array->erase(first, last);
+    }
+
+    template<typename It>
+    It erase_from_array(It pos, std::false_type /*plain elements*/) // NOLINT(performance-unnecessary-value-param)
+    {
+        return m_data.m_value.array->erase(pos);
+    }
+
     /// @brief the capacity of the stored array or object, or unknown_size()
     /// Only JSON_DIAGNOSTICS uses the value, to detect an insertion that may
     /// have moved the other elements and so invalidated their parent pointers.
@@ -46535,6 +46658,100 @@ public:
         m_data.m_type = value_t::object;
     }
 
+    /// @brief the member @a key of this object, added as null if it does not exist
+    template<typename KeyType>
+    reference find_or_emplace_null(KeyType&& key, std::false_type /*search first*/)
+    {
+        return m_data.m_value.object->emplace(std::forward<KeyType>(key), nullptr).first->second;
+    }
+
+    /// @brief the same for a std::map that would create a node before searching
+    template<typename KeyType>
+    reference find_or_emplace_null(KeyType&& key, std::true_type /*search first*/)
+    {
+        auto& object = *m_data.m_value.object;
+        auto it = object.lower_bound(key);
+        if (it == object.end() || object.key_comp()(key, it->first))
+        {
+            it = object.emplace_hint(it, std::forward<KeyType>(key), nullptr);
+        }
+        return it->second;
+    }
+
+    /// @brief the key argument of emplace() as it is searched for and inserted
+    /// @note A C string is converted once instead of in each comparison.
+    static const StringType& emplace_key(const StringType& key) noexcept
+    {
+        return key; // NOLINT(bugprone-return-const-ref-from-parameter): the caller holds the key
+    }
+#ifdef JSON_HAS_CPP_17
+    static std::string_view emplace_key(const char* key)
+    {
+        return key;
+    }
+    static std::string_view emplace_key(std::string_view key) noexcept
+    {
+        return key;
+    }
+#else
+    static StringType emplace_key(const char* key)
+    {
+        return key;
+    }
+#endif
+
+    /// @brief whether emplace(@a Args...) of a default std::map may look for the
+    ///        key before it creates a member, as the caller cannot see the difference
+    /// @note Without a new member, the arguments are neither moved from nor
+    ///       converted. So this is limited to lvalues and types without a move,
+    ///       and to conversions that run no user code.
+    template<typename... Args>
+  struct emplace_searches_first : std::false_type {};
+
+    template<typename KeyType, typename ValueType>
+    struct emplace_searches_first<KeyType, ValueType>
+    {
+        using key_t = typename std::decay<KeyType>::type;
+        using value_type_t = typename std::decay<ValueType>::type;
+
+        template<typename T>
+        using is_c_string = std::integral_constant < bool, std::is_same<T, const char*>::value || std::is_same<T, char*>::value >;
+
+        static constexpr bool value =
+            std::is_same<StringType, std::string>::value
+            && (is_c_string<key_t>::value
+                || (std::is_lvalue_reference<KeyType>::value && std::is_same<key_t, StringType>::value)
+#ifdef JSON_HAS_CPP_17
+                || std::is_same<key_t, std::string_view>::value
+#endif
+               )
+            && (is_c_string<value_type_t>::value || std::is_arithmetic<value_type_t>::value || std::is_same<value_type_t, std::nullptr_t>::value
+                || (std::is_lvalue_reference<ValueType>::value
+                    && (std::is_same<value_type_t, StringType>::value || std::is_same<value_type_t, basic_json>::value)));
+    };
+
+    /// @brief emplace() of the object, for all other arguments and object types
+    template<typename... Args>
+    auto emplace_member(std::false_type /*search first*/, Args&& ... args)
+    -> decltype(std::declval<object_t&>().emplace(std::forward<Args>(args)...))
+    {
+        return m_data.m_value.object->emplace(std::forward<Args>(args)...);
+    }
+
+    /// @brief the same without creating a node if the key exists
+    template<typename KeyType, typename ValueType>
+    std::pair<typename object_t::iterator, bool> emplace_member(std::true_type /*search first*/, KeyType&& key, ValueType&& value) // NOLINT(cppcoreguidelines-missing-std-forward): forwarded as search_key
+    {
+        auto& object = *m_data.m_value.object;
+        auto&& search_key = emplace_key(key);
+        const auto it = object.lower_bound(search_key);
+        if (it != object.end() && !object.key_comp()(search_key, it->first))
+        {
+            return {it, false};
+        }
+        return {object.emplace_hint(it, std::forward<decltype(search_key)>(search_key), std::forward<ValueType>(value)), true};
+    }
+
     /// @brief throws because operator[] is not supported for the type of this value
     /// @param[in] argument  the kind of the operator's argument, "numeric" or "string"
     /// @throw type_error.305 always
@@ -46679,8 +46896,13 @@ public:
         if (JSON_HEDLEY_LIKELY(is_object()))
         {
             const auto old_capacity = container_capacity();
-            auto result = m_data.m_value.object->emplace(std::move(key), nullptr);
-            return set_parent_after_insert(result.first->second, old_capacity);
+#if defined(__GLIBCXX__) && !defined(JSON_HAS_CPP_17)
+            // before C++17, libstdc++ creates a node before it searches
+            using search_first = std::is_same<object_t, standard_object_t>;
+#else
+            using search_first = std::false_type;
+#endif
+            return set_parent_after_insert(find_or_emplace_null(std::move(key), search_first {}), old_capacity);
         }
 
         throw_subscript_wrong_type("string");
@@ -46731,8 +46953,16 @@ public:
         if (JSON_HEDLEY_LIKELY(is_object()))
         {
             const auto old_capacity = container_capacity();
-            auto result = m_data.m_value.object->emplace(lookup_key(std::forward<KeyType>(key)), nullptr);
-            return set_parent_after_insert(result.first->second, old_capacity);
+#ifdef JSON_HAS_CPP_17
+            // a node is created before the search if the key is no key_type
+            using search_first = std::integral_constant < bool,
+                  std::is_same<detail::uncvref_t<decltype(lookup_key(std::forward<KeyType>(key)))>, std::string_view>::value
+                  && std::is_same<StringType, std::string>::value
+                  && std::is_same<object_t, standard_object_t>::value >;
+#else
+            using search_first = std::false_type;
+#endif
+            return set_parent_after_insert(find_or_emplace_null(lookup_key(std::forward<KeyType>(key)), search_first {}), old_capacity);
         }
 
         throw_subscript_wrong_type("string");
@@ -46990,7 +47220,7 @@ public:
 
             case value_t::array:
             {
-                result.m_it.array_iterator = m_data.m_value.array->erase(pos.m_it.array_iterator);
+                result.m_it.array_iterator = erase_from_array(pos.m_it.array_iterator, has_plain_elements {});
                 break;
             }
 
@@ -47046,8 +47276,7 @@ public:
 
             case value_t::array:
             {
-                result.m_it.array_iterator = m_data.m_value.array->erase(first.m_it.array_iterator,
-                                             last.m_it.array_iterator);
+                result.m_it.array_iterator = erase_from_array(first.m_it.array_iterator, last.m_it.array_iterator, has_plain_elements {});
                 break;
             }
 
@@ -47128,7 +47357,7 @@ public:
                 throw_array_index_out_of_range(idx, *this);
             }
 
-            m_data.m_value.array->erase(m_data.m_value.array->begin() + static_cast<difference_type>(idx));
+            erase_from_array(m_data.m_value.array->begin() + static_cast<difference_type>(idx), has_plain_elements {});
         }
         else
         {
@@ -47667,9 +47896,13 @@ public:
     {
         if (is_object() && init.size() == 2 && (*init.begin())->is_string())
         {
-            basic_json&& key = init.begin()->moved_or_copied();
-            push_back(typename object_t::value_type(
-                          std::move(key.get_ref<string_t&>()), (init.begin() + 1)->moved_or_copied()));
+            // emplace(), as push_back(value_type) would copy key and value again;
+            // both are taken first, as they may refer to this object
+            basic_json key = init.begin()->moved_or_copied();
+            basic_json value = (init.begin() + 1)->moved_or_copied();
+            const auto old_capacity = container_capacity();
+            auto res = m_data.m_value.object->emplace(std::move(key.get_ref<string_t&>()), std::move(value));
+            set_parent_after_insert(res.first->second, old_capacity);
         }
         else
         {
@@ -47727,7 +47960,8 @@ public:
 
         // add the element to the array (perfect forwarding)
         const auto old_capacity = container_capacity();
-        auto res = m_data.m_value.object->emplace(std::forward<Args>(args)...);
+        using search_first = std::integral_constant < bool, std::is_same<object_t, standard_object_t>::value && emplace_searches_first<Args...>::value >;
+        auto res = emplace_member(search_first {}, std::forward<Args>(args)...);
         set_parent_after_insert(res.first->second, old_capacity);
 
         // create a result iterator and set iterator to the result of emplace
@@ -47760,6 +47994,48 @@ public:
       private:
         basic_json* m_value;
     };
+
+    /// @brief insert one element that does not belong to this array
+    /// Same result as std::vector::insert(), which calls operator= (two swaps
+    /// and a destructor) for every element it shifts. A template, so that an
+    /// explicit instantiation of basic_json does not need it for other arrays.
+    template<typename It>
+    iterator insert_by_move(It pos, basic_json&& val, std::true_type /*plain elements*/) // NOLINT(performance-unnecessary-value-param)
+    {
+        auto& array = *m_data.m_value.array;
+        if (array.size() == array.capacity())
+        {
+            // all elements move to a new storage: nothing to gain
+            return insert_iterator(pos, std::move(val));
+        }
+
+        // cannot throw: there is room for one more element
+        const auto offset = pos.m_it.array_iterator - array.begin();
+        array.push_back(std::move(val));
+
+        iterator result(this);
+        result.m_it.array_iterator = array.begin() + offset;
+
+        // the new element is at the end: shift the others and put it in place
+        auto it = array.end() - 1;
+        const auto type = it->m_data.m_type;
+        const auto value = it->m_data.m_value;
+        for (; it != result.m_it.array_iterator; --it)
+        {
+            it->m_data.m_type = (it - 1)->m_data.m_type;
+            it->m_data.m_value = (it - 1)->m_data.m_value;
+        }
+        it->m_data.m_type = type;
+        it->m_data.m_value = value;
+        return result;
+    }
+
+    /// @brief the same for all other arrays
+    template<typename It>
+    iterator insert_by_move(It pos, basic_json&& val, std::false_type /*plain elements*/) // NOLINT(performance-unnecessary-value-param)
+    {
+        return insert_iterator(pos, std::move(val)); // NOLINT(performance-unnecessary-value-param)
+    }
 
   public:
     /// Helper for insertion of an iterator
@@ -47808,7 +48084,7 @@ public:
         }
 
         basic_json tmp(val);
-        return insert_iterator(pos, std::move(tmp));
+        return insert_by_move(pos, std::move(tmp), has_plain_elements {});
     }
 
     /// @brief inserts element into array
@@ -47830,7 +48106,7 @@ public:
         // moving into a local first keeps this safe even if val aliases
         // an element of this array
         basic_json tmp(std::move(val));
-        return insert_iterator(pos, std::move(tmp));
+        return insert_by_move(pos, std::move(tmp), has_plain_elements {});
     }
 
     /// @brief inserts copies of element into array
@@ -47957,6 +48233,15 @@ public:
             detail::throw_cannot_use_with(detail::exception_id::update_wrong_type, "update()", j);
         }
 
+        if (!merge_objects)
+        {
+            object_t& source_object = *j.m_data.m_value.object;
+            if (update_with_values(source_object.begin(), source_object.end(), source_object.size()))
+            {
+                return;
+            }
+        }
+
         // copy first: j may be *this or one of its descendants, and is
         // iterated (and moved from) below to update *this
         basic_json source = j;
@@ -47979,6 +48264,12 @@ public:
         if (JSON_HEDLEY_UNLIKELY(!first.m_object->is_object()))
         {
             detail::throw_cannot_use_with(detail::exception_id::update_wrong_type, "update()", *first.m_object);
+        }
+
+        if (!merge_objects
+                && update_with_values(first.m_it.object_iterator, last.m_it.object_iterator, detail::unknown_size()))
+        {
+            return;
         }
 
         // copy first: the range may belong to *this or one of its
@@ -48018,11 +48309,92 @@ public:
         }
     }
 
+    /*!
+    @brief @ref update without merging, copying the values but not their object
+
+    The members @a first to @a last may belong to this object, to one of its
+    descendants, or to an object that contains it. So all values are copied
+    before the first change, and exchanged rather than assigned: the old values
+    are only destroyed at the end, one of them may hold the source.
+
+    @param[in] count  number of members, or detail::unknown_size()
+    @return whether the update was done; if not, nothing was changed
+    */
+    bool update_with_values(const typename object_t::iterator& first, const typename object_t::iterator& last, const std::size_t count)
+    {
+        // adding a member must never destroy another one, as a vector does that
+        // copies its elements to grow: that one may hold the source
+        using keeps_members = std::integral_constant < bool, std::is_same<object_t, standard_object_t>::value
+                              || (detail::is_nlohmann_ordered_map<object_t>::value && std::is_nothrow_move_assignable<basic_json>::value) >;
+        return update_with_values(first, last, count, keeps_members {});
+    }
+
+    bool update_with_values(const typename object_t::iterator& first, const typename object_t::iterator& last, const std::size_t count, std::true_type /*keeps members*/)
+    {
+        std::vector<basic_json> values;
+        values.reserve(count == detail::unknown_size() ? static_cast<std::size_t>(std::distance(first, last)) : count);
+        for (auto it = first; it != last; ++it)
+        {
+            values.push_back(it->second);
+        }
+
+        auto value = values.begin();
+        for (auto it = first; it != last; ++it, ++value)
+        {
+            const auto old_capacity = container_capacity();
+            auto result = m_data.m_value.object->emplace(it->first, nullptr);
+            set_parent_after_insert(result.first->second, old_capacity).swap(*value);
+        }
+        return true;
+    }
+
+    /// @brief other object types: nothing is done, @ref update copies the object
+    static bool update_with_values(const typename object_t::iterator& /*first*/, const typename object_t::iterator& /*last*/, const std::size_t /*count*/, std::false_type /*keeps members*/) noexcept
+    {
+        return false;
+    }
+
     /// @brief starts the @ref update_members loop over an already-copied @a
     /// source; called by both @ref update overloads
     void update_from(basic_json& source, const bool merge_objects)
     {
         update_members(source.begin(), source.end(), merge_objects, 0);
+    }
+
+    /// @brief add the member @a it of a private copy to this object, or
+    ///        overwrite the member with its key; advances @a it
+    void move_member_from(iterator& it)
+    {
+#ifdef JSON_HAS_CPP_17
+        // the nodes of a std::map can be moved over as they are
+        if constexpr (std::is_same<object_t, standard_object_t>::value
+                      && std::allocator_traits<typename standard_object_t::allocator_type>::is_always_equal::value)
+        {
+            // (only for a new key: taking a node out of its tree costs more
+            // than moving a value)
+            const auto member = it.m_it.object_iterator;
+            object_t& source = *it.m_object->m_data.m_value.object;
+            object_t& target = *m_data.m_value.object;
+            ++it;
+            auto position = target.lower_bound(member->first);
+            if (position != target.end() && !target.key_comp()(member->first, position->first))
+            {
+                position->second = std::move(member->second);
+            }
+            else
+            {
+                position = target.insert(position, source.extract(member));
+            }
+            set_parent_at(position->second);
+        }
+        else
+#endif
+        {
+            // operator[] repairs the other members if the object type moves
+            // them; assigning through it keeps this O(1) per key
+            operator[](it.key()) = std::move(it.value());
+            ++it;
+        }
     }
 
     /*!
@@ -51187,15 +51559,21 @@ public:
             {
                 *this = object();
             }
-            for (auto it = apply_patch.begin(); it != apply_patch.end(); ++it)
+            for (auto it = apply_patch.begin(); it != apply_patch.end();)
             {
                 if (it.value().is_null())
                 {
                     erase(it.key());
+                    ++it;
+                }
+                else if (it.value().is_object())
+                {
+                    operator[](it.key()).apply_merge_patch(it.value(), depth + 1);
+                    ++it;
                 }
                 else
                 {
-                    operator[](it.key()).apply_merge_patch(it.value(), depth + 1);
+                    move_member_from(it);
                 }
             }
         }
@@ -51247,11 +51625,15 @@ public:
                 continue;
             }
 
-            const iterator member = frame.position;
+            iterator member = frame.position;
             ++stack.back().position;
             if (member.value().is_null())
             {
                 frame.target->erase(member.key());
+            }
+            else if (!member.value().is_object())
+            {
+                frame.target->move_member_from(member);
             }
             else
             {

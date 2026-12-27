@@ -703,7 +703,7 @@ using tuple_type = std::tuple < decltype(from_json_tuple_get_impl(std::declval<B
 // element idx of j, which the caller has found to be an array: only the bounds
 // are left to check, and at() reports a missing element as before
 template<typename BasicJsonType, enable_if_not_view_t<BasicJsonType> = 0>
-const BasicJsonType& array_element(const BasicJsonType& j, const std::size_t idx)
+const BasicJsonType & array_element(const BasicJsonType& j, const std::size_t idx)
 {
     const auto& arr = array_elements(j);
     if (JSON_HEDLEY_LIKELY(idx < arr.size()))
