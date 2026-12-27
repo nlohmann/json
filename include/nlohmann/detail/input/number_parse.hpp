@@ -294,9 +294,12 @@ JSON_HEDLEY_ALWAYS_INLINE bool is_eight_digits(std::uint64_t v) noexcept
 Eight digits are taken at a time while at least eight bytes remain. @a w wraps
 around after 19 digits; the caller only uses it for shorter digit runs.
 
+@param[in] is_stopped  whether a byte that is not a digit follows before
+                       @a avail, so that single digits need no test for the end
+
 @return the index of the first byte at or after @a i that is not a digit
 */
-JSON_HEDLEY_ALWAYS_INLINE std::size_t accumulate_digits(const char* data, std::size_t i, std::size_t avail, std::uint64_t& w) noexcept
+JSON_HEDLEY_ALWAYS_INLINE std::size_t accumulate_digits(const char* data, std::size_t i, std::size_t avail, std::uint64_t& w, const bool is_stopped = false) noexcept
 {
     while (avail - i >= 8)
     {
@@ -308,7 +311,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t accumulate_digits(const char* data, std::s
         w = (w * 100000000u) + parse_eight_digits(v);
         i += 8;
     }
-    while (i < avail && data[i] >= '0' && data[i] <= '9')
+    while ((is_stopped || i < avail) && data[i] >= '0' && data[i] <= '9')
     {
         w = (w * 10u) + static_cast<std::uint64_t>(data[i] - '0');
         ++i;

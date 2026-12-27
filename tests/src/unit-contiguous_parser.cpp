@@ -628,3 +628,108 @@ TEST_CASE("contiguous parser")
         CHECK(calls == 4);
     }
 }
+
+TEST_CASE("contiguous parser: an array or object ends at its last closing bracket")
+{
+    // parse() and accept() look for the last closing bracket of the text first
+    // and then read up to it without testing for the end. The byte path does
+    // not do so. The text is in a block of exactly its size, so that sanitizers
+    // see a read behind it.
+    const auto same = [](const std::string & text)
+    {
+        const std::vector<char> exact(text.begin(), text.end());
+        const char* const first = exact.data();
+        const char* const last = first + exact.size();
+        const std::list<char> bytes(text.begin(), text.end());
+        const json expected = json::parse(bytes.begin(), bytes.end(), nullptr, false);
+        const json actual = json::parse(first, last, nullptr, false);
+        return actual.is_discarded() == expected.is_discarded()
+               && (expected.is_discarded() || describe_value(actual) == describe_value(expected))
+               && json::accept(first, last) == !expected.is_discarded();
+    };
+    std::size_t checked = 0;
+    std::size_t mismatches = 0;
+    std::string first_mismatch;
+    const auto check = [&](const std::string & text)
+    {
+        ++checked;
+        if (!same(text) && mismatches++ == 0)
+        {
+            first_mismatch = text;
+        }
+    };
+
+    // brackets in strings, in the wrong place, or missing; tokens cut off by a
+    // bracket; and NUL bytes, which end the input unless JSON_STRICT_NUL_HANDLING is set
+    const std::vector<std::string> pieces =
+    {
+        "[", "]", "{\"a\":", "}", "1", "-", "tru", "\"", "\"]\"", " ", "\n", ",", std::string(1, '\0')
+    };
+
+    SECTION("every short sequence of tokens")
+    {
+        const std::size_t n = pieces.size();
+        for (std::size_t i = 0; i < n * n * n * n; ++i)
+        {
+            // (also in an array, so that the depth is not 0 at the last bracket)
+            const std::string text = pieces[i % n] + pieces[i / n % n] + pieces[i / n / n % n] + pieces[i / n / n / n];
+            check(text);
+            if (i < n * n * n)
+            {
+                check("[" + text);
+                check("[[" + text + "]");
+            }
+        }
+        CHECK(checked == n * n * n * (n + 2));
+    }
+
+    SECTION("random longer sequences")
+    {
+        std::mt19937 rng(20261226u); // NOLINT(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed): reproducible
+        for (int round = 0; round < 10000; ++round)
+        {
+            std::string text = "[";
+            for (std::size_t i = 4 + (rng() % 8); i > 0; --i)
+            {
+                text += pieces[rng() % pieces.size()];
+            }
+            check(text);
+        }
+        CHECK(checked == 10000);
+    }
+
+    SECTION("what follows the last bracket")
+    {
+        // only spaces, newlines, carriage returns, and tabs may follow (and a NUL byte with anything after it)
+        for (const std::string document :
+                {"[]", "{}", "[1]", R"([[1,2],{"a":"]"}])", "[1", "[[1]", "{\"a\":[]", "[\"]", "[1]]", "[1}"
+                })
+        {
+            for (int c = 0; c < 256; ++c)
+            {
+                const std::string byte(1, static_cast<char>(c));
+                check(document + byte);
+                check(document + " \n" + byte + "\r\t"); // NOLINT(performance-inefficient-string-concatenation)
+                check(document + byte + "]");
+                check(document + std::string(1, '\0') + byte); // NOLINT(performance-inefficient-string-concatenation)
+            }
+            for (std::size_t n = 0; n <= 40; ++n)
+            {
+                std::string spaces;
+                for (std::size_t i = 0; i < n; ++i)
+                {
+                    spaces += " \n\r\t"[(i + n) % 4];
+                }
+                check(document + spaces);
+                check(spaces + document + spaces); // NOLINT(performance-inefficient-string-concatenation)
+                check(document + spaces + "x");
+                check(document + spaces + std::string(1, '\0') + spaces); // NOLINT(performance-inefficient-string-concatenation)
+                check(document + spaces + std::string(1, '\0') + "]" + spaces); // NOLINT(performance-inefficient-string-concatenation)
+            }
+        }
+        CHECK(checked == 10 * ((256 * 4) + (41 * 5)));
+    }
+
+    CAPTURE(first_mismatch)
+    CHECK(mismatches == 0);
+}
