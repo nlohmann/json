@@ -19,6 +19,7 @@ using nlohmann::json_editable_view;
     using json_view_test::exception_of_call;
 #endif
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -341,6 +342,85 @@ TEST_CASE("json_view edits: views and values")
         d.push_back(d.root(), false);
         CHECK(d.root().dump() == "[true,false]");
     }
+}
+
+TEST_CASE("json_view edits: each value of another document is copied")
+{
+    // a value of a document without edits is copied as one block of nodes; the
+    // copy must be complete and must not refer to the other document
+    std::string text = R"({"empty":[],"none":{},"esc\n":["a\tb",{"k\u0001":"\u00e9"}],"num":[-0.0,1.50e+3,1E400000,18446744073709551615,-7,null,true],"deep":[[[{"x":[[],{}]}]],1],"many":{)";
+    text.erase(text.find("1E400000,"), 9);
+    for (int i = 0; i < 300; ++i)
+    {
+        text += (i != 0 ? ",\"k" : "\"k") + std::to_string(i) + "\":[" + std::to_string(i) + R"(,"v\n"])";
+    }
+    text += R"(},"last":[1,"two"]})";
+    const json value = json::parse(text);
+
+    std::vector<json::json_pointer> paths = {json::json_pointer()};
+    const json flat = value.flatten();
+    for (const auto& item : flat.items())
+    {
+        // the value and all arrays and objects that hold it
+        for (json::json_pointer p(item.key());; p = p.parent_pointer())
+        {
+            if (std::find(paths.begin(), paths.end(), p) == paths.end())
+            {
+                paths.push_back(p);
+            }
+            if (p.empty())
+            {
+                break;
+            }
+        }
+    }
+
+    std::string mismatches;
+    json_editable_document copies = json_editable_document::parse("[]");
+    json expected = json::array();
+    {
+        // (these are gone when the copies are read)
+        const json_document read_only = json_document::parse(text);
+        const json_editable_document editable = json_editable_document::parse(text);
+        for (const auto& p : paths)
+        {
+            copies.push_back(copies.root(), read_only.root().at(p));
+            copies.push_back(copies.root(), editable.root().at(p));
+            expected.push_back(value.at(p));
+            expected.push_back(value.at(p));
+
+            // a value of the same document, as its first edit
+            if (paths.size() < 40 || p.to_string().size() < 7)
+            {
+                json_editable_document self = json_editable_document::parse(text);
+                self.set(self.root(), "self", self.root().at(p));
+                json j = value;
+                j["self"] = value.at(p);
+                if (self.root().materialize() != j)
+                {
+                    mismatches += "self" + p.to_string() + " ";
+                }
+            }
+        }
+    }
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+        if (copies.root()[i].materialize() != expected[i] || copies.root()[i] != expected[i])
+        {
+            mismatches += std::to_string(i) + " ";
+        }
+        if (expected[i].is_object() && expected[i].contains("k299"))
+        {
+            CHECK(copies.root()[i]["k299"][0].get<int>() == 299);
+            CHECK(!copies.root()[i].contains("k300"));
+        }
+    }
+    CHECK(mismatches.empty());
+
+    // the copies can be edited
+    copies.set(copies.root()[0], "new", 1);
+    expected[0]["new"] = 1;
+    CHECK((copies.root().materialize() == expected));
 }
 
 TEST_CASE("json_view edits: deeply nested values")

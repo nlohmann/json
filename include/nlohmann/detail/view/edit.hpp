@@ -502,8 +502,18 @@ class editor
             r.scalar = copy_scalar(*v.m_doc, *v.m_node);
             return r;
         }
-        r.region = alloc_nodes(m_doc, count_nodes<M == view_mode::editable>(*v.m_doc, v.m_node));
-        fill_nodes<M == view_mode::editable>(*v.m_doc, v.m_node, r.region);
+        if (v.m_doc->edits == nullptr)
+        {
+            // (all nodes of the subtree follow its root)
+            r.region = alloc_nodes(m_doc, v.m_node->next);
+            copy_block(*v.m_doc, v.m_node, r.region);
+        }
+        else
+        {
+            // (only an editable document has edits)
+            r.region = alloc_nodes(m_doc, count_nodes(*v.m_doc, v.m_node));
+            fill_nodes(*v.m_doc, v.m_node, r.region);
+        }
         edit_state_of(m_doc).regions.emplace(r.region, nullptr);
         return r;
     }
@@ -745,11 +755,29 @@ class editor
     // The subtrees are walked with an explicit stack (as materialize() does):
     // the nesting depth is limited by memory only, not by the call stack.
 
+    /// copy a subtree of a document without edits, whose nodes are one block in document order
+    void copy_block(const document_data& d, const node* n, node* out)
+    {
+        for (const node* const end = n + n->next; n != end; ++n, ++out)
+        {
+            if (is_container(*n))
+            {
+                // (off and extra belong to the other document)
+                *out = plain_node(n->kind);
+                out->len = n->len;
+                out->next = n->next;
+            }
+            else
+            {
+                *out = copy_scalar(d, *n); // (or a key)
+            }
+        }
+    }
+
     /// number of nodes of a subtree (containers, keys, scalars)
-    template<bool E>
     static std::size_t count_nodes(const document_data& d, const node* n)
     {
-        using walk = navigation<E>;
+        using walk = navigation<true>;
         struct frame
         {
             const node* pos; ///< next element, or key of the next member
@@ -793,10 +821,9 @@ class editor
 
     /// copy a subtree (of any document) as a contiguous sequence of
     /// count_nodes() nodes
-    template<bool E>
     void fill_nodes(const document_data& d, const node* n, node* out)
     {
-        using walk = navigation<E>;
+        using walk = navigation<true>;
         struct frame
         {
             const node* pos; ///< next element, or key of the next member
