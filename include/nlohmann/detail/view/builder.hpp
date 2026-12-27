@@ -1243,8 +1243,10 @@ indent_done:
             }
             // parse() rejects floats that overflow; only numbers whose magnitude
             // could reach the largest FloatType (1e308 for double, 1e38 for
-            // float) need the conversion
-            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::int64_t>(int_digits) + exponent > std::numeric_limits<FloatType>::max_exponent10 - 8 && kind == node_kind::number_float))
+            // float) need the conversion (the length of the token bounds that of
+            // the integer part, which need not be kept in a register for this; accept()
+            // has registers left)
+            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::int64_t>(enabled(Store) ? static_cast<std::size_t>(p - s) : int_digits) + exponent > std::numeric_limits<FloatType>::max_exponent10 - 8 && kind == node_kind::number_float))
             {
                 if (builder::float_overflows(s, p))
                 {
