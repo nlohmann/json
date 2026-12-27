@@ -1538,65 +1538,143 @@ class serializer
 
     Writes the "\\uXXXX" escape of each character (two of them for a character
     above U+FFFF) straight into the write buffer, which is why the caller must
-    have written out what is pending in @ref string_buffer. Stops at the first
-    byte that is below 0x80 or starts an ill-formed or truncated sequence, which
-    the caller handles.
+    have written out what is pending in @ref string_buffer. A single plain ASCII
+    character between two multi-byte ones is written as well. Stops at any other
+    byte below 0x80 and at an ill-formed or truncated sequence, which the caller
+    handles.
 
     @return the number of bytes of @a data that have been escaped
     */
     JSON_HEDLEY_NEVER_INLINE std::size_t write_u_escapes(const unsigned char* data, std::size_t n)
     {
+        // the position is kept in a local variable: a store through a char
+        // pointer could change the member as well
+        char* const buffer = write_buffer.data();
+        std::size_t pos = write_buffer_pos;
         std::size_t i = 0;
-        while (i < n && data[i] >= 0x80)
+        for (;;)
         {
-            const std::size_t length = validate_one_utf8(data + i, n - i);
-            if (length == 0)
+            const std::uint32_t w = load_up_to_four(data + i, n - i);
+            if ((w & 0x80u) == 0)
             {
-                break;
+                // a single plain character in front of the next one to escape
+                // (the space between two words) is not worth leaving the loop
+                // (bit 15 is not set at the end of the string)
+                const auto c = static_cast<unsigned char>(w & 0xFFu);
+                if ((w & 0x8000u) == 0 || !is_ascii_copyable(c) || pos >= write_buffer.size())
+                {
+                    break;
+                }
+                buffer[pos++] = static_cast<char>(c);
+                ++i;
+                continue;
             }
 
-            // a lead byte of 0x80 or above starts a sequence of 2 to 4 bytes
-            JSON_ASSERT(length >= 2 && length <= 4);
-
-            const auto b0 = static_cast<std::uint32_t>(data[i]);
-            const auto b1 = static_cast<std::uint32_t>(data[i + 1]);
+            // the bytes after the lead byte: flipping bit 7 leaves the six bits
+            // of a continuation byte, and one test covers several of them
+            const std::uint32_t lead = w & 0xFFu;
+            const std::uint32_t rest = (w ^ 0x80808080u) >> 8u;
             std::uint32_t codepoint = 0;
-            switch (length)
+            std::size_t length = 0;
+            if (lead < 0xE0)
             {
-                case 2:
-                    codepoint = ((b0 & 0x1Fu) << 6u) | (b1 & 0x3Fu);
+                // C0, C1 and a continuation byte start nothing
+                if (lead < 0xC2 || (rest & 0xC0u) != 0)
+                {
                     break;
-                case 3:
-                    codepoint = ((b0 & 0x0Fu) << 12u) | ((b1 & 0x3Fu) << 6u) | (static_cast<std::uint32_t>(data[i + 2]) & 0x3Fu);
+                }
+                codepoint = ((lead & 0x1Fu) << 6u) | (rest & 0xFFu);
+                length = 2;
+            }
+            else if (lead < 0xF0)
+            {
+                codepoint = ((lead & 0x0Fu) << 12u) | ((rest & 0xFFu) << 6u) | ((rest >> 8u) & 0xFFu);
+                // no overlong forms (below 0x800) and no surrogates (D800 to DFFF)
+                if ((rest & 0xC0C0u) != 0 || (codepoint >> 11u) == 0 || (codepoint >> 11u) == 27)
+                {
                     break;
-                default: // 4
-                    codepoint = ((b0 & 0x07u) << 18u) | ((b1 & 0x3Fu) << 12u) | ((static_cast<std::uint32_t>(data[i + 2]) & 0x3Fu) << 6u) | (static_cast<std::uint32_t>(data[i + 3]) & 0x3Fu);
+                }
+                length = 3;
+            }
+            else
+            {
+                // (a lead byte above F4 gives more than 0x10FFFF)
+                codepoint = ((lead & 0x0Fu) << 18u) | ((rest & 0xFFu) << 12u) | (((rest >> 8u) & 0xFFu) << 6u) | (rest >> 16u);
+                if ((rest & 0xC0C0C0u) != 0 || codepoint < 0x10000 || codepoint > 0x10FFFF)
+                {
                     break;
+                }
+                length = 4;
             }
 
             // at most two escapes of six bytes each
-            if (JSON_HEDLEY_UNLIKELY(write_buffer_pos + 12 > write_buffer.size()))
+            if (JSON_HEDLEY_UNLIKELY(pos + 12 > write_buffer.size()))
             {
-                flush();
+                write_buffer_pos = pos;
+                return write_u_escapes_after_flush(data, n, i);
             }
-            char* d = write_buffer.data() + write_buffer_pos;
-            if (codepoint > 0xFFFFu)
+            if (length == 4)
             {
-                d = put_u_escape(d, static_cast<std::uint16_t>(0xD7C0u + (codepoint >> 10u)));
+                put_u_escape(buffer + pos, 0xD7C0u + (codepoint >> 10u));
+                pos += 6;
                 codepoint = 0xDC00u + (codepoint & 0x3FFu);
             }
-            d = put_u_escape(d, static_cast<std::uint16_t>(codepoint));
-            write_buffer_pos = static_cast<std::size_t>(d - write_buffer.data());
+            put_u_escape(buffer + pos, codepoint);
+            pos += 6;
             i += length;
         }
+        write_buffer_pos = pos;
         return i;
     }
 
-    static char* put_u_escape(char* d, const std::uint16_t codeunit) noexcept
+    /*!
+    @brief make room for @ref write_u_escapes, which has escaped @a done bytes
+
+    Out of line, so that the loop of @ref write_u_escapes contains no call and
+    needs no stack frame: most runs are short. The caller continues after the
+    @a done bytes if there are any; otherwise the return value must not be 0
+    (which means ill-formed), and with an empty buffer it isn't.
+    */
+    JSON_HEDLEY_PRIVATE JSON_HEDLEY_NEVER_INLINE std::size_t write_u_escapes_after_flush(const unsigned char* data, std::size_t n, std::size_t done)
     {
+        flush();
+        return done != 0 ? done : write_u_escapes(data, n);
+    }
+
+    /// the first four bytes of the @a avail bytes at @a p, the first one lowest,
+    /// with zeros for those that do not exist
+    static std::uint32_t load_up_to_four(const unsigned char* p, const std::size_t avail) noexcept
+    {
+        if (JSON_HEDLEY_LIKELY(avail >= 4))
+        {
+            // (compilers make this one load)
+            return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8u)
+                   | (static_cast<std::uint32_t>(p[2]) << 16u) | (static_cast<std::uint32_t>(p[3]) << 24u);
+        }
+        std::uint32_t w = 0;
+        if (avail != 0)
+        {
+            w = p[0];
+            if (avail >= 2)
+            {
+                w |= static_cast<std::uint32_t>(p[1]) << 8u;
+            }
+            if (avail == 3)
+            {
+                w |= static_cast<std::uint32_t>(p[2]) << 16u;
+            }
+        }
+        return w;
+    }
+
+    /// write the escape sequence of the UTF-16 code unit @a codeunit (six bytes) at @a d
+    static void put_u_escape(char* d, const std::uint32_t codeunit) noexcept
+    {
+        const auto& digits = hex_byte_texts();
         d[0] = '\\';
         d[1] = 'u';
-        return hex4_lower(codeunit, d + 2);
+        std::memcpy(d + 2, digits[codeunit >> 8u].data(), 2);
+        std::memcpy(d + 4, digits[codeunit & 0xFFu].data(), 2);
     }
 
     /*!

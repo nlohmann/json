@@ -58,6 +58,28 @@ inline const std::array<std::array<char, 4>, 256>& byte_texts() noexcept
     return texts;
 }
 
+/// the rule of hex_byte_texts()
+struct hex_byte_text_entry
+{
+    static constexpr std::array<char, 2> at(const unsigned char c) noexcept
+    {
+        return {{digit(c / 16), digit(c % 16)}};
+    }
+
+    static constexpr char digit(const int d) noexcept
+    {
+        return static_cast<char>(d < 10 ? '0' + d : 'a' + (d - 10));
+    }
+};
+
+/// each byte as two lowercase hexadecimal digits
+inline const std::array<std::array<char, 2>, 256>& hex_byte_texts() noexcept
+{
+    // constant-initialized from the rule: no runtime loop, no guard
+    static constexpr std::array<std::array<char, 2>, 256> texts = make_byte_table<std::array<char, 2>, hex_byte_text_entry>(make_index_sequence<256> {});
+    return texts;
+}
+
 /*!
 @brief write the digits of @a value (not zero) at @a p, as dump() writes them
 

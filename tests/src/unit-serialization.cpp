@@ -1965,3 +1965,99 @@ TEST_CASE("dump() of outputs around the sizes where the result reserves capacity
         CHECK(j.dump(1) == indented);
     }
 }
+
+TEST_CASE("non-ASCII characters are escaped straight into the write buffer")
+{
+    // characters of two, three and four bytes with their escapes
+    const std::vector<std::pair<std::string, std::string>> characters =
+    {
+        {"\xC2\x80", "@u0080"}, {"\xC3\xA4", "@u00e4"}, {"\xDF\xBF", "@u07ff"},
+        {"\xE0\xA0\x80", "@u0800"}, {"\xE2\x82\xAC", "@u20ac"}, {"\xED\x9F\xBF", "@ud7ff"}, {"\xEE\x80\x80", "@ue000"}, {"\xEF\xBF\xBF", "@uffff"},
+        {"\xF0\x90\x80\x80", "@ud800@udc00"}, {"\xF0\x9F\x98\x80", "@ud83d@ude00"}, {"\xF4\x8F\xBF\xBF", "@udbff@udfff"}
+    };
+    const auto escaped = [](std::string s)
+    {
+        std::replace(s.begin(), s.end(), '@', '\\');
+        return s;
+    };
+
+    SECTION("next to each other and with plain or escaped characters between them")
+    {
+        const std::vector<std::pair<std::string, std::string>> between =
+        {
+            {"", ""}, {" ", " "}, {"ab", "ab"}, {"\"", "@\""}, {"\n", "@n"}, {"\x7F", "@u007f"}
+        };
+        for (const auto& first : characters)
+        {
+            for (const auto& gap : between)
+            {
+                for (const auto& second : characters)
+                {
+                    const json j = first.first + gap.first + second.first + gap.first;
+                    CHECK(j.dump(-1, ' ', true) == escaped("\"" + first.second + gap.second + second.second + gap.second + "\""));
+                }
+            }
+        }
+    }
+
+    SECTION("at every position of the write buffer")
+    {
+        // a text of all characters with single spaces, longer than the buffer
+        std::string text;
+        std::string expected;
+        while (text.size() < 700)
+        {
+            for (const auto& c : characters)
+            {
+                text += c.first + " ";
+                expected += c.second + " ";
+            }
+        }
+        expected = escaped(expected);
+        for (std::size_t n = 0; n < 530; ++n)
+        {
+            const std::string prefix(n, 'x');
+            if (json(prefix + text).dump(-1, ' ', true) != "\"" + prefix + expected + "\"") // NOLINT(performance-inefficient-string-concatenation)
+            {
+                CAPTURE(n)
+                CHECK(false);
+            }
+        }
+    }
+
+    SECTION("the error message names the byte")
+    {
+        std::string message;
+        CHECK_THROWS_WITH_AS(message = json("\xC3\xA4 \xE2\x82").dump(-1, ' ', true), "[json.exception.type_error.316] incomplete UTF-8 string; last byte: 0x82", json::type_error&);
+        CHECK_THROWS_WITH_AS(message = json("\xC3\xA4 \xED\xA0\x80").dump(-1, ' ', true), "[json.exception.type_error.316] invalid UTF-8 byte at index 4: 0xA0", json::type_error&);
+    }
+
+    SECTION("ill-formed sequences")
+    {
+        // truncated, overlong, surrogate, above U+10FFFF, no lead byte
+        for (const std::string bad :
+                {
+                    "\xC3", "\xE2\x82", "\xF0\x9F\x98", "\xC0\x80", "\xC1\xBF", "\xE0\x9F\xBF", "\xED\xA0\x80", "\xF0\x8F\xBF\xBF", "\xF4\x90\x80\x80", "\xF5\x80\x80\x80", "\x80"
+                })
+        {
+            CAPTURE(bad)
+            for (const std::string after :
+                    {"", " ", "a"
+                    })
+            {
+                // the character before it and the one after it are kept
+                const json j = "\xC3\xA4 " + bad + after; // NOLINT(performance-inefficient-string-concatenation)
+                json::string_t replaced;
+                CHECK_NOTHROW(replaced = j.dump(-1, ' ', true, json::error_handler_t::replace));
+                CHECK(replaced.compare(0, 8, escaped("\"@u00e4 ")) == 0);
+                CHECK(replaced.find(escaped("@ufffd")) == 8);
+                CHECK(replaced.compare(replaced.size() - after.size() - 1, std::string::npos, after + "\"") == 0);
+                CHECK(j.dump(-1, ' ', true, json::error_handler_t::ignore) == escaped("\"@u00e4 ") + after + "\"");
+                CHECK(j.dump(-1, ' ', true, json::error_handler_t::keep) == escaped("\"@u00e4 ") + bad + after + "\""); // NOLINT(performance-inefficient-string-concatenation)
+#if !defined(JSON_NOEXCEPTION)
+                CHECK_THROWS_AS(j.dump(-1, ' ', true), json::type_error&);
+#endif
+            }
+        }
+    }
+}
