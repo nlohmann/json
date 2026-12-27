@@ -331,6 +331,43 @@ inline void store_word(char* p, const WordType w) noexcept
 }
 
 #if JSON_SCAN_VECTOR
+#if !JSON_SCAN_NEON
+/// what copy_plain_halves(), copy_plain_block() and copy_plain_vectors()
+/// compare with, 16 equal bytes each
+struct plain_text_constants
+{
+    alignas(16) std::array<std::uint64_t, 2> backslash;
+    alignas(16) std::array<std::uint64_t, 2> del;
+    alignas(16) std::array<std::uint64_t, 2> flip;
+    alignas(16) std::array<std::uint64_t, 2> limit;
+};
+
+/// the constants in memory; GCC builds each one from an immediate otherwise
+/// (three instructions instead of one operand), and does so for every string,
+/// also where it is too short to need them
+JSON_HEDLEY_ALWAYS_INLINE const plain_text_constants* plain_text_constants_ptr() noexcept
+{
+    static constexpr plain_text_constants c =
+    {
+        {{0x5C5C5C5C5C5C5C5Cull, 0x5C5C5C5C5C5C5C5Cull}}, // the backslash
+        {{0x7F7F7F7F7F7F7F7Full, 0x7F7F7F7F7F7F7F7Full}},
+        {{0x0202020202020202ull, 0x0202020202020202ull}},
+        {{0x2121212121212121ull, 0x2121212121212121ull}}
+    };
+    const plain_text_constants* p = &c;
+#if defined(__GNUC__) && !defined(__clang__)
+    __asm__("" : "+r"(p)); // NOLINT(hicpp-no-assembler)
+#endif
+    return p;
+}
+
+/// one of the constants as a vector
+JSON_HEDLEY_ALWAYS_INLINE __m128i load_plain_text_constant(const std::array<std::uint64_t, 2>& c) noexcept
+{
+    return _mm_load_si128(static_cast<const __m128i*>(static_cast<const void*>(c.data()))); // NOLINT(bugprone-casting-through-void,portability-simd-intrinsics)
+}
+#endif
+
 /// copy the 8 to 15 bytes [@a p, @a p + @a n) to @a d with two overlapping
 /// words, tested together as one vector, see copy_plain_vectors()
 inline bool copy_plain_halves(char* d, const char* p, const std::size_t n) noexcept
@@ -353,8 +390,9 @@ inline bool copy_plain_halves(char* d, const char* p, const std::size_t n) noexc
     const __m128i lo = _mm_loadl_epi64(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
     const __m128i hi = _mm_loadl_epi64(static_cast<const __m128i*>(static_cast<const void*>(p + n - 8))); // NOLINT(bugprone-casting-through-void)
     const __m128i in = _mm_unpacklo_epi64(lo, hi);
-    const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(in, _mm_set1_epi8('\\')), _mm_cmpeq_epi8(in, _mm_set1_epi8(0x7F))),
-                                         _mm_cmplt_epi8(_mm_xor_si128(in, _mm_set1_epi8(2)), _mm_set1_epi8(33)));
+    const plain_text_constants* const c = plain_text_constants_ptr();
+    const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(in, load_plain_text_constant(c->backslash)), _mm_cmpeq_epi8(in, load_plain_text_constant(c->del))),
+                                         _mm_cmplt_epi8(_mm_xor_si128(in, load_plain_text_constant(c->flip)), load_plain_text_constant(c->limit)));
     if (_mm_movemask_epi8(special) != 0)
     {
         return false;
@@ -382,8 +420,9 @@ inline bool copy_plain_block(char* d, const char* p) noexcept
     const __m128i a = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
     // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
     // non-ASCII bytes (see vector_plain_run())
-    const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(a, _mm_set1_epi8('\\')), _mm_cmpeq_epi8(a, _mm_set1_epi8(0x7F))),
-                                         _mm_cmplt_epi8(_mm_xor_si128(a, _mm_set1_epi8(2)), _mm_set1_epi8(33)));
+    const plain_text_constants* const c = plain_text_constants_ptr();
+    const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(a, load_plain_text_constant(c->backslash)), _mm_cmpeq_epi8(a, load_plain_text_constant(c->del))),
+                                         _mm_cmplt_epi8(_mm_xor_si128(a, load_plain_text_constant(c->flip)), load_plain_text_constant(c->limit)));
     _mm_storeu_si128(static_cast<__m128i*>(static_cast<void*>(d)), a); // NOLINT(bugprone-casting-through-void)
     return _mm_movemask_epi8(special) == 0;
 #endif
@@ -415,10 +454,11 @@ inline bool copy_plain_vectors(char* d, const char* p, const std::size_t n) noex
     const __m128i b = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p + n - 16))); // NOLINT(bugprone-casting-through-void)
     // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
     // non-ASCII bytes (see vector_plain_run())
-    const __m128i backslash = _mm_set1_epi8('\\');
-    const __m128i del = _mm_set1_epi8(0x7F);
-    const __m128i flip = _mm_set1_epi8(2);
-    const __m128i limit = _mm_set1_epi8(33);
+    const plain_text_constants* const c = plain_text_constants_ptr();
+    const __m128i backslash = load_plain_text_constant(c->backslash);
+    const __m128i del = load_plain_text_constant(c->del);
+    const __m128i flip = load_plain_text_constant(c->flip);
+    const __m128i limit = load_plain_text_constant(c->limit);
     const __m128i special = _mm_or_si128(_mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(a, backslash), _mm_cmpeq_epi8(b, backslash)),
                                          _mm_or_si128(_mm_cmpeq_epi8(a, del), _mm_cmpeq_epi8(b, del))),
                                          _mm_or_si128(_mm_cmplt_epi8(_mm_xor_si128(a, flip), limit), _mm_cmplt_epi8(_mm_xor_si128(b, flip), limit)));
