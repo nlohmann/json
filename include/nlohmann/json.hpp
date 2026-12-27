@@ -1172,6 +1172,71 @@ public:
         return next;
     }
 
+    /// @brief whether the elements of an array can be shifted by assigning type
+    /// and value: a default array whose elements have no other members
+#if JSON_DIAGNOSTICS || JSON_DIAGNOSTIC_POSITIONS
+    using has_plain_elements = std::false_type;
+#else
+    using has_plain_elements = std::integral_constant < bool,
+          std::is_same<array_t, std::vector<basic_json, std::allocator<basic_json>>>::value
+          && std::is_same<json_base_class_t, json_default_base>::value >;
+#endif
+
+    /// @brief erase elements from the array and return the following one
+    /// Same result as std::vector::erase(), which calls operator= (two swaps
+    /// and a destructor) for every element it shifts. A template, because
+    /// array_t::iterator may need basic_json to be complete.
+    template<typename It>
+    It erase_from_array(It first, It last, std::true_type /*plain elements*/)
+    {
+        auto& array = *m_data.m_value.array;
+        const auto offset = first - array.begin();
+        auto count = last - first;
+        if (count == 0)
+        {
+            return last;
+        }
+
+        for (auto it = first; it != last; ++it)
+        {
+            it->m_data.m_value.destroy(it->m_data.m_type);
+        }
+
+        // from here on, some elements own nothing or share their value with
+        // another one; nothing below can throw
+        for (; last != array.end(); ++first, ++last)
+        {
+            first->m_data.m_type = last->m_data.m_type;
+            first->m_data.m_value = last->m_data.m_value;
+        }
+
+        for (; count != 0; --count)
+        {
+            array.back().m_data.m_type = value_t::null;
+            array.pop_back();
+        }
+        return array.begin() + offset;
+    }
+
+    template<typename It>
+    It erase_from_array(It pos, std::true_type plain_elements)
+    {
+        return erase_from_array(pos, pos + 1, plain_elements);
+    }
+
+    /// @brief the same for all other arrays
+    template<typename It>
+    It erase_from_array(It first, It last, std::false_type /*plain elements*/)
+    {
+        return m_data.m_value.array->erase(first, last);
+    }
+
+    template<typename It>
+    It erase_from_array(It pos, std::false_type /*plain elements*/) // NOLINT(performance-unnecessary-value-param)
+    {
+        return m_data.m_value.array->erase(pos);
+    }
+
     /// @brief the capacity of the stored array or object, or unknown_size()
     /// Only JSON_DIAGNOSTICS uses the value, to detect an insertion that may
     /// have moved the other elements and so invalidated their parent pointers.
@@ -4395,7 +4460,7 @@ public:
 
             case value_t::array:
             {
-                result.m_it.array_iterator = m_data.m_value.array->erase(pos.m_it.array_iterator);
+                result.m_it.array_iterator = erase_from_array(pos.m_it.array_iterator, has_plain_elements {});
                 break;
             }
 
@@ -4451,8 +4516,7 @@ public:
 
             case value_t::array:
             {
-                result.m_it.array_iterator = m_data.m_value.array->erase(first.m_it.array_iterator,
-                                             last.m_it.array_iterator);
+                result.m_it.array_iterator = erase_from_array(first.m_it.array_iterator, last.m_it.array_iterator, has_plain_elements {});
                 break;
             }
 
@@ -4533,7 +4597,7 @@ public:
                 throw_array_index_out_of_range(idx, *this);
             }
 
-            m_data.m_value.array->erase(m_data.m_value.array->begin() + static_cast<difference_type>(idx));
+            erase_from_array(m_data.m_value.array->begin() + static_cast<difference_type>(idx), has_plain_elements {});
         }
         else
         {
@@ -5170,6 +5234,48 @@ public:
         basic_json* m_value;
     };
 
+    /// @brief insert one element that does not belong to this array
+    /// Same result as std::vector::insert(), which calls operator= (two swaps
+    /// and a destructor) for every element it shifts. A template, so that an
+    /// explicit instantiation of basic_json does not need it for other arrays.
+    template<typename It>
+    iterator insert_by_move(It pos, basic_json&& val, std::true_type /*plain elements*/) // NOLINT(performance-unnecessary-value-param)
+    {
+        auto& array = *m_data.m_value.array;
+        if (array.size() == array.capacity())
+        {
+            // all elements move to a new storage: nothing to gain
+            return insert_iterator(pos, std::move(val));
+        }
+
+        // cannot throw: there is room for one more element
+        const auto offset = pos.m_it.array_iterator - array.begin();
+        array.push_back(std::move(val));
+
+        iterator result(this);
+        result.m_it.array_iterator = array.begin() + offset;
+
+        // the new element is at the end: shift the others and put it in place
+        auto it = array.end() - 1;
+        const auto type = it->m_data.m_type;
+        const auto value = it->m_data.m_value;
+        for (; it != result.m_it.array_iterator; --it)
+        {
+            it->m_data.m_type = (it - 1)->m_data.m_type;
+            it->m_data.m_value = (it - 1)->m_data.m_value;
+        }
+        it->m_data.m_type = type;
+        it->m_data.m_value = value;
+        return result;
+    }
+
+    /// @brief the same for all other arrays
+    template<typename It>
+    iterator insert_by_move(It pos, basic_json&& val, std::false_type /*plain elements*/) // NOLINT(performance-unnecessary-value-param)
+    {
+        return insert_iterator(pos, std::move(val)); // NOLINT(performance-unnecessary-value-param)
+    }
+
   public:
     /// Helper for insertion of an iterator
     /// @note: This uses std::distance to support GCC 4.8,
@@ -5217,7 +5323,7 @@ public:
         }
 
         basic_json tmp(val);
-        return insert_iterator(pos, std::move(tmp));
+        return insert_by_move(pos, std::move(tmp), has_plain_elements {});
     }
 
     /// @brief inserts element into array
@@ -5239,7 +5345,7 @@ public:
         // moving into a local first keeps this safe even if val aliases
         // an element of this array
         basic_json tmp(std::move(val));
-        return insert_iterator(pos, std::move(tmp));
+        return insert_by_move(pos, std::move(tmp), has_plain_elements {});
     }
 
     /// @brief inserts copies of element into array

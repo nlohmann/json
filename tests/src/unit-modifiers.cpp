@@ -1217,6 +1217,58 @@ TEST_CASE("update() on deeply nested values")
     }
 }
 
+TEST_CASE("insert() of one element at every position of arrays with and without room")
+{
+    // with room for one more element, the others are shifted in place
+    const std::vector<json> elements = {1, "a string that is longer than a short string", json::array({1, 2}), nullptr, {{"k", 2.5}}, json::binary({1, 2}), true};
+    std::string mismatches;
+    for (std::size_t size = 0; size <= elements.size(); ++size)
+    {
+        for (std::size_t room = 0; room <= 2; ++room)
+        {
+            for (std::size_t pos = 0; pos <= size; ++pos)
+            {
+                const auto make = [&]
+                {
+                    json j = json::array();
+                    j.get_ref<json::array_t&>().reserve(size + room);
+                    for (std::size_t i = 0; i < size; ++i)
+                    {
+                        j.push_back(elements[i]);
+                    }
+                    return j;
+                };
+                const auto offset = static_cast<json::difference_type>(pos);
+                const auto check = [&](const json & j, const json::const_iterator & result, const json & value)
+                {
+                    json::array_t expected(elements.begin(), elements.begin() + static_cast<std::ptrdiff_t>(size));
+                    expected.insert(expected.begin() + static_cast<std::ptrdiff_t>(pos), value);
+                    if (j.size() != size + 1 || result - j.cbegin() != offset || !std::equal(expected.begin(), expected.end(), j.begin()))
+                    {
+                        mismatches += std::to_string(pos) + "/" + std::to_string(size) + "+" + std::to_string(room) + " ";
+                    }
+                };
+
+                const json value = {"new", {{"x", 1}}};
+                // copied, moved, and an element of the array itself
+                json j = make();
+                check(j, j.insert(j.begin() + offset, value), value);
+                j = json();
+                j = make();
+                json moved = value;
+                check(j, j.insert(j.cbegin() + offset, std::move(moved)), value);
+                for (std::size_t i = 0; i < size; ++i)
+                {
+                    json self = make();
+                    const json& element = self[i];
+                    check(self, self.insert(self.cbegin() + offset, element), elements[i]);
+                }
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+}
+
 TEST_CASE("update() with an argument that aliases *this (#5641)")
 {
 #if !defined(JSON_NOEXCEPTION) // checks which exception is thrown, and that nothing changed
