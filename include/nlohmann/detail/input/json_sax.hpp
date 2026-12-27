@@ -729,6 +729,8 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     /// (what string() does with a string that was collected first)
     bool string_chars(const char* first, const std::size_t length)
     {
+        // (they are in the input: spares the test of the constructor for a null pointer)
+        JSON_HEDLEY_ASSUME(first != nullptr);
         handle_value(string_t(first, length));
         return true;
     }
@@ -736,6 +738,7 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     /// a key from [first, first + length), constructed in place
     bool key_chars(const char* first, const std::size_t length)
     {
+        JSON_HEDLEY_ASSUME(first != nullptr); // (see string_chars())
         string_t k(first, length);
         return key(k);
     }
