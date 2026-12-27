@@ -173,7 +173,7 @@ class serializer
                 const std::size_t separators = val.m_data.m_value.object->size() - 1;
                 for (std::size_t cnt = 0; cnt < separators; ++cnt, ++i)
                 {
-                    put_object_key(i->first, "\": ");
+                    put_object_key<4>(i->first);
                     dump_element(i->second, new_indent, depth + 1);
                     put_literal_indent(",\n", new_indent);
                 }
@@ -181,7 +181,7 @@ class serializer
                 // last element
                 JSON_ASSERT(i != val.m_data.m_value.object->cend());
                 JSON_ASSERT(std::next(i) == val.m_data.m_value.object->cend());
-                put_object_key(i->first, "\": ");
+                put_object_key<4>(i->first);
                 dump_element(i->second, new_indent, depth + 1);
 
                 put_literal_indent("\n", current_indent);
@@ -196,7 +196,7 @@ class serializer
                 const std::size_t separators = val.m_data.m_value.object->size() - 1;
                 for (std::size_t cnt = 0; cnt < separators; ++cnt, ++i)
                 {
-                    put_object_key(i->first, "\":");
+                    put_object_key<3>(i->first);
                     dump_element(i->second, 0, depth + 1);
                     put_separator();
                 }
@@ -204,7 +204,7 @@ class serializer
                 // last element
                 JSON_ASSERT(i != val.m_data.m_value.object->cend());
                 JSON_ASSERT(std::next(i) == val.m_data.m_value.object->cend());
-                put_object_key(i->first, "\":");
+                put_object_key<3>(i->first);
                 dump_element(i->second, 0, depth + 1);
 
                 put_char('}');
@@ -342,11 +342,11 @@ class serializer
 
                 if (pretty_print)
                 {
-                    put_object_key(frame.object_it->first, "\": ");
+                    put_object_key<4>(frame.object_it->first);
                 }
                 else
                 {
-                    put_object_key(frame.object_it->first, "\":");
+                    put_object_key<3>(frame.object_it->first);
                 }
 
                 const BasicJsonType& element = frame.object_it->second;
@@ -636,7 +636,7 @@ class serializer
 #if JSON_LITTLE_ENDIAN_TARGET
         if (s.size() <= short_string_max)
         {
-            if (put_short_quoted(s, "\""))
+            if (put_short_quoted<2>(s))
             {
                 return;
             }
@@ -758,28 +758,53 @@ class serializer
     }
 
   private:
-    /*!
-    @brief append the object key @a s in quotes, followed by @a tail
+    /// a string literal of N - 1 characters
+    template<std::size_t N>
+    using char_literal = const char (&)[N]; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
 
-    @a tail is the closing quote and the colon, followed by a space when
-    pretty-printing. The callers pass it because each of them already sits on
-    the pretty-printing or the compact path; choosing it here would test
-    @ref pretty_print once more for every key. Most keys are short and plain
-    and are written in one go by put_short_quoted(); everything else takes the
-    general path.
+    /// what follows the characters of a string value
+    static char_literal<2> quoted_tail(std::integral_constant<std::size_t, 2> /*unused*/) noexcept
+    {
+        return "\"";
+    }
+
+    /// what follows the characters of an object key
+    static char_literal<3> quoted_tail(std::integral_constant<std::size_t, 3> /*unused*/) noexcept
+    {
+        return "\":";
+    }
+
+    /// what follows the characters of an object key when pretty-printing
+    static char_literal<4> quoted_tail(std::integral_constant<std::size_t, 4> /*unused*/) noexcept
+    {
+        return "\": ";
+    }
+
+    /*!
+    @brief append the object key @a s in quotes, followed by a colon
+
+    @tparam N  3, or 4 for a space after the colon (pretty-printing): the size
+               of the literal quoted_tail() returns. The callers pass it because
+               each of them already sits on the pretty-printing or the compact
+               path; choosing it here would test @ref pretty_print once more for
+               every key. It is no function argument, as the literal would be
+               read through a pointer then where the call is not inlined.
+
+    Most keys are short and plain and are written in one go by
+    put_short_quoted(); everything else takes the general path.
     */
     template<std::size_t N>
-    void put_object_key(const string_t& s, const char (&tail)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    void put_object_key(const string_t& s)
     {
 #if JSON_LITTLE_ENDIAN_TARGET
-        if (put_short_quoted(s, tail))
+        if (put_short_quoted<N>(s))
         {
             return;
         }
 #endif
         put_char('"');
         dump_escaped(s);
-        put_literal(tail);
+        put_literal(quoted_tail(std::integral_constant<std::size_t, N> {}));
     }
 
     // put_short_quoted() assembles words from little-endian loads
@@ -788,7 +813,7 @@ class serializer
     static constexpr std::size_t short_string_max = plain_short_max;
 
     /*!
-    @brief write `"`, @a s and @a tail if @a s is short and needs no escaping
+    @brief write `"`, @a s and quoted_tail() if @a s is short and needs no escaping
 
     A string of up to 16 (32 with vector instructions) printable ASCII
     characters (no quote, backslash, or DEL) is copied by copy_plain_short().
@@ -796,7 +821,7 @@ class serializer
     write buffer lacks the room.
     */
     template<std::size_t N>
-    bool put_short_quoted(const string_t& s, const char (&tail)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    bool put_short_quoted(const string_t& s)
     {
         const std::size_t n = s.size();
         // (the position in a local: after a store through a char pointer, the
@@ -813,7 +838,7 @@ class serializer
             return false;
         }
         d[-1] = '"';
-        std::memcpy(d + n, tail, N - 1);
+        std::memcpy(d + n, quoted_tail(std::integral_constant<std::size_t, N> {}), N - 1);
         write_buffer_pos = pos + n + N;
         return true;
     }
