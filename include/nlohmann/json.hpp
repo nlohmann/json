@@ -5494,6 +5494,35 @@ public:
         update_members(source.begin(), source.end(), merge_objects, 0);
     }
 
+    /// @brief add the member @a it of a private copy to this object, or
+    ///        overwrite the member with its key; advances @a it
+    void move_member_from(iterator& it)
+    {
+#ifdef JSON_HAS_CPP_17
+        // the nodes of a std::map can be moved over as they are
+        if constexpr (std::is_same<object_t, standard_object_t>::value
+                      && std::allocator_traits<typename standard_object_t::allocator_type>::is_always_equal::value)
+        {
+            const auto member = it.m_it.object_iterator;
+            object_t& source = *it.m_object->m_data.m_value.object;
+            ++it;
+            auto result = m_data.m_value.object->insert(source.extract(member));
+            if (!result.inserted)
+            {
+                result.position->second = std::move(result.node.mapped());
+            }
+            set_parent_at(result.position->second);
+        }
+        else
+#endif
+        {
+            // operator[] repairs the other members if the object type moves
+            // them; assigning through it keeps this O(1) per key
+            operator[](it.key()) = std::move(it.value());
+            ++it;
+        }
+    }
+
     /*!
     @brief the members loop of @ref update, for this object and range
 
@@ -8656,15 +8685,21 @@ public:
             {
                 *this = object();
             }
-            for (auto it = apply_patch.begin(); it != apply_patch.end(); ++it)
+            for (auto it = apply_patch.begin(); it != apply_patch.end();)
             {
                 if (it.value().is_null())
                 {
                     erase(it.key());
+                    ++it;
+                }
+                else if (it.value().is_object())
+                {
+                    operator[](it.key()).apply_merge_patch(it.value(), depth + 1);
+                    ++it;
                 }
                 else
                 {
-                    operator[](it.key()).apply_merge_patch(it.value(), depth + 1);
+                    move_member_from(it);
                 }
             }
         }
@@ -8716,11 +8751,15 @@ public:
                 continue;
             }
 
-            const iterator member = frame.position;
+            iterator member = frame.position;
             ++stack.back().position;
             if (member.value().is_null())
             {
                 frame.target->erase(member.key());
+            }
+            else if (!member.value().is_object())
+            {
+                frame.target->move_member_from(member);
             }
             else
             {

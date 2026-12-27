@@ -51,7 +51,6 @@ class no_key_compare_map
     using mapped_type = typename map_t::mapped_type;
     using value_type = typename map_t::value_type;
     using size_type = typename map_t::size_type;
-    using allocator_type = typename map_t::allocator_type;
     using iterator = typename map_t::iterator;
     using const_iterator = typename map_t::const_iterator;
 
@@ -513,6 +512,13 @@ TEST_CASE("object type without key_compare")
         CHECK(converted["b"][0] == true);
         CHECK(converted["b"][1].is_null());
         CHECK(no_key_compare_json(converted) == j);
+    }
+
+    SECTION("merge_patch() needs no allocator_type")
+    {
+        auto j = no_key_compare_json::parse(R"({"a":1,"b":{"c":2}})");
+        j.merge_patch(no_key_compare_json::parse(R"({"a":[1,2],"b":{"c":null,"d":"x"},"e":3})"));
+        CHECK(j == no_key_compare_json::parse(R"({"a":[1,2],"b":{"d":"x"},"e":3})"));
     }
 }
 
