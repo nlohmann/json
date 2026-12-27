@@ -170,7 +170,8 @@ class serializer
 
                 // first n-1 elements
                 auto i = val.m_data.m_value.object->cbegin();
-                for (std::size_t cnt = 0; cnt < val.m_data.m_value.object->size() - 1; ++cnt, ++i)
+                const std::size_t separators = val.m_data.m_value.object->size() - 1;
+                for (std::size_t cnt = 0; cnt < separators; ++cnt, ++i)
                 {
                     put_object_key(i->first, "\": ");
                     dump_element(i->second, new_indent, depth + 1);
@@ -192,7 +193,8 @@ class serializer
 
                 // first n-1 elements
                 auto i = val.m_data.m_value.object->cbegin();
-                for (std::size_t cnt = 0; cnt < val.m_data.m_value.object->size() - 1; ++cnt, ++i)
+                const std::size_t separators = val.m_data.m_value.object->size() - 1;
+                for (std::size_t cnt = 0; cnt < separators; ++cnt, ++i)
                 {
                     put_object_key(i->first, "\":");
                     dump_element(i->second, 0, depth + 1);
