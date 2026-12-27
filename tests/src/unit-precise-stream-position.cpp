@@ -23,6 +23,7 @@ using nlohmann::json;
 #include <algorithm>
 #include <cstddef>
 #include <sstream>
+#include <stdexcept>
 #include <streambuf>
 #include <string>
 #include <utility>
@@ -105,6 +106,46 @@ class chunked_streambuf : public std::streambuf
     std::string m_data;
     std::size_t m_pos = 0;
     std::size_t m_chunk_size;
+};
+
+// A streambuf without a get area that throws when it is asked for (peek) or
+// steps over (consume) the character at a given position.
+class throwing_streambuf : public std::streambuf
+{
+  public:
+    throwing_streambuf(std::string s, std::size_t peek_error, std::size_t consume_error)
+        : m_data(std::move(s)), m_peek_error(peek_error), m_consume_error(consume_error)
+    {}
+
+    std::size_t consumed() const
+    {
+        return m_pos;
+    }
+
+  protected:
+    int_type underflow() override
+    {
+        if (m_pos == m_peek_error)
+        {
+            throw std::runtime_error("peek error");
+        }
+        return m_pos < m_data.size() ? traits_type::to_int_type(m_data[m_pos]) : traits_type::eof();
+    }
+
+    int_type uflow() override
+    {
+        if (m_pos == m_consume_error)
+        {
+            throw std::runtime_error("consume error");
+        }
+        return m_pos < m_data.size() ? traits_type::to_int_type(m_data[m_pos++]) : traits_type::eof();
+    }
+
+  private:
+    std::string m_data;
+    std::size_t m_peek_error;
+    std::size_t m_consume_error;
+    std::size_t m_pos = 0;
 };
 
 // read the characters that are left in a stream
@@ -288,6 +329,37 @@ TEST_CASE("JSON_PRECISE_STREAM_POSITION")
         std::istringstream is2("1");
         is2.exceptions(std::ios::failbit | std::ios::badbit | std::ios::eofbit);
         CHECK_THROWS_AS(_ = json::parse(is2), std::ios_base::failure&);
+    }
+
+    SECTION("streambuf that throws")
+    {
+        const std::string input = "[1,2]";
+        const std::size_t never = 100;
+        json _;
+        for (std::size_t i = 0; i < input.size(); ++i)
+        {
+            CAPTURE(i)
+
+            // the exception reaches the caller, and no character is stepped
+            // over while it does
+            throwing_streambuf peek_buf(input, i, never);
+            std::istream peek_is(&peek_buf);
+            CHECK_THROWS_WITH_AS(_ = json::parse(peek_is), "peek error", std::runtime_error&);
+            CHECK(peek_buf.consumed() == i);
+
+            throwing_streambuf consume_buf(input, never, i);
+            std::istream consume_is(&consume_buf);
+            CHECK_THROWS_WITH_AS(_ = json::parse(consume_is), "consume error", std::runtime_error&);
+            CHECK(consume_buf.consumed() == i);
+        }
+
+        // the value is complete before its last character is stepped over
+        throwing_streambuf buf(input, never, input.size() - 1);
+        std::istream is(&buf);
+        json j;
+        is >> j;
+        CHECK(j == json({1, 2}));
+        CHECK(buf.consumed() == input.size() - 1);
     }
 
     SECTION("stream without a streambuf (issue #5646)")
