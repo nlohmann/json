@@ -383,18 +383,29 @@ done:
         window_stop stop = window_stop::after_value;
         bool in_object = states.back() == 0;
 
+        // The window ends with a comma or a bracket (see window_end()), so only
+        // after reading one of them can p be at the end: no other token contains
+        // one, or like a string, it looks for the end itself.
         for (;;)
         {
             // after a value
             mark = p;
             stop = window_stop::after_value;
-            p = skip_window_whitespace(p, e);
-            uchar c = current(p, e);
+            if (JSON_HEDLEY_UNLIKELY(p == e))
+            {
+                break;
+            }
+            p = skip_inner_whitespace(p, e);
+            uchar c = *p;
             if (JSON_HEDLEY_LIKELY(c == ','))
             {
                 p = skip_separator_whitespace(p + 1, e);
+                if (JSON_HEDLEY_UNLIKELY(p == e))
+                {
+                    break;
+                }
             }
-            else if (JSON_HEDLEY_LIKELY(c == (in_object ? '}' : ']')))
+            else if (JSON_HEDLEY_LIKELY(c == static_cast<uchar>(in_object ? '}' : ']')))
             {
                 ++p;
                 static_cast<void>(in_object ? sax->end_object() : sax->end_array());
@@ -422,26 +433,27 @@ done:
                 const uchar* token = p;
                 if (in_object)
                 {
-                    if (JSON_HEDLEY_UNLIKELY(current(p, e) != '"' || !string(p, true)))
+                    if (JSON_HEDLEY_UNLIKELY(*p != '"' || !string(p, true)))
                     {
                         return stop_window(mark, p, stop);
                     }
                     last_token = token;
                     mark = p;
                     stop = window_stop::name_separator;
-                    p = skip_window_whitespace(p, e);
-                    if (JSON_HEDLEY_UNLIKELY(current(p, e) != ':'))
+                    p = skip_inner_whitespace(p, e);
+                    if (JSON_HEDLEY_UNLIKELY(*p != ':'))
                     {
                         return stop_window(mark, p, stop);
                     }
                     ++p;
                     mark = p;
                     stop = window_stop::value;
-                    p = skip_separator_whitespace(p, e);
+                    // (a space is not the last character of the window)
+                    p = (*p == ' ' && p[1] > ' ') ? p + 1 : skip_inner_whitespace(p, e);
                     token = p;
                 }
 
-                c = current(p, e);
+                c = *p;
                 if (c == '{' || c == '[')
                 {
                     const bool is_object = c == '{';
@@ -453,7 +465,7 @@ done:
                     }
                     static_cast<void>(is_object ? sax->start_object(detail::unknown_size()) : sax->start_array(detail::unknown_size()));
                     p = q;
-                    if (next == (is_object ? '}' : ']'))
+                    if (next == static_cast<uchar>(is_object ? '}' : ']'))
                     {
                         ++p;
                         static_cast<void>(is_object ? sax->end_object() : sax->end_array());
@@ -485,11 +497,11 @@ done:
     }
 
     /// the end of the part of the window [first, last) that parse_window() can
-    /// read: a number at the end may go on behind the window, but without the
-    /// last characters that can be part of one, every number ends before the end
+    /// read: up to its last comma or bracket. This stops every number, and
+    /// spares a test for the end after the tokens that don't contain one.
     static const char* window_end(const char* first, const char* last) noexcept
     {
-        while (last != first && is_number_character(*(last - 1)))
+        while (last != first && !is_comma_or_bracket(*(last - 1)))
         {
             --last;
         }
@@ -560,9 +572,9 @@ done:
         return p != e ? *p : 0;
     }
 
-    static bool is_number_character(const char c) noexcept
+    static bool is_comma_or_bracket(const char c) noexcept
     {
-        return (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+' || c == 'e' || c == 'E';
+        return c == ',' || c == ']' || c == '}' || c == '[' || c == '{';
     }
 
     /// skip the spaces at p, 8 at a time (up to 7 may be left at the end)
@@ -609,6 +621,12 @@ done:
     JSON_HEDLEY_ALWAYS_INLINE const uchar* skip_window_whitespace(const uchar* p, const uchar* e) noexcept
     {
         return JSON_HEDLEY_UNLIKELY(current(p, e) <= ' ') ? skip_counted_whitespace(p, e) : p;
+    }
+
+    /// skip_window_whitespace() at p != e, where a comma or bracket follows
+    JSON_HEDLEY_ALWAYS_INLINE const uchar* skip_inner_whitespace(const uchar* p, const uchar* e) noexcept
+    {
+        return JSON_HEDLEY_UNLIKELY(*p <= ' ') ? skip_counted_whitespace(p, e) : p;
     }
 
     /// skip_window_whitespace() after a comma or colon, where a single space is common

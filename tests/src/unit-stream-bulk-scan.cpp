@@ -929,3 +929,43 @@ TEST_CASE("line and column of an error are the same for streams and strings")
     CHECK_THROWS_WITH_AS(_ = json::parse(stream), "[json.exception.parse_error.101] parse error at line 3, column 1: syntax error while parsing array - unexpected number literal; expected ']'", json::parse_error&);
 }
 #endif // !defined(JSON_NOEXCEPTION)
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("arrays and objects are the same for every size of the get area")
+{
+    // a get area may end anywhere: in or after a string that contains commas and
+    // brackets, in a number, between a key and its colon, or in whitespace
+    const std::vector<std::string> documents =
+    {
+        R"({"a": 1, "b": [1, 2.5, -3e2, [], {}, [ ], { }], "c,]}": {"d": "x, y] z}", "e": null},"f":true ,"g" : false})",
+        "{\n  \"id\": 123456789,\n  \"text\": \"a, \\\"b\\\" [c] {d}\",\n  \"list\": [\n    1,\n    2,\n\n    {\n      \"k\": \"v\"\n    }\n  ],\t\"z\":  0\r\n}\n",
+        R"([[1.25,2.5],[3.75,4],[[[]]],[[[5]]], "long string without any structure at all in it", [], 7])",
+        "[" + std::string(20, ' ') + "1 ," + std::string(20, ' ') + "2" + std::string(20, ' ') + "]" + std::string(9, ' '),
+        std::string(70, '[') + R"({"a":[1,2]})" + std::string(70, ']')
+    };
+    std::string mismatches;
+    const auto check = [&mismatches](const std::string & input)
+    {
+        const std::string expected = observe(input, 0, read_mode::extract);
+        for (std::size_t chunk_size = 16; chunk_size <= input.size() + 1; ++chunk_size)
+        {
+            if (observe(input, chunk_size, read_mode::extract) != expected)
+            {
+                mismatches.append("chunk size ").append(std::to_string(chunk_size)).append(": ").append(input).append("\n");
+            }
+        }
+    };
+
+    for (const auto& document : documents)
+    {
+        check(document);
+        for (std::size_t i = 1; i < document.size(); i += 3)
+        {
+            // cut off, and with a character that doesn't belong there
+            check(document.substr(0, i));
+            check(document.substr(0, i) + ",]:\"x"[i % 5] + document.substr(i));
+        }
+    }
+    CHECK(mismatches == "");
+}
+#endif // !defined(JSON_NOEXCEPTION)
