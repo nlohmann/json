@@ -3049,9 +3049,15 @@ public:
             // for every element, once per nesting level
             copy_structured(other);
         }
+        else if (JSON_HEDLEY_LIKELY(m_data.m_type == value_t::string))
+        {
+            m_data.m_value = *other.m_data.m_value.string;
+        }
         else
         {
-            copy_leaf_value(other, *this);
+            // only values that own memory get here
+            JSON_ASSERT(m_data.m_type == value_t::binary);
+            m_data.m_value = *other.m_data.m_value.binary;
         }
     }
 
