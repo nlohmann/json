@@ -599,10 +599,18 @@ class output_adapter_sink
     /// large enough for reserve() at any time
     static constexpr std::size_t buffer_size = 4 * max_reserve_size;
 
+    /// a buffer left uninitialized: only the first @ref used characters are ever
+    /// read, and zeroing it costs much of what writing a small value does (the
+    /// user-provided constructor keeps the `{}` below from zeroing it)
+    struct uninitialized_buffer : std::array<CharType, buffer_size>
+    {
+        uninitialized_buffer() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
+    };
+
     output_adapter_t<CharType> oa;
     /// number of characters of @ref buffer not yet passed on
     std::size_t used = 0;
-    std::array<CharType, buffer_size> buffer{};
+    uninitialized_buffer buffer{};
 };
 
 /// @brief whether std::basic_string<CharType> has a non-deprecated std::char_traits
