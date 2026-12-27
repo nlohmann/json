@@ -241,24 +241,7 @@ class binary_writer
 
             case value_t::number_float:
             {
-                if (std::isnan(j.m_data.m_value.number_float))
-                {
-                    // NaN is 0xf97e00 in CBOR
-                    oa.write_character(to_char_type(0xF9));
-                    oa.write_character(to_char_type(0x7E));
-                    oa.write_character(to_char_type(0x00));
-                }
-                else if (std::isinf(j.m_data.m_value.number_float))
-                {
-                    // Infinity is 0xf97c00, -Infinity is 0xf9fc00
-                    oa.write_character(to_char_type(0xf9));
-                    oa.write_character(j.m_data.m_value.number_float > 0 ? to_char_type(0x7C) : to_char_type(0xFC));
-                    oa.write_character(to_char_type(0x00));
-                }
-                else
-                {
-                    write_compact_float(j.m_data.m_value.number_float, to_char_type(0xFA), to_char_type(0xFB));
-                }
+                write_cbor_float(j.m_data.m_value.number_float);
                 break;
             }
 
@@ -360,26 +343,22 @@ class binary_writer
         else if (n <= (std::numeric_limits<std::uint8_t>::max)())
         {
             // uint 8
-            oa.write_character(to_char_type(0xCC));
-            write_number(static_cast<std::uint8_t>(n));
+            write_marked_number(to_char_type(0xCC), static_cast<std::uint8_t>(n));
         }
         else if (n <= (std::numeric_limits<std::uint16_t>::max)())
         {
             // uint 16
-            oa.write_character(to_char_type(0xCD));
-            write_number(static_cast<std::uint16_t>(n));
+            write_marked_number(to_char_type(0xCD), static_cast<std::uint16_t>(n));
         }
         else if (n <= (std::numeric_limits<std::uint32_t>::max)())
         {
             // uint 32
-            oa.write_character(to_char_type(0xCE));
-            write_number(static_cast<std::uint32_t>(n));
+            write_marked_number(to_char_type(0xCE), static_cast<std::uint32_t>(n));
         }
         else
         {
             // uint 64
-            oa.write_character(to_char_type(0xCF));
-            write_number(n);
+            write_marked_number(to_char_type(0xCF), n);
         }
     }
 
@@ -946,14 +925,12 @@ class binary_writer
         else if (n <= (std::numeric_limits<std::uint16_t>::max)())
         {
             // array 16, map 16
-            oa.write_character(to_char_type(marker_16));
-            write_number(static_cast<std::uint16_t>(n));
+            write_marked_number(to_char_type(marker_16), static_cast<std::uint16_t>(n));
         }
         else
         {
             // array 32, map 32
-            oa.write_character(to_char_type(marker_32));
-            write_number(static_cast<std::uint32_t>(n));
+            write_marked_number(to_char_type(marker_32), static_cast<std::uint32_t>(n));
         }
     }
 
@@ -2720,23 +2697,19 @@ class binary_writer
         }
         else if (argument <= (std::numeric_limits<std::uint8_t>::max)())
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x18)));
-            write_number(static_cast<std::uint8_t>(argument));
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x18)), static_cast<std::uint8_t>(argument));
         }
         else if (argument <= (std::numeric_limits<std::uint16_t>::max)())
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x19)));
-            write_number(static_cast<std::uint16_t>(argument));
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x19)), static_cast<std::uint16_t>(argument));
         }
         else if (argument <= (std::numeric_limits<std::uint32_t>::max)())
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x1A)));
-            write_number(static_cast<std::uint32_t>(argument));
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x1A)), static_cast<std::uint32_t>(argument));
         }
         else
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x1B)));
-            write_number(argument);
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x1B)), argument);
         }
     }
 
@@ -3009,6 +2982,13 @@ class binary_writer
     void write_cbor_integer(const BasicJsonType& j, std::true_type /*fits_64_bits*/)
     {
         oa.commit(encode_cbor_integer(oa.reserve(integer_encoding_space), j));
+    }
+
+    /// write a float as CBOR, into space reserved from the sink
+    JSON_HEDLEY_NEVER_INLINE
+    void write_cbor_float(const number_float_t n)
+    {
+        oa.commit(encode_cbor_float(oa.reserve(integer_encoding_space), n));
     }
 
     /// write a number_integer or number_unsigned value of a number type wider
@@ -5142,13 +5122,11 @@ class binary_writer
     {
         if (value < (std::numeric_limits<std::int32_t>::min)() || value > (std::numeric_limits<std::int32_t>::max)())
         {
-            oa.write_character(to_char_type(0x8D));
-            write_number(value);
+            write_marked_number(to_char_type(0x8D), value);
         }
         else if (value < -33818506 || value > 67637031)
         {
-            oa.write_character(to_char_type(0x8C));
-            write_number(static_cast<std::int32_t>(value));
+            write_marked_number(to_char_type(0x8C), static_cast<std::int32_t>(value));
         }
         else if (value <= -264075)
         {
@@ -5314,6 +5292,17 @@ class binary_writer
         oa.write_characters(vec.data(), sizeof(NumberType));
     }
 
+    /// write @a marker and then @a n in network order, with one check for
+    /// space in the sink instead of one for each
+    template<typename NumberType>
+    void write_marked_number(const CharType marker, const NumberType n)
+    {
+        CharType* const out = oa.reserve(1 + sizeof(NumberType));
+        *out = marker;
+        store_number(out + 1, n, false);
+        oa.commit(1 + sizeof(NumberType));
+    }
+
     /// whether @a n is written as a float32 by @ref write_compact_float
     static bool fits_float32(const number_float_t n) noexcept
     {
@@ -5384,16 +5373,7 @@ class binary_writer
     /// no longer needs to be passed in.
     void write_compact_float(const number_float_t n, const CharType float32_marker, const CharType float64_marker)
     {
-        if (fits_float32(n))
-        {
-            oa.write_character(float32_marker);
-            write_number(static_cast<float>(n));
-        }
-        else
-        {
-            oa.write_character(float64_marker);
-            write_number(n);
-        }
+        oa.commit(encode_compact_float(oa.reserve(integer_encoding_space), n, float32_marker, float64_marker));
     }
 
   public:
