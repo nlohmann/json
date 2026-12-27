@@ -84,6 +84,7 @@ class serializer
         , number_buffer() // NOLINT(readability-redundant-member-init)
         , string_buffer() // NOLINT(readability-redundant-member-init)
         , indent_char(ichar)
+        , indent_word(0x0101010101010101ull * static_cast<unsigned char>(ichar))
         , pretty_print(pretty_print_)
         , ensure_ascii(ensure_ascii_)
         , indent_step(indent_step_)
@@ -1381,7 +1382,7 @@ class serializer
         {
             return false;
         }
-        const std::uint64_t word = 0x0101010101010101ull * static_cast<unsigned char>(indent_char);
+        const std::uint64_t word = indent_word;
         char* const d = write_buffer.data() + pos;
         std::memcpy(d, s, length);
         std::memcpy(d + length, &word, sizeof(word));
@@ -2140,6 +2141,9 @@ class serializer
 
     /// the indentation character
     const char indent_char;
+
+    /// eight indentation characters, see put_short_literal_indent()
+    const std::uint64_t indent_word;
 
     /// whether to pretty-print the output
     const bool pretty_print;
