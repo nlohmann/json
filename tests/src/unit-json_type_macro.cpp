@@ -335,9 +335,9 @@ NLOHMANN_JSON_TYPE(NewManyDefaults, options(defaults), (m0, "b"), (m1, ""), (m2,
 
 // keys that are no literals (a pointer and a string) between literals
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 11
-constexpr const char* pointer_key = "ab";
+    constexpr const char* pointer_key = "ab";
 #else
-const char* const pointer_key = "ab";
+    const char* const pointer_key = "ab";
 #endif
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 11
 // this compiler accepts constant keys only
