@@ -5717,15 +5717,22 @@ public:
         if constexpr (std::is_same<object_t, standard_object_t>::value
                       && std::allocator_traits<typename standard_object_t::allocator_type>::is_always_equal::value)
         {
+            // (only for a new key: taking a node out of its tree costs more
+            // than moving a value)
             const auto member = it.m_it.object_iterator;
             object_t& source = *it.m_object->m_data.m_value.object;
+            object_t& target = *m_data.m_value.object;
             ++it;
-            auto result = m_data.m_value.object->insert(source.extract(member));
-            if (!result.inserted)
+            auto position = target.lower_bound(member->first);
+            if (position != target.end() && !target.key_comp()(member->first, position->first))
             {
-                result.position->second = std::move(result.node.mapped());
+                position->second = std::move(member->second);
             }
-            set_parent_at(result.position->second);
+            else
+            {
+                position = target.insert(position, source.extract(member));
+            }
+            set_parent_at(position->second);
         }
         else
 #endif
