@@ -307,6 +307,15 @@ inline std::uint64_t swar_not_plain(const std::uint64_t v) noexcept
     return ((f - 0x2121212121212121ull) | (b - ones) | v | (v + ones)) & 0x8080808080808080ull;
 }
 
+/// the same for four bytes, whose constants are immediate operands
+inline std::uint32_t swar_not_plain(const std::uint32_t v) noexcept
+{
+    constexpr std::uint32_t ones = 0x01010101u;
+    const std::uint32_t f = v ^ 0x02020202u;
+    const std::uint32_t b = v ^ 0x5C5C5C5Cu; // '\\'
+    return ((f - 0x21212121u) | (b - ones) | (v + ones)) & 0x80808080u;
+}
+
 template<typename WordType>
 inline WordType load_word(const char* p) noexcept
 {
@@ -457,9 +466,9 @@ JSON_HEDLEY_ALWAYS_INLINE bool copy_plain_short(char* d, const char* p, const st
     {
         const auto a = load_word<std::uint32_t>(p);
         const auto b = load_word<std::uint32_t>(p + n - 4);
-        // the bytes above the string are filled with a plain character
-        const std::uint64_t w = a | (static_cast<std::uint64_t>(b) << (8 * (n - 4)))
-                                | (0x4141414141414141ull << (8 * n));
+        // side by side, the bytes in the middle twice: no shift by a length
+        // known only at run time, and nothing to fill
+        const std::uint64_t w = a | (static_cast<std::uint64_t>(b) << 32u);
         if (swar_not_plain(w) != 0)
         {
             return false;
@@ -471,8 +480,7 @@ JSON_HEDLEY_ALWAYS_INLINE bool copy_plain_short(char* d, const char* p, const st
     {
         const auto a = load_word<std::uint16_t>(p);
         const auto b = load_word<std::uint16_t>(p + n - 2);
-        const std::uint64_t w = a | (static_cast<std::uint64_t>(b) << (8 * (n - 2)))
-                                | (0x4141414141414141ull << (8 * n));
+        const std::uint32_t w = a | (static_cast<std::uint32_t>(b) << 16u);
         if (swar_not_plain(w) != 0)
         {
             return false;
@@ -482,7 +490,8 @@ JSON_HEDLEY_ALWAYS_INLINE bool copy_plain_short(char* d, const char* p, const st
     }
     else if (n == 1)
     {
-        const std::uint64_t w = static_cast<std::uint64_t>(static_cast<unsigned char>(p[0])) | (0x4141414141414141ull << 8u);
+        // the bytes above the string are filled with a plain character
+        const std::uint32_t w = static_cast<std::uint32_t>(static_cast<unsigned char>(p[0])) | 0x41414100u;
         if (swar_not_plain(w) != 0)
         {
             return false;
