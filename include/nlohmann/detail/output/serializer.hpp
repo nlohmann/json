@@ -701,12 +701,7 @@ class serializer
 
             if (!binary.empty())
             {
-                for (auto i = binary.cbegin(); i != binary.cend() - 1; ++i)
-                {
-                    dump_byte(*i);
-                    put_literal(", ");
-                }
-                dump_byte(binary.back());
+                dump_bytes(binary, ", ", is_plain_byte<typename std::decay<decltype(binary.back())>::type> {});
             }
 
             put_literal_indent("],\n", new_indent);
@@ -729,12 +724,7 @@ class serializer
 
             if (!binary.empty())
             {
-                for (auto i = binary.cbegin(); i != binary.cend() - 1; ++i)
-                {
-                    dump_byte(*i);
-                    put_separator();
-                }
-                dump_byte(binary.back());
+                dump_bytes(binary, ",", is_plain_byte<typename std::decay<decltype(binary.back())>::type> {});
             }
 
             put_literal("],\"subtype\":");
@@ -1657,6 +1647,52 @@ class serializer
         return false;
     }
 
+    template<typename ByteType>
+    using is_plain_byte = std::integral_constant < bool,
+          std::is_unsigned<ByteType>::value && sizeof(ByteType) == 1
+          && !std::is_same<ByteType, bool>::value >;
+
+    /*!
+    @brief dump the bytes of a binary value that is not empty, with @a separator between them
+
+    The write position is a local variable here: as a member, it would be
+    stored and loaded again for every byte and every separator, since a write
+    to the buffer could change it for all the compiler knows.
+    */
+    template<typename Binary, std::size_t N>
+    void dump_bytes(const Binary& binary, const char (&separator)[N], std::true_type /*is_plain_byte*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        constexpr std::size_t separator_length = N - 1;
+        std::size_t pos = write_buffer_pos;
+        for (auto i = binary.cbegin(); i != binary.cend() - 1; ++i)
+        {
+            const auto& text = byte_texts()[static_cast<std::size_t>(*i)]; // (see dump_byte())
+            if (JSON_HEDLEY_UNLIKELY(pos + text.size() + separator_length > write_buffer.size()))
+            {
+                write_buffer_pos = pos;
+                flush();
+                pos = write_buffer_pos;
+            }
+            std::memcpy(write_buffer.data() + pos, text.data(), text.size());
+            pos += static_cast<std::size_t>(text[3]);
+            std::memcpy(write_buffer.data() + pos, separator, separator_length);
+            pos += separator_length;
+        }
+        write_buffer_pos = pos;
+        dump_byte(binary.back());
+    }
+
+    template<typename Binary, std::size_t N>
+    void dump_bytes(const Binary& binary, const char (&separator)[N], std::false_type /*is_plain_byte*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        for (auto i = binary.cbegin(); i != binary.cend() - 1; ++i)
+        {
+            dump_byte(*i);
+            put_literal(separator);
+        }
+        dump_byte(binary.back());
+    }
+
     /*!
     @brief write the decimal representation of the byte @a value
 
@@ -1673,9 +1709,7 @@ class serializer
     template<typename ByteType>
     void dump_byte(const ByteType value)
     {
-        dump_byte(value, std::integral_constant < bool,
-                  std::is_unsigned<ByteType>::value && sizeof(ByteType) == 1
-                  && !std::is_same<ByteType, bool>::value > {});
+        dump_byte(value, is_plain_byte<ByteType> {});
     }
 
     template<typename ByteType>
