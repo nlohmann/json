@@ -24,6 +24,7 @@
 #include <nlohmann/json.hpp>
 using nlohmann::json;
 
+#include <algorithm>
 #include <deque>
 #include <forward_list>
 #include <list>
@@ -511,6 +512,60 @@ NLOHMANN_JSON_SERIALIZE_ENUM(TaskState,
     {TS_RUNNING, "running"},
     {TS_COMPLETED, "completed"},
 })
+
+TEST_CASE("pairs, tuples and maps from arrays that are too short, unsorted, or repeat keys")
+{
+    // the keys of a std::map are inserted at its end, if they belong there
+    std::vector<std::pair<int, int>> members;
+    members.reserve(64);
+    for (int i = 0; i < 64; ++i)
+    {
+        members.emplace_back((i * 37) % 23, i);
+    }
+    const auto check = [](const std::vector<std::pair<int, int>>& pairs)
+    {
+        std::map<int, int> sorted;
+        std::unordered_map<int, int> hashed;
+        for (const auto& pair : pairs)
+        {
+            // the first value of a key stays
+            sorted.emplace(pair.first, pair.second);
+            hashed.emplace(pair.first, pair.second);
+        }
+        const json j = pairs;
+        CHECK((j.get<std::map<int, int>>() == sorted));
+        CHECK((j.get<std::unordered_map<int, int>>() == hashed));
+        CHECK((j.get<std::vector<std::pair<int, int>>>() == pairs));
+        std::map<int, int> target = {{-1, -1}, {100, 100}};
+        j.get_to(target);
+        CHECK((target == sorted));
+    };
+    check(members);
+    std::sort(members.begin(), members.end());
+    check(members);
+    std::reverse(members.begin(), members.end());
+    check(members);
+    check({});
+
+    using pair_t = std::pair<int, std::string>;
+    using map_t = std::map<int, std::string>;
+    using unordered_map_t = std::unordered_map<int, std::string>;
+    CHECK(json({1, "a", 2}).get<pair_t>() == pair_t(1, "a"));
+    CHECK((json({1, "a", 2}).get<std::tuple<int, std::string>>() == std::make_tuple(1, std::string("a"))));
+#if !defined(JSON_NOEXCEPTION) && !JSON_DIAGNOSTICS && !JSON_DIAGNOSTIC_POSITIONS
+    CHECK_THROWS_WITH_AS(json::array().get<pair_t>(), "[json.exception.out_of_range.401] array index 0 is out of range", json::out_of_range&);
+    CHECK_THROWS_WITH_AS(json({1}).get<pair_t>(), "[json.exception.out_of_range.401] array index 1 is out of range", json::out_of_range&);
+    CHECK_THROWS_WITH_AS(json({1}).get<std::vector<pair_t>>(), "[json.exception.type_error.302] type must be array, but is number", json::type_error&);
+    CHECK_THROWS_WITH_AS((json({1, "a"}).get<std::tuple<int, std::string, int>>()), "[json.exception.out_of_range.401] array index 2 is out of range", json::out_of_range&);
+    const json short_member = json::array({json::array({1, "a"}), json::array({2})});
+    CHECK_THROWS_WITH_AS(short_member.get<map_t>(), "[json.exception.out_of_range.401] array index 1 is out of range", json::out_of_range&);
+    CHECK_THROWS_WITH_AS(short_member.get<unordered_map_t>(), "[json.exception.out_of_range.401] array index 1 is out of range", json::out_of_range&);
+    const json empty_member = json::array({json::array()});
+    CHECK_THROWS_AS(empty_member.get<map_t>(), json::out_of_range&); // index 0 or 1: the order of evaluation is unspecified
+    const json wrong_type = json::array({json::array({1, 2})});
+    CHECK_THROWS_WITH_AS(wrong_type.get<map_t>(), "[json.exception.type_error.302] type must be string, but is number", json::type_error&);
+#endif
+}
 
 TEST_CASE("JSON to enum mapping")
 {
