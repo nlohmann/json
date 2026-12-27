@@ -18,7 +18,6 @@ using nlohmann::json_document;
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <list>
 #include <map>
 #include <sstream>
@@ -53,12 +52,14 @@ class rounding_mode_guard
     bool ok;
 };
 
-template<typename T>
-std::uint64_t bits(T value)
+std::uint64_t bits(double value)
 {
-    std::uint64_t result = 0;
-    std::memcpy(&result, &value, sizeof(value));
-    return result;
+    return nlohmann::detail::bit_cast<std::uint64_t>(value);
+}
+
+std::uint64_t bits(float value)
+{
+    return nlohmann::detail::bit_cast<std::uint32_t>(value);
 }
 
 // the values of a token through every input path of the parsers
@@ -83,12 +84,14 @@ std::uint64_t view_bits(const std::string& token)
     return bits(d.root()[0].get<double>());
 }
 
-constexpr std::array<const char*, 19> tokens =
+constexpr std::array<const char*, 20> tokens =
 {
     {
         // Clinger's fast path: at most 15 digits, small exponents
         "0.3", "0.1", "-0.1", "123.456", "2.5", "1e22", "1e-22", "-1e-22", "3.14159", "9007199254740991.0",
         "0.0", "-0.0", "1.0",
+        // Exercises decimal_to_float when dumping a view.
+        "123456789012345.6",
         // Eisel-Lemire, with and without truncated digits
         "0.30000000000000000", "1e23", "4.9e-324", "2.2250738585072014e-308", "1.7976931348623157e308",
         "0.1000000000000000055511151231257827021181583404541015625"
@@ -122,6 +125,8 @@ TEST_CASE("float parsing does not depend on the rounding mode")
         const std::uint64_t expected_view = view_bits(token);
         CHECK(expected_view == expected_double[0]);
         const std::string expected_dump = json::parse(token).dump();
+        const auto doc = json_document::parse(token);
+        const std::string expected_view_dump = doc.root().dump();
 
         for (const int mode : modes)
         {
@@ -138,6 +143,7 @@ TEST_CASE("float parsing does not depend on the rounding mode")
             }
             CHECK(view_bits(token) == expected_view);
             CHECK(json::parse(token).dump() == expected_dump);
+            CHECK(doc.root().dump() == expected_view_dump);
         }
     }
 

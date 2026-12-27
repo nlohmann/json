@@ -90,7 +90,7 @@ flowchart TD
     - The number types can be changed, see [Template number types](#template-number-types). 
     - The library converts integers and floating-point numbers itself, independent of the locale. It rounds
       binary32 and binary64 values to nearest, ties to even, regardless of the rounding mode set before parsing.
-      Keep the mode unchanged during a parse. Reading a number from a JSON view uses the same rounding rule.
+      Keep the mode unchanged during a parse. Reading a floating-point number from a JSON view uses the same rounding rule.
       Only a `#!c long double` that is not IEEE 754 binary64
       (e.g., the 80-bit x87 format) is converted with `#!cpp std::from_chars` where available, or else with
       [`std::strtold`](https://en.cppreference.com/w/cpp/string/byte/strtof). For that call, the library temporarily

@@ -11,7 +11,6 @@
 
 #include <algorithm> // any_of
 #include <array> // array
-#include <cfenv> // fegetround, FE_TONEAREST
 #include <cfloat> // FLT_EVAL_METHOD
 #include <clocale> // localeconv
 #include <cstddef> // size_t
@@ -822,15 +821,15 @@ inline float exact_power_of_ten(std::int64_t n, float /*tag*/) noexcept
     return powers[static_cast<std::size_t>(n)];
 }
 
-/// Clinger's fast path relies on the hardware rounding to nearest. If the
-/// mode is unknown or directed, use the integer conversion instead.
-inline bool rounds_to_nearest() noexcept
+/// Clinger's fast path needs round-to-nearest. Probe the arithmetic itself:
+/// on x86 the x87 and SSE rounding modes can differ. As in fast_float, both
+/// 1 - m and 1 + m round to 1 only in round-to-nearest mode. The volatile
+/// load prevents the compiler from folding the two expressions to constants.
+JSON_HEDLEY_ALWAYS_INLINE bool rounds_to_nearest() noexcept
 {
-#ifdef FE_TONEAREST
-    return std::fegetround() == FE_TONEAREST;
-#else
-    return false;
-#endif
+    static const volatile float smallest_normal = (std::numeric_limits<float>::min)();
+    const float m = smallest_normal;
+    return !(1.0f - m < 1.0f + m);
 }
 
 /*!
