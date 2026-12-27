@@ -346,6 +346,7 @@ class c_string_key
 #endif
 
     explicit c_string_key(const char* s) noexcept
+    // flawfinder: ignore (a key passed as C string is null-terminated)
         : text(s), size(s != nullptr ? std::strlen(s) : 0), word(first_word(s, size))
     {}
 

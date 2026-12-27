@@ -3737,6 +3737,7 @@ public:
     /// a null pointer gets a size that is too large to be copied
     static std::size_t member_name_size(const char* key) noexcept
     {
+        // flawfinder: ignore (a key passed as C string is null-terminated)
         return key != nullptr ? std::strlen(key) : static_cast<std::size_t>(-1);
     }
 
