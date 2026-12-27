@@ -9,6 +9,11 @@
 #include "doctest_compatibility.h"
 
 #include <nlohmann/json.hpp>
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
 #ifdef JSON_TEST_NO_GLOBAL_UDLS
     using namespace nlohmann::literals; // NOLINT(google-build-using-namespace)
 #endif
@@ -1942,6 +1947,93 @@ TEST_CASE_TEMPLATE("element access 2 (additional value() tests)", Json, nlohmann
             CHECK_THROWS_WITH_AS(Json().template value<string_t>(key, str), "[json.exception.type_error.306] cannot use value() with null", typename Json::type_error&);
         }
 #endif
+    }
+}
+
+TEST_CASE_TEMPLATE("lookups with C strings find the same members as a search by hand", Json, nlohmann::json, nlohmann::ordered_json)
+{
+    // libstdc++ (C++14): the keys are compared by their first eight bytes as one
+    // word, then by the rest, then by their lengths. So: keys of every length
+    // around 4 and 8 that share a prefix, are prefixes of each other, end with
+    // or contain NUL bytes, or have bytes above 0x7F.
+    std::vector<std::string> keys = {""};
+    for (std::size_t length = 1; length <= 19; ++length)
+    {
+        const std::string prefix(length - 1, 'k');
+        for (const char last :
+                {
+                    '\0', '\x01', 'a', 'k', 'z', '\x7F', '\x80', '\xFF'
+                })
+        {
+            keys.push_back(prefix + last);
+            if (length > 1)
+            {
+                keys.push_back(last + prefix); // differs in the first byte
+            }
+        }
+    }
+
+    const auto find_by_hand = [](const Json & j, const std::string & key) -> typename Json::const_iterator
+    {
+        typename Json::const_iterator it = j.begin();
+        while (it != j.end() && it.key() != key)
+        {
+            ++it;
+        }
+        return it;
+    };
+
+    // objects with all keys, with every other key, with three, and with none
+    for (const std::size_t step :
+            {
+                std::size_t{1}, std::size_t{2}, std::size_t{100}, keys.size() + 1
+            })
+    {
+        CAPTURE(step)
+        Json j = Json::object();
+        for (std::size_t i = step > keys.size() ? keys.size() : 0; i < keys.size(); i += step)
+        {
+            j[keys[i]] = i;
+        }
+        const Json& cj = j;
+
+        std::size_t found = 0;
+        std::size_t mismatches = 0;
+        std::string first_mismatch;
+        for (const auto& key : keys)
+        {
+            // a C string ends at the first NUL byte; in a block of exactly its size
+            const std::string text = key.c_str(); // NOLINT(readability-redundant-string-cstr)
+            std::vector<char> buffer(text.begin(), text.end());
+            buffer.push_back('\0');
+            const char* const c = buffer.data();
+            char* const m = buffer.data();
+
+            const auto expected = find_by_hand(cj, text);
+            const bool exists = expected != cj.end();
+            const int number = exists ? expected->template get<int>() : -1;
+            found += exists ? 1u : 0u;
+            bool same = cj.find(c) == expected && cj.find(m) == expected && j.find(c) == expected
+                        && cj.contains(c) == exists && cj.contains(m) == exists
+                        && cj.value(c, -1) == number && cj.value(m, -1) == number;
+            if (exists)
+            {
+                same = same && &cj[c] == &*expected && &cj[m] == &*expected && &cj.at(c) == &*expected && &j.at(m) == &*expected;
+            }
+#if !defined(JSON_NOEXCEPTION)
+            else
+            {
+                CHECK_THROWS_AS(cj.at(c), typename Json::out_of_range&);
+            }
+#endif
+            if (!same && mismatches++ == 0)
+            {
+                first_mismatch = text;
+            }
+        }
+        CAPTURE(first_mismatch)
+        CHECK(mismatches == 0);
+        CHECK((found > 0) == !j.empty());
     }
 }
 

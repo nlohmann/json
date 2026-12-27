@@ -3670,8 +3670,31 @@ public:
     static auto object_lookup(Self& j, KeyType&& key)
     -> decltype(j.m_data.m_value.object->find(lookup_key(std::forward<KeyType>(key))))
     {
+#if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup)
+        // C strings are searched for by words in the default object type; with
+        // libc++, searching for a C string is slower than for a key
+        using key_decay_t = typename std::decay<KeyType>::type;
+        return j.m_data.m_value.object->find(search_key(lookup_key(std::forward<KeyType>(key)), std::integral_constant < bool,
+                                             (std::is_same<key_decay_t, const char*>::value || std::is_same<key_decay_t, char*>::value)
+                                             && std::is_same<StringType, std::string>::value
+                                             && std::is_same<object_t, standard_object_t>::value > {}));
+#else
         return j.m_data.m_value.object->find(lookup_key(std::forward<KeyType>(key)));
+#endif
     }
+
+#if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup)
+    static detail::c_string_key search_key(const char* key, std::true_type /*C string*/) noexcept
+    {
+        return detail::c_string_key(key);
+    }
+
+    template<typename KeyType>
+    static KeyType && search_key(KeyType && key, std::false_type /*other key*/) noexcept
+    {
+        return std::forward<KeyType>(key);
+    }
+#endif
 
     /// @brief checked object element access used by the at() overloads taking a key
     /// @throw type_error.304 if @a j is not an object
@@ -3762,6 +3785,33 @@ public:
         m_data.m_value.object = object;
         m_data.m_type = value_t::object;
     }
+
+#if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup)
+    /// @brief const operator[] for a C string, searching for it without building a key
+    const_reference subscript_c_string(const char* key, std::true_type /*search directly*/) const
+    {
+        if (JSON_HEDLEY_LIKELY(is_object() && key != nullptr))
+        {
+            const auto it = object_lookup(*this, key);
+            JSON_ASSERT(it != m_data.m_value.object->end());
+            return it->second;
+        }
+
+        return subscript_c_string_error(key);
+    }
+
+    template<typename T>
+    const_reference subscript_c_string(T* key, std::false_type /*build a key*/) const
+    {
+        return operator[](typename object_t::key_type(key));
+    }
+
+    /// @brief reports a null pointer or a wrong type like operator[] with a key
+    JSON_HEDLEY_NEVER_INLINE const_reference subscript_c_string_error(const char* key) const
+    {
+        return operator[](typename object_t::key_type(key));
+    }
+#endif
 
     /// @brief throws because operator[] is not supported for the type of this value
     /// @param[in] argument  the kind of the operator's argument, "numeric" or "string"
@@ -3940,7 +3990,16 @@ public:
     template<typename T>
     const_reference operator[](T* key) const
     {
+#if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup)
+        // a std::map with std::less<> can be searched without building a key;
+        // with libc++, building the key is faster
+        return subscript_c_string(key, std::integral_constant < bool,
+                                  std::is_same<typename std::remove_const<T>::type, char>::value
+                                  && std::is_same<StringType, std::string>::value
+                                  && std::is_same<object_t, standard_object_t>::value > {});
+#else
         return operator[](typename object_t::key_type(key));
+#endif
     }
 
     /// @brief access specified object element
