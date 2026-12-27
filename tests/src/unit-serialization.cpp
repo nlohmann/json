@@ -2055,9 +2055,93 @@ TEST_CASE("non-ASCII characters are escaped straight into the write buffer")
                 CHECK(j.dump(-1, ' ', true, json::error_handler_t::ignore) == escaped("\"@u00e4 ") + after + "\"");
                 CHECK(j.dump(-1, ' ', true, json::error_handler_t::keep) == escaped("\"@u00e4 ") + bad + after + "\""); // NOLINT(performance-inefficient-string-concatenation)
 #if !defined(JSON_NOEXCEPTION)
-                CHECK_THROWS_AS(j.dump(-1, ' ', true), json::type_error&);
+                CHECK_THROWS_AS(replaced = j.dump(-1, ' ', true), json::type_error&);
 #endif
             }
         }
+    }
+}
+
+namespace
+{
+/// @a open, the elements on lines of their own, indented by @a depth + 1
+/// steps, and @a close
+std::string indented_block(const char open, const std::vector<std::string>& elements, const char close,
+                           const std::size_t depth, const std::size_t step, const char fill)
+{
+    std::string result(1, open);
+    for (std::size_t i = 0; i < elements.size(); ++i)
+    {
+        result += i == 0 ? "\n" : ",\n";
+        result += std::string((depth + 1) * step, fill) + elements[i];
+    }
+    result += '\n' + std::string(depth * step, fill) + close;
+    return result;
+}
+} // namespace
+
+TEST_CASE("indentation widths around the size of the fixed-size copy")
+{
+    // up to 32 characters of indentation are copied as a block, more are not;
+    // the fill character must be used by both
+    json j = json::array();
+    for (int i = 0; i < 40; ++i)
+    {
+        j.push_back({{"a", {i, "x", {true, nullptr}, json::object()}}});
+    }
+    for (const std::size_t step :
+            {
+                std::size_t{0}, std::size_t{1}, std::size_t{31}, std::size_t{32}, std::size_t{33}, std::size_t{64}
+            })
+    {
+        for (const char fill :
+                {
+                    '\t', '.'
+                })
+        {
+            CAPTURE(step)
+            CAPTURE(fill)
+            std::vector<std::string> elements;
+            for (int i = 0; i < 40; ++i)
+            {
+                const std::string inner = indented_block('[', {"true", "null"}, ']', 3, step, fill);
+                const std::string list = indented_block('[', {std::to_string(i), "\"x\"", inner, "{}"}, ']', 2, step, fill);
+                elements.push_back(indented_block('{', {"\"a\": " + list}, '}', 1, step, fill));
+            }
+            CHECK((j.dump(static_cast<int>(step), fill) == indented_block('[', elements, ']', 0, step, fill)));
+        }
+    }
+}
+
+TEST_CASE("containers with several elements nested past the bound of the descent")
+{
+    // every level has a value before and after the nested one
+    for (const std::size_t depth :
+            {
+                std::size_t{127}, std::size_t{128}, std::size_t{129}, std::size_t{200}
+            })
+    {
+        CAPTURE(depth)
+        json j = 7;
+        std::string compact = "7";
+        std::string pretty = "7";
+        for (std::size_t i = depth; i > 0; --i)
+        {
+            const std::size_t level = i - 1;
+            if (i % 3 == 0)
+            {
+                j = json({{"a", false}, {"k", std::move(j)}, {"z", "s"}});
+                compact = R"({"a":false,"k":)" + compact + R"(,"z":"s"})"; // NOLINT(performance-inefficient-string-concatenation)
+                pretty = indented_block('{', {"\"a\": false", "\"k\": " + pretty, R"("z": "s")"}, '}', level, 1, ' '); // NOLINT(performance-inefficient-string-concatenation)
+            }
+            else
+            {
+                j = json::array({nullptr, std::move(j), 12});
+                compact = "[null," + compact + ",12]"; // NOLINT(performance-inefficient-string-concatenation)
+                pretty = indented_block('[', {"null", pretty, "12"}, ']', level, 1, ' ');
+            }
+        }
+        CHECK((j.dump() == compact));
+        CHECK((j.dump(1) == pretty));
     }
 }
