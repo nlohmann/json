@@ -1154,6 +1154,55 @@ void sweep_allocations_of(const Make& make)
 }
 } // namespace
 
+namespace
+{
+// each value of a repeated key replaces one of another kind, which is destroyed
+// while parsing goes on: strings, arrays, objects, and nested repeated keys;
+// with fillers, the object has many members when the keys repeat
+template<class BasicJsonType>
+void sweep_parse_of_repeated_keys(const std::size_t fillers)
+{
+    CAPTURE(fillers)
+    const std::string s = "\"a string that does not fit into the small string buffer\"";
+    std::string text = "{\"a\":" + s + ",\"b\":[1,[2," + s + R"(]],"c":{"x":{"y":)" + s + "}},\"d\":1";
+    for (std::size_t i = 0; i < fillers; ++i)
+    {
+        text += ",\"f" + std::to_string(i) + "\":0";
+    }
+    text += ",\"a\":[" + s + "],\"b\":" + s + R"(,"c":[{},{"k":)" + s + R"(,"k":{"k":[]},"k":)" + s + "}]"
+            ",\"d\":{\"d\":[],\"d\":{}},\"a\":{\"a\":" + s + R"(,"a":[[]]},"b":2})";
+
+    // a pointer range is read by the contiguous parser
+    const BasicJsonType expected = BasicJsonType::parse(text.data(), text.data() + text.size());
+    CHECK(expected.size() == 4 + fillers);
+    CHECK(expected["b"] == 2);
+    CHECK(expected["a"]["a"].is_array());
+
+    sweep_allocations_of<BasicJsonType>([&]
+    {
+        return BasicJsonType::parse(text.data(), text.data() + text.size());
+    });
+}
+} // namespace
+
+TEST_CASE("parse() of repeated keys survives a failing allocation at every point")
+{
+    using sweep_json = nlohmann::json::with_allocator_t<sweep_allocator>;
+    using sweep_ordered_json = nlohmann::ordered_json::with_allocator_t<sweep_allocator>;
+
+    SECTION("json")
+    {
+        sweep_parse_of_repeated_keys<sweep_json>(0);
+        sweep_parse_of_repeated_keys<sweep_json>(70);
+    }
+
+    SECTION("ordered_json")
+    {
+        sweep_parse_of_repeated_keys<sweep_ordered_json>(0);
+        sweep_parse_of_repeated_keys<sweep_ordered_json>(70);
+    }
+}
+
 TEST_CASE("parse() survives a failing allocation at every point (#5985)")
 {
     // strings beyond the small string buffer, nested objects and arrays
