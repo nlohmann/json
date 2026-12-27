@@ -1155,6 +1155,12 @@ TEST_CASE("read an object into a map of another basic_json specialization")
                              "[json.exception.type_error.302] type must be object, but is array", ordered_json::type_error&);
         CHECK_THROWS_WITH_AS(json(array).get<map_type>(),
                              "[json.exception.type_error.302] type must be object, but is array", json::type_error&);
+
+        // an empty array is not an empty object
+        CHECK_THROWS_WITH_AS(ordered_json::array().get<map_type>(),
+                             "[json.exception.type_error.302] type must be object, but is array", ordered_json::type_error&);
+        CHECK_THROWS_WITH_AS(json::array().get<map_type>(),
+                             "[json.exception.type_error.302] type must be object, but is array", json::type_error&);
     }
 
     SECTION("arrays of pairs are still read into the types that are written as such")
