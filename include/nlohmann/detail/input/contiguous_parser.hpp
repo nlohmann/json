@@ -1314,6 +1314,14 @@ bool parse_contiguous(InputAdapterType& adapter, BasicJsonType& result, const bo
             return true;
         }
     }
+    if (!allow_exceptions)
+    {
+        // nobody sees the message, so the default parser need not read the
+        // input again: it rejects it as well (accept_contiguous() relies on it)
+        JSON_ASSERT(report_contiguous_error<BasicJsonType>(adapter, false));
+        result = BasicJsonType(value_t::discarded);
+        return true;
+    }
     // (what was read up to the error)
     result = BasicJsonType();
     if (report_contiguous_error<BasicJsonType>(adapter, allow_exceptions))
