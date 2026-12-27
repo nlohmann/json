@@ -578,12 +578,13 @@ class serializer
     JSON_INTERNAL_SERIALIZER_INLINE bool try_put_literal(const char (&s)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     {
         constexpr std::size_t length = N - 1;
-        if (JSON_HEDLEY_UNLIKELY(write_buffer_pos + length > write_buffer.size()))
+        const std::size_t pos = write_buffer_pos;
+        if (JSON_HEDLEY_UNLIKELY(pos + length > write_buffer.size()))
         {
             return false;
         }
-        std::memcpy(write_buffer.data() + write_buffer_pos, s, length);
-        write_buffer_pos += length;
+        std::memcpy(write_buffer.data() + pos, s, length);
+        write_buffer_pos = pos + length;
         return true;
     }
 
@@ -648,17 +649,18 @@ class serializer
             // the first block that does and everything after it go through
             // dump_escaped()
             const std::size_t n = s.size();
-            char* const d = write_buffer.data() + write_buffer_pos;
+            const std::size_t pos = write_buffer_pos;
+            char* const d = write_buffer.data() + pos;
             const char* const p = s.data();
             d[0] = '"';
             const std::size_t k = copy_plain_prefix(d + 1, p, n);
             if (k == n)
             {
                 d[1 + n] = '"';
-                write_buffer_pos += n + 2;
+                write_buffer_pos = pos + n + 2;
                 return;
             }
-            write_buffer_pos += 1 + k;
+            write_buffer_pos = pos + 1 + k;
             dump_escaped(s, k);
             put_char('"');
             return;
@@ -797,19 +799,22 @@ class serializer
     bool put_short_quoted(const string_t& s, const char (&tail)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     {
         const std::size_t n = s.size();
-        if (n > short_string_max || write_buffer_pos + n + N > write_buffer.size())
+        // (the position in a local: after a store through a char pointer, the
+        // compiler has to read the member again; the same in the functions below)
+        const std::size_t pos = write_buffer_pos;
+        if (n > short_string_max || pos + n + N > write_buffer.size())
         {
             return false;
         }
 
-        char* const d = write_buffer.data() + write_buffer_pos + 1;
+        char* const d = write_buffer.data() + pos + 1;
         if (!copy_plain_short(d, s.data(), n))
         {
             return false;
         }
         d[-1] = '"';
         std::memcpy(d + n, tail, N - 1);
-        write_buffer_pos += n + N;
+        write_buffer_pos = pos + n + N;
         return true;
     }
 #endif
@@ -1346,18 +1351,19 @@ class serializer
     JSON_INTERNAL_SERIALIZER_INLINE bool put_short_literal_indent(const char (&s)[N], const std::size_t indent) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     {
         constexpr std::size_t length = N - 1;
-        if (indent > 32 || write_buffer_pos + length + 32 > write_buffer.size())
+        const std::size_t pos = write_buffer_pos;
+        if (indent > 32 || pos + length + 32 > write_buffer.size())
         {
             return false;
         }
         const std::uint64_t word = 0x0101010101010101ull * static_cast<unsigned char>(indent_char);
-        char* const d = write_buffer.data() + write_buffer_pos;
+        char* const d = write_buffer.data() + pos;
         std::memcpy(d, s, length);
         std::memcpy(d + length, &word, sizeof(word));
         std::memcpy(d + length + 8, &word, sizeof(word));
         std::memcpy(d + length + 16, &word, sizeof(word));
         std::memcpy(d + length + 24, &word, sizeof(word));
-        write_buffer_pos += length + indent;
+        write_buffer_pos = pos + length + indent;
         return true;
     }
 
@@ -1381,8 +1387,9 @@ class serializer
         {
             flush();
         }
-        std::memcpy(write_buffer.data() + write_buffer_pos, s, length);
-        write_buffer_pos += length;
+        const std::size_t pos = write_buffer_pos;
+        std::memcpy(write_buffer.data() + pos, s, length);
+        write_buffer_pos = pos + length;
     }
 
     /*!
@@ -1970,7 +1977,7 @@ class serializer
         }
         auto* begin = write_buffer.data() + write_buffer_pos;
         auto* end = ::nlohmann::detail::to_chars(begin, begin + number_buffer.size(), x);
-        write_buffer_pos += static_cast<std::size_t>(end - begin);
+        write_buffer_pos = static_cast<std::size_t>(end - write_buffer.data());
     }
 
     JSON_HEDLEY_NON_NULL(1)
