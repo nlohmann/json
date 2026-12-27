@@ -1702,10 +1702,11 @@ class serializer
                    int > = 0 >
     void dump_integer(NumberType x)
     {
-        // special case for "0"
-        if (x == 0)
+        // a single digit needs no conversion ("0" has to be handled here: see
+        // write_digits_at())
+        if (!is_negative_number(x) && x <= 9)
         {
-            put_char('0');
+            put_char(static_cast<char>('0' + static_cast<number_magnitude_t>(x)));
             return;
         }
 
