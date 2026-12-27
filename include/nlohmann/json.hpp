@@ -3763,8 +3763,8 @@ public:
     ///        inline its comparison well: searching by words would be slower
     template<typename KeyType>
     using is_short_literal = std::integral_constant < bool,
-          std::is_array<typename std::remove_reference<KeyType>::type>::value
-          && (std::extent<typename std::remove_reference<KeyType>::type>::value <= detail::c_string_key::min_length) >;
+        std::is_array<typename std::remove_reference<KeyType>::type>::value
+        && (std::extent<typename std::remove_reference<KeyType>::type>::value <= detail::c_string_key::min_length) >;
 
     /// @brief search the default object type for a C string or std::string by words
     template<typename Object, typename KeyType>
