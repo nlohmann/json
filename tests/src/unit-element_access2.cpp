@@ -2204,3 +2204,46 @@ TEST_CASE("keys convertible to std::string_view work with all lookup functions (
     }
 }
 #endif
+
+TEST_CASE("text keys around the length of a short string")
+{
+    // short keys may be searched for as a std::string; the longest one that
+    // needs no allocation depends on the standard library
+    using nlohmann::json;
+    json j = json::object();
+    for (std::size_t length = 0; length <= 40; ++length)
+    {
+        j[std::string(length, 'k')] = length;
+    }
+    j[std::string("k\0k", 3)] = "null character";
+    const json& cj = j;
+
+    std::string mismatches;
+    for (std::size_t length = 0; length <= 40; ++length)
+    {
+        const std::string key(length, 'k');
+        const std::string missing = std::string(length, 'k') + "l";
+        const char* const text = key.c_str();
+        if (cj.at(text) != length || cj[text] != length || !cj.contains(text) || cj.count(text) != 1 || cj.find(text) == cj.end() // NOLINT(readability-container-contains)
+                || cj.value(text, 100) != static_cast<int>(length) || cj.contains(missing.c_str()) || cj.value(missing.c_str(), -1) != -1) // NOLINT(readability-redundant-string-cstr)
+        {
+            mismatches += std::to_string(length) + " ";
+        }
+#ifdef JSON_HAS_CPP_17
+        // (not followed by a null character)
+        const std::string_view view(missing.data(), length);
+        if (cj.at(view) != length || cj[view] != length || !cj.contains(view) || cj.find(view) == cj.end() // NOLINT(readability-container-contains)
+                || cj.value(view, 100) != static_cast<int>(length) || cj.contains(std::string_view(missing)))
+        {
+            mismatches += "view" + std::to_string(length) + " ";
+        }
+#endif
+    }
+    CHECK(mismatches.empty());
+    CHECK(cj.at("k\0k") == 1); // (a C string ends at the null character) // NOLINT(bugprone-string-literal-with-embedded-nul)
+#ifdef JSON_HAS_CPP_17
+    CHECK(cj.at(std::string_view("k\0k", 3)) == "null character");
+    CHECK(cj.at(std::string_view()) == 0);
+    CHECK(!cj.contains(std::string_view("k\0", 2)));
+#endif
+}

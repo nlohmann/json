@@ -1808,7 +1808,7 @@ class json_pointer
         {
             if (ptr->is_object())
             {
-                const auto it = ptr->m_data.m_value.object->find(reference_token);
+                const auto it = BasicJsonType::token_lookup(*ptr, reference_token);
                 if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
                 {
                     // at() throws out_of_range.403 with the usual message
@@ -1871,7 +1871,7 @@ class json_pointer
             {
                 // use unchecked object access; the const operator[]
                 // asserts that the key exists
-                const auto it = ptr->m_data.m_value.object->find(reference_token);
+                const auto it = BasicJsonType::token_lookup(*ptr, reference_token);
                 JSON_ASSERT(it != ptr->m_data.m_value.object->end());
                 ptr = &it->second;
             }
@@ -1918,7 +1918,7 @@ class json_pointer
         {
             if (ptr->is_object())
             {
-                const auto it = ptr->m_data.m_value.object->find(reference_token);
+                const auto it = BasicJsonType::token_lookup(*ptr, reference_token);
                 if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
                 {
                     return nullptr;
@@ -1981,7 +1981,7 @@ class json_pointer
         {
             if (ptr->is_object())
             {
-                const auto it = ptr->m_data.m_value.object->find(reference_token);
+                const auto it = BasicJsonType::token_lookup(*ptr, reference_token);
                 if (it == ptr->m_data.m_value.object->end())
                 {
                     // we did not find the key in the object
