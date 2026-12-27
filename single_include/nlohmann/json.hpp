@@ -3589,7 +3589,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 #include <cstddef> // size_t
-#include <cstring> // memmove
+#include <cstdint> // uint64_t
+#include <cstring> // memcpy, memmove
 
 // #include <nlohmann/detail/abi_macros.hpp>
 
@@ -3598,11 +3599,54 @@ NLOHMANN_JSON_NAMESPACE_BEGIN
 namespace detail
 {
 
+/// whether one of the 8 characters at @a s is "~" or "/"
+inline bool has_escape_in_block(const char* s) noexcept
+{
+    constexpr std::uint64_t ones = 0x0101010101010101ull;
+    std::uint64_t v = 0;
+    std::memcpy(&v, s, sizeof(v));
+    const std::uint64_t tilde = v ^ (ones * 0x7Eu);
+    const std::uint64_t slash = v ^ (ones * 0x2Fu);
+    // the usual test for a zero byte, which is exact for the whole word
+    return ((((tilde - ones) & ~tilde) | ((slash - ones) & ~slash)) & (ones << 7u)) != 0;
+}
+
+/// whether @ref escape changes the @a size characters at @a s
+inline bool needs_escape(const char* s, const std::size_t size) noexcept
+{
+    if (size >= 8)
+    {
+        for (std::size_t i = 0; i + 8 < size; i += 8)
+        {
+            if (has_escape_in_block(s + i))
+            {
+                return true;
+            }
+        }
+        // the last 8 characters, some of which may have been tested before
+        return has_escape_in_block(s + (size - 8));
+    }
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        if (s[i] == '~' || s[i] == '/')
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// append @a s to @a out, escaped like @ref escape does
 template<typename StringType>
 inline void escape_into(StringType& out, const StringType& s)
 {
     const std::size_t size = s.size();
+    // nothing to escape is the common case
+    if (!needs_escape(s.data(), size))
+    {
+        out.append(s.data(), size);
+        return;
+    }
     std::size_t run = 0;
     for (std::size_t i = 0; i < size; ++i)
     {
@@ -3634,12 +3678,7 @@ inline StringType escape(const StringType& s)
 {
     // a single scan for both special characters; nothing to escape is the common case
     const std::size_t size = s.size();
-    std::size_t i = 0;
-    while (i < size && s[i] != '~' && s[i] != '/')
-    {
-        ++i;
-    }
-    if (i == size)
+    if (!needs_escape(s.data(), size))
     {
         return s;
     }
