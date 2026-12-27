@@ -5811,7 +5811,7 @@ public:
         return lhs < rhs ? -1 : static_cast<int>(rhs < lhs);
     }
 
-    static int order_values(const std::string& lhs, const std::string& rhs) noexcept
+                 static int order_values(const std::string& lhs, const std::string& rhs) noexcept
     {
         return lhs.compare(rhs);
     }
@@ -5957,7 +5957,7 @@ public:
     JSON_HEDLEY_ALWAYS_INLINE
     static bool equal_bounded(const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
     {
-        const int leaf = equal_leaf<-1>(lhs, rhs);
+        const int leaf = equal_leaf < -1 > (lhs, rhs);
         return leaf < 0 ? equal_structured<IgnoreObjectOrder>(lhs, rhs, depth) : leaf != 0;
     }
 
@@ -6047,7 +6047,7 @@ public:
             {
                 return false;
             }
-            const int leaf = equal_leaf<-1>(it_a->second, it_b->second);
+            const int leaf = equal_leaf < -1 > (it_a->second, it_b->second);
             if (leaf < 0 ? !equal_structured<false>(it_a->second, it_b->second, depth + 1) : leaf == 0)
             {
                 return false;
@@ -6073,7 +6073,7 @@ public:
         auto it_a = a.cbegin();
         for (; it_a != a.cend() && it_a->first == it_b->first; ++it_a, ++it_b)
         {
-            const int leaf = equal_leaf<-2>(it_a->second, it_b->second);
+            const int leaf = equal_leaf < -2 > (it_a->second, it_b->second);
             if (leaf < 0 ? !equal_rest<true>(leaf, it_a->second, it_b->second, depth + 1) : leaf == 0)
             {
                 return false;
@@ -6095,7 +6095,7 @@ public:
             {
                 return false;
             }
-            const int leaf = equal_leaf<-2>(it_a->second, *found);
+            const int leaf = equal_leaf < -2 > (it_a->second, *found);
             if (leaf < 0 ? !equal_rest<true>(leaf, it_a->second, *found, depth + 1) : leaf == 0)
             {
                 return false;
