@@ -390,20 +390,6 @@ auto from_json_array_impl(const BasicJsonType& j, std::array<T, N>& arr,
     from_json_std_array(j, arr);
 }
 
-// reserve() is called through this pair (used for arrays and objects alike)
-// so from_json_array_impl and the object from_json have a single body for both
-// containers that support reserve() and those that don't.
-template<typename ConstructibleContainerType>
-auto reserve_if_possible(ConstructibleContainerType& c, typename ConstructibleContainerType::size_type size, priority_tag<1> /*unused*/)
--> decltype(c.reserve(size), void())
-{
-    c.reserve(size);
-}
-
-template<typename ConstructibleContainerType>
-void reserve_if_possible(ConstructibleContainerType& /*c*/, std::size_t /*size*/, priority_tag<0> /*unused*/)
-{}
-
 // append through push_back() where available; containers without it (such as
 // std::set) fall back to insert(end(), ...), which is what std::inserter did
 template<typename ConstructibleArrayType, typename ValueType>
