@@ -1810,9 +1810,10 @@ TEST_CASE("short strings are written like the reference, as values and as keys")
 
 TEST_CASE("each byte at each position of a short string is written like the reference")
 {
-    // short strings are tested in words or vectors for all bytes that need an
-    // escape at once; the characters around the string are chosen from both
-    // sides of these bytes, so that a carry from one byte to the next shows
+    // short strings are tested in chunks of up to 8 bytes or in vectors for all
+    // bytes that need an escape at once; the characters around the string are
+    // chosen from both sides of these bytes, so that a carry from one byte to
+    // the next shows
     const auto reference = [](const std::string & s)
     {
         std::string result = "\"";
