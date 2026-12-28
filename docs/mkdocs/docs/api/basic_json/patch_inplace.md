@@ -58,8 +58,13 @@ patch.
 
 ## Complexity
 
-Linear in the size of the JSON value and the length of the JSON patch. As usually the patch affects only a fraction of
-the JSON value, the complexity can usually be neglected.
+Without "copy" operations, each operation takes at most time linear in the combined size of the JSON value and the JSON
+patch, up to a logarithmic factor. In the worst case, the total time is therefore proportional to the product of that
+size and the number of operations, for instance when inserting many elements at the front of a large array. As usually
+the patch affects only a fraction of the JSON value, the complexity can usually be neglected.
+
+Each "copy" operation can double the size of the JSON value, so time and memory can grow exponentially with the number
+of "copy" operations (see [Parsing untrusted input](../../features/parsing/untrusted_input.md#json-patches)).
 
 ## Notes
 
