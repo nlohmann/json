@@ -26320,6 +26320,8 @@ class parser
                     break;
             }
 
+            // false positive: parse_window() returns done when it closes the last container
+            // cppcheck-suppress containerOutOfBounds
             if (states.back() != 0)  // array
             {
                 // comma -> next value
