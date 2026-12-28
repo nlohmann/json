@@ -9139,9 +9139,9 @@ inline bool strings_equal(const std::string& a, const std::string& b) noexcept
     return a.size() == b.size() && bytes_equal(a.data(), b.data(), a.size());
 }
 
-/// the first eight of the @a n bytes at @a p as a big-endian word, filled up
-/// with zeros; two such words are ordered like the bytes
-JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_word(const char* p, std::size_t n) noexcept
+/// the first eight of the @a n bytes at @a p as a big-endian number, filled up
+/// with zeros; two such numbers are ordered like the bytes
+JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_eight_bytes(const char* p, std::size_t n) noexcept
 {
     if (n >= 8)
     {
@@ -9176,12 +9176,12 @@ JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_word(const char* p, std::size_t n)
 #if JSON_LITTLE_ENDIAN_TARGET
     if (n >= 2)
     {
-        // two overlapping loads of two bytes
+        // two overlapping loads of two bytes; each memcpy() is a single load
         const auto load2 = [](const char* q)
         {
             std::uint16_t v = 0;
             std::memcpy(&v, q, sizeof(v));
-            return static_cast<std::uint64_t>(static_cast<std::uint16_t>((v << 8u) | (v >> 8u)));
+            return static_cast<std::uint64_t>(byteswap(v));
         };
         return (load2(p) << 48u) | (load2(p + n - 2) << (8u * (8u - n)));
     }
@@ -9194,20 +9194,25 @@ JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_word(const char* p, std::size_t n)
 class c_string_key
 {
   public:
-    /// from this length on, searching for a literal by words is faster than comparing texts
+    /// whether a literal of @a array_size characters (with the null character) is
+    /// so short that comparing texts is faster than comparing first_eight_bytes()
+    static constexpr bool is_short_literal_size(std::size_t array_size) noexcept
+    {
 #if defined(__clang__)
-    static constexpr std::size_t min_length = 4;
+        return array_size <= 4;
 #else
-    static constexpr std::size_t min_length = 2;
+        return array_size <= 2;
 #endif
+    }
 
+    /// @pre @a s is null-terminated, as for the std::string made from it otherwise
     explicit c_string_key(const char* s) noexcept
-    // flawfinder: ignore (a key passed as C string is null-terminated)
-        : text(s), size(s != nullptr ? std::strlen(s) : 0), word(first_word(s, size))
+    // flawfinder: ignore (null-terminated by precondition)
+        : text(s), size(s != nullptr ? std::strlen(s) : 0), prefix(first_eight_bytes(s, size))
     {}
 
     explicit c_string_key(const std::string& s) noexcept
-        : text(s.data()), size(s.size()), word(first_word(text, size))
+        : text(s.data()), size(s.size()), prefix(first_eight_bytes(text, size))
     {}
 
     friend bool operator<(const std::string& lhs, const c_string_key& rhs) noexcept
@@ -9225,12 +9230,12 @@ class c_string_key
     int compare(const std::string& key) const noexcept
     {
         const std::size_t key_size = key.size();
-        const std::uint64_t key_word = first_word(key.data(), key_size);
-        if (word != key_word)
+        const std::uint64_t key_prefix = first_eight_bytes(key.data(), key_size);
+        if (prefix != key_prefix)
         {
-            return word < key_word ? -1 : 1;
+            return prefix < key_prefix ? -1 : 1;
         }
-        // equal words only leave bytes to compare if both texts are longer
+        // equal prefixes only leave bytes to compare if both texts are longer
         if (size > 8 && key_size > 8)
         {
             const int result = std::memcmp(text + 8, key.data() + 8, (size < key_size ? size : key_size) - 8);
@@ -9244,7 +9249,7 @@ class c_string_key
 
     const char* text;
     std::size_t size;
-    std::uint64_t word;
+    std::uint64_t prefix; ///< first_eight_bytes() of the text
 };
 
 }  // namespace detail
@@ -45205,46 +45210,44 @@ public:
     -> decltype(j.m_data.m_value.object->find(lookup_key(std::forward<KeyType>(key))))
     {
 #if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 220000 && defined(JSON_HAS_CPP_14)
-        using lookup_key_t = typename std::decay<decltype(lookup_key(std::forward<KeyType>(key)))>::type;
-        return find_member(*j.m_data.m_value.object, lookup_key(std::forward<KeyType>(key)), std::integral_constant < bool,
-                           (std::is_same<lookup_key_t, const char*>::value || std::is_same<lookup_key_t, char*>::value
-#ifdef JSON_HAS_CPP_17
-                            || std::is_same<lookup_key_t, std::string_view>::value
-#endif
-                           ) && std::is_same<StringType, std::string>::value
-                           && std::is_same<object_t, standard_object_t>::value > {});
+        using lookup_key_t = decltype(lookup_key(std::forward<KeyType>(key)));
+        return find_member(*j.m_data.m_value.object, lookup_key(std::forward<KeyType>(key)),
+                           detail::conjunction<has_std_string_map, is_text_key<lookup_key_t>> {});
 #elif defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup)
-        // C strings are searched for by words in the default object type; with
+        // C strings are searched for as c_string_key in the default object type; with
         // libc++, searching for a C string is slower than for a key
-        using key_decay_t = typename std::decay<KeyType>::type;
-        return find_by_words(*j.m_data.m_value.object, lookup_key(std::forward<KeyType>(key)), std::integral_constant < bool,
-                             (std::is_same<key_decay_t, const char*>::value || std::is_same<key_decay_t, char*>::value)
-                             && !is_short_literal<KeyType>::value
-                             && std::is_same<StringType, std::string>::value
-                             && std::is_same<object_t, standard_object_t>::value > {});
+        return find_text_key(*j.m_data.m_value.object, lookup_key(std::forward<KeyType>(key)),
+                             detail::conjunction<has_std_string_map, detail::is_c_string_uncvref<KeyType>, detail::negation<is_short_literal<KeyType>>> {});
 #else
         return j.m_data.m_value.object->find(lookup_key(std::forward<KeyType>(key)));
 #endif
     }
 
     /// @brief look up a reference token of a JSON pointer in the object @a j
-    /// Like a C string, it is searched for by words in the default object type.
+    /// Like a C string, it is searched for as c_string_key in the default object type.
     /// (Not with Clang, which inlines the comparison of two strings well.)
     template<typename Self, typename TokenType>
     static auto token_lookup(Self& j, const TokenType& token)
     -> decltype(j.m_data.m_value.object->find(token))
     {
 #if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup) && !defined(__clang__)
-        return find_by_words(*j.m_data.m_value.object, token, std::integral_constant < bool,
-                             std::is_same<TokenType, std::string>::value
-                             && std::is_same<StringType, std::string>::value
-                             && std::is_same<object_t, standard_object_t>::value > {});
+        return find_text_key(*j.m_data.m_value.object, token,
+                             detail::conjunction<has_std_string_map, std::is_same<TokenType, std::string>> {});
 #else
         return j.m_data.m_value.object->find(token);
 #endif
     }
 
 #if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 220000 && defined(JSON_HAS_CPP_14)
+    /// @brief whether a key is a C string or a std::string_view
+#ifdef JSON_HAS_CPP_17
+    template<typename KeyType>
+    using is_text_key = detail::disjunction<detail::is_c_string_uncvref<KeyType>, std::is_same<detail::uncvref_t<KeyType>, std::string_view>>;
+#else
+    template<typename KeyType>
+    using is_text_key = detail::is_c_string_uncvref<KeyType>;
+#endif
+
     /// @brief search the default object type for a C string or std::string_view
     /// @note libc++ compares a std::string with each visited key once, but other
     ///       types up to twice. Short keys fit into a std::string without allocation.
@@ -45268,10 +45271,11 @@ public:
         return object.find(std::forward<KeyType>(key));
     }
 
-    /// a null pointer gets a size that is too large to be copied
+    /// @pre @a key is null-terminated, as for the comparison with a std::string
+    /// A null pointer gets a size that is too large to be copied.
     static std::size_t member_name_size(const char* key) noexcept
     {
-        // flawfinder: ignore (a key passed as C string is null-terminated)
+        // flawfinder: ignore (null-terminated by precondition)
         return key != nullptr ? std::strlen(key) : static_cast<std::size_t>(-1);
     }
 
@@ -45295,22 +45299,21 @@ public:
 
 #if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup)
     /// @brief whether a key is a literal of so few characters that the compilers
-    ///        inline its comparison well: searching by words would be slower
-    template<typename KeyType>
-    using is_short_literal = std::integral_constant < bool,
-        std::is_array<typename std::remove_reference<KeyType>::type>::value
-        && (std::extent<typename std::remove_reference<KeyType>::type>::value <= detail::c_string_key::min_length) >;
+    ///        inline its comparison well: a c_string_key would be slower
+    template<typename KeyType, typename Array = typename std::remove_reference<KeyType>::type>
+    using is_short_literal = detail::conjunction<std::is_array<Array>, detail::bool_constant<detail::c_string_key::is_short_literal_size(std::extent<Array>::value)>>;
 
-    /// @brief search the default object type for a C string or std::string by words
+    /// @brief search the default object type for a C string or std::string,
+    ///        comparing the first eight bytes of the keys as one number
     template<typename Object, typename KeyType>
-    static auto find_by_words(Object& object, const KeyType& key, std::true_type /*text*/)
+    static auto find_text_key(Object& object, const KeyType& key, std::true_type /*text*/)
     -> decltype(object.find(key))
     {
         return object.find(detail::c_string_key(key));
     }
 
     template<typename Object, typename KeyType>
-    static auto find_by_words(Object& object, KeyType&& key, std::false_type /*other key*/)
+    static auto find_text_key(Object& object, KeyType&& key, std::false_type /*other key*/)
     -> decltype(object.find(std::forward<KeyType>(key)))
     {
         return object.find(std::forward<KeyType>(key));
@@ -45614,10 +45617,7 @@ public:
 #if defined(__GLIBCXX__) && defined(JSON_HAS_CPP_14) && defined(__cpp_lib_generic_associative_lookup)
         // a std::map with std::less<> can be searched without building a key;
         // with libc++, building the key is faster
-        return subscript_c_string(key, std::integral_constant < bool,
-                                  std::is_same<typename std::remove_const<T>::type, char>::value
-                                  && std::is_same<StringType, std::string>::value
-                                  && std::is_same<object_t, standard_object_t>::value > {});
+        return subscript_c_string(key, detail::conjunction<has_std_string_map, std::is_same<typename std::remove_const<T>::type, char>> {});
 #else
         return operator[](typename object_t::key_type(key));
 #endif
@@ -47276,6 +47276,8 @@ public:
     using standard_object_t = std::map<StringType, basic_json, default_object_comparator_t,
           AllocatorType<std::pair<const StringType, basic_json>>>;
     using standard_array_t = std::vector<basic_json, AllocatorType<basic_json>>;
+    /// whether objects are the default std::map with std::string keys
+    using has_std_string_map = detail::conjunction<std::is_same<StringType, std::string>, std::is_same<object_t, standard_object_t>>;
     using equal_bounded_containers = detail::conjunction<std::is_same<object_t, standard_object_t>, std::is_same<array_t, standard_array_t>>;
 
     // out-of-line general comparisons; the operators below handle same-type
