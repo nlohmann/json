@@ -498,6 +498,90 @@ TEST_CASE("json_view")
         }
     }
 
+    SECTION("null inputs")
+    {
+        // null pointers and streams without a buffer are empty inputs for all
+        // parsing functions: they are discarded without exceptions
+        const char* const null_chars = nullptr;
+        const unsigned char* const null_bytes = nullptr;
+        const wchar_t* const null_wide = nullptr;
+        std::FILE* const null_file = nullptr;
+        std::istream no_buffer(nullptr);
+
+        CHECK(json_document::parse(null_chars, false).is_discarded());
+        CHECK(json_document::parse(null_bytes, false).is_discarded());
+        CHECK(json_document::parse(null_wide, false).is_discarded());
+        CHECK(json_document::parse(null_file, false).is_discarded());
+        CHECK(json_document::parse(no_buffer, false).is_discarded());
+
+        CHECK(json_document::parse_copy(null_chars, false).is_discarded());
+        CHECK(json_document::parse_copy(null_bytes, false).is_discarded());
+        CHECK(json_document::parse_copy(null_wide, false).is_discarded());
+        CHECK(json_document::parse_copy(null_file, false).is_discarded());
+        CHECK(json_document::parse_copy(no_buffer, false).is_discarded());
+
+        CHECK(!json_document::accept(null_chars));
+        CHECK(!json_document::accept(null_bytes));
+        CHECK(!json_document::accept(null_wide));
+        CHECK(!json_document::accept(null_file));
+        CHECK(!json_document::accept(no_buffer));
+
+        // reading into a document that holds a value
+        json_document d = json_document::parse_copy("[1]");
+        d.read(null_file, false);
+        CHECK(d.is_discarded());
+        d.read("[2]");
+        CHECK(d.root().materialize() == json::parse("[2]"));
+
+#if !defined(JSON_NOEXCEPTION)
+        const char* const message = "[json.exception.parse_error.101] parse error at line 1, column 1: attempting to parse an empty input; check that your input string or stream contains the expected JSON";
+        CHECK_THROWS_WITH_AS(d = json_document::parse(null_chars), message, json::parse_error&);
+        CHECK_THROWS_WITH_AS(d = json_document::parse(null_wide), message, json::parse_error&);
+        CHECK_THROWS_WITH_AS(d = json_document::parse(null_file), message, json::parse_error&);
+        CHECK_THROWS_WITH_AS(d = json_document::parse(no_buffer), message, json::parse_error&);
+        CHECK_THROWS_WITH_AS(d = json_document::parse_copy(null_chars), message, json::parse_error&);
+        CHECK_THROWS_WITH_AS(d = json_document::parse_copy(null_wide), message, json::parse_error&);
+        CHECK_THROWS_WITH_AS(d = json_document::parse_copy(null_file), message, json::parse_error&);
+        CHECK_THROWS_WITH_AS(d = json_document::parse_copy(no_buffer), message, json::parse_error&);
+#endif
+    }
+
+    SECTION("parse_copy() of pointers")
+    {
+        const std::string text = R"(["a", 1])";
+        const json expected = json::parse(text);
+        CHECK(materialized_copy<json_document>(text.c_str()) == expected);
+        const std::vector<unsigned char> bytes(text.c_str(), text.c_str() + text.size() + 1); // (with the terminator)
+        CHECK(materialized_copy<json_document>(bytes.data()) == expected);
+        const std::wstring wide = L"[\"\u00e4\u20ac\", 1]";
+        const json_document from_wide = json_document::parse_copy(wide.c_str());
+        CHECK(from_wide.owns_source());
+        CHECK(from_wide.root().materialize() == json::parse(wide));
+        const std::u16string wide16 = u"[\"\U0001F600\"]";
+        CHECK(materialized_copy<json_document>(wide16.c_str()) == json::parse(wide16));
+        const std::u32string wide32 = U"[\"\U0001F600\"]";
+        CHECK(materialized_copy<json_document>(wide32.c_str()) == json::parse(wide32));
+    }
+
+    SECTION("discarded documents have no source")
+    {
+        const std::string bad = "[1,";
+        const json_document borrowed = json_document::parse(bad, false);
+        CHECK(borrowed.is_discarded());
+        CHECK(borrowed.source().empty());
+        CHECK(!borrowed.owns_source());
+        const json_document owned = json_document::parse_copy(bad, false);
+        CHECK(owned.is_discarded());
+        CHECK(owned.source().empty());
+        CHECK(!owned.owns_source());
+
+        // the text is available again after the next successful read()
+        json_document reused = json_document::parse_copy(bad, false);
+        reused.read(std::string("[1]"));
+        CHECK(reused.source() == "[1]");
+        CHECK(reused.owns_source());
+    }
+
     SECTION("streams")
     {
         // longer than one block of the bulk read
