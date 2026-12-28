@@ -1337,6 +1337,31 @@ TEST_CASE("BJData")
                         CHECK(j == json(1));
                     }
 
+                    // The payload is parsed by the JSON lexer, which skips a byte order mark at the start of its input.
+                    SECTION("byte order mark in high-precision number")
+                    {
+                        for (const auto& vec : std::vector<std::vector<uint8_t>>
+                    {
+                        {'H', 'i', 4, 0xEF, 0xBB, 0xBF, '1'},
+                        {'H', 'i', 3, 0xEF, 0xBB, 0xBF},
+                        {'H', 'i', 2, 0xEF, '1'}
+                    })
+                        {
+                            CAPTURE(vec)
+                            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vec), "[json.exception.parse_error.115] parse error at byte 4: syntax error while parsing BJData high-precision number: invalid number text; last byte: 0xEF", json::parse_error);
+                            CHECK(json::from_bjdata(vec, true, false).is_discarded());
+                            CHECK(json::from_bjdata(vec, false, false).is_discarded());
+                        }
+
+                        std::vector<uint8_t> const nested = {'[', 'H', 'i', 4, 0xEF, 0xBB, 0xBF, '1', ']'};
+                        CHECK_THROWS_WITH_AS(_ = json::from_bjdata(nested), "[json.exception.parse_error.115] parse error at byte 5: syntax error while parsing BJData high-precision number: invalid number text; last byte: 0xEF", json::parse_error);
+                        CHECK(json::from_bjdata(nested, true, false).is_discarded());
+
+                        // whitespace around the number is still ignored
+                        std::vector<uint8_t> const padded = {'H', 'i', 3, ' ', '1', ' '};
+                        CHECK(json::from_bjdata(padded) == json(1));
+                    }
+
                     std::vector<uint8_t> const vec_overflow = {'H', 'i', 5, '1', 'e', '4', '0', '0'};
                     CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vec_overflow), "[json.exception.out_of_range.406] number overflow parsing '1e400'", json::out_of_range);
                     std::vector<uint8_t> const vec4 = {'H', 2, '1', '0'};
