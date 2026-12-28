@@ -53,6 +53,7 @@
 #include <nlohmann/byte_container_with_subtype.hpp>
 #include <nlohmann/detail/abi_config.hpp>
 #include <nlohmann/detail/abi_macros.hpp> // IWYU pragma: export
+#include <nlohmann/detail/bit_ops.hpp>
 #include <nlohmann/detail/conversions/from_json.hpp> // IWYU pragma: keep
 #include <nlohmann/detail/conversions/to_json.hpp> // IWYU pragma: keep
 #include <nlohmann/detail/exceptions.hpp> // IWYU pragma: export
@@ -5880,7 +5881,7 @@ public:
         auto it_b = b.cbegin();
         for (auto it_a = a.cbegin(); it_a != a.cend(); ++it_a, ++it_b)
         {
-            if (!(it_a->first == it_b->first))
+            if (!detail::strings_equal(it_a->first, it_b->first))
             {
                 return false;
             }
@@ -8752,8 +8753,11 @@ struct formatter<nlohmann::NLOHMANN_BASIC_JSON_TPL, char> // NOLINT(cert-dcl58-c
         };
 
         // [[fill] align] - repurposed here to pick a custom indent character,
-        // e.g. "{:.>#4}" pretty-prints with '.' as the indent character
-        if (it != end && it + 1 != end && is_align(it[1]))
+        // e.g. "{:.>#4}" pretty-prints with '.' as the indent character. A
+        // brace is not a fill character: with an empty spec, *it is the '}' that
+        // ends the replacement field, and what follows it is literal text of
+        // the format string ("<{}>"), not an alignment.
+        if (it != end && *it != '{' && *it != '}' && it + 1 != end && is_align(it[1]))
         {
             indent_char = *it;
             it += 2;
