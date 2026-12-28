@@ -1953,7 +1953,7 @@ TEST_CASE_TEMPLATE("element access 2 (additional value() tests)", Json, nlohmann
 TEST_CASE_TEMPLATE("lookups with C strings find the same members as a search by hand", Json, nlohmann::json, nlohmann::ordered_json)
 {
     // libstdc++ (C++14): the keys are compared by their first eight bytes as one
-    // word, then by the rest, then by their lengths. So: keys of every length
+    // number, then by the rest, then by their lengths. So: keys of every length
     // around 4 and 8 that share a prefix, are prefixes of each other, end with
     // or contain NUL bytes, or have bytes above 0x7F.
     std::vector<std::string> keys = {""};

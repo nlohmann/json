@@ -51,7 +51,7 @@ TEST_CASE("json_view comparison of differing values")
         CHECK(!same(R"(["abcdefghijklmnopq",1])", R"(["abcdefghXjklmnopq",1])"));
         CHECK(!same(R"({"abcdefghijklmnopq":1})", R"({"Xbcdefghijklmnopq":1})"));
         CHECK(!same(R"({"abcdefghijklmnopq":[1]})", R"({"abcdefghijklmnopX":[1]})"));
-        // strings and keys of more than 32 bytes (they are compared with memcmp)
+        // strings and keys of more than 32 bytes
         CHECK(same(R"(["abcdefghijklmnopqrstuvwxyz0123456789ABCD",1])", R"(["abcdefghijklmnopqrstuvwxyz0123456789ABCD",1])"));
         CHECK(!same(R"(["abcdefghijklmnopqrstuvwxyz0123456789ABCD",1])", R"(["abcdefghijklmnopqrstuvwxyz0123456789ABCX",1])"));
         CHECK(same(R"({"abcdefghijklmnopqrstuvwxyz0123456789ABCD":1})", R"({"abcdefghijklmnopqrstuvwxyz0123456789ABCD":1})"));

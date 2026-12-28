@@ -11,7 +11,7 @@
 #pragma once
 
 #include <array> // array
-#include <cmath>   // signbit, isfinite
+#include <cmath>   // fabs, signbit, isfinite
 #include <cstddef> // size_t
 #include <cstdint> // intN_t, uintN_t
 #include <cstring> // memcpy, memmove
@@ -46,6 +46,27 @@
 NLOHMANN_JSON_NAMESPACE_BEGIN
 namespace detail
 {
+
+/// the two digits of the numbers up to 99
+inline const std::array<std::array<char, 2>, 100>& digits_to_99() noexcept
+{
+    static constexpr std::array<std::array<char, 2>, 100> digits
+    {
+        {
+            {{'0', '0'}}, {{'0', '1'}}, {{'0', '2'}}, {{'0', '3'}}, {{'0', '4'}}, {{'0', '5'}}, {{'0', '6'}}, {{'0', '7'}}, {{'0', '8'}}, {{'0', '9'}},
+            {{'1', '0'}}, {{'1', '1'}}, {{'1', '2'}}, {{'1', '3'}}, {{'1', '4'}}, {{'1', '5'}}, {{'1', '6'}}, {{'1', '7'}}, {{'1', '8'}}, {{'1', '9'}},
+            {{'2', '0'}}, {{'2', '1'}}, {{'2', '2'}}, {{'2', '3'}}, {{'2', '4'}}, {{'2', '5'}}, {{'2', '6'}}, {{'2', '7'}}, {{'2', '8'}}, {{'2', '9'}},
+            {{'3', '0'}}, {{'3', '1'}}, {{'3', '2'}}, {{'3', '3'}}, {{'3', '4'}}, {{'3', '5'}}, {{'3', '6'}}, {{'3', '7'}}, {{'3', '8'}}, {{'3', '9'}},
+            {{'4', '0'}}, {{'4', '1'}}, {{'4', '2'}}, {{'4', '3'}}, {{'4', '4'}}, {{'4', '5'}}, {{'4', '6'}}, {{'4', '7'}}, {{'4', '8'}}, {{'4', '9'}},
+            {{'5', '0'}}, {{'5', '1'}}, {{'5', '2'}}, {{'5', '3'}}, {{'5', '4'}}, {{'5', '5'}}, {{'5', '6'}}, {{'5', '7'}}, {{'5', '8'}}, {{'5', '9'}},
+            {{'6', '0'}}, {{'6', '1'}}, {{'6', '2'}}, {{'6', '3'}}, {{'6', '4'}}, {{'6', '5'}}, {{'6', '6'}}, {{'6', '7'}}, {{'6', '8'}}, {{'6', '9'}},
+            {{'7', '0'}}, {{'7', '1'}}, {{'7', '2'}}, {{'7', '3'}}, {{'7', '4'}}, {{'7', '5'}}, {{'7', '6'}}, {{'7', '7'}}, {{'7', '8'}}, {{'7', '9'}},
+            {{'8', '0'}}, {{'8', '1'}}, {{'8', '2'}}, {{'8', '3'}}, {{'8', '4'}}, {{'8', '5'}}, {{'8', '6'}}, {{'8', '7'}}, {{'8', '8'}}, {{'8', '9'}},
+            {{'9', '0'}}, {{'9', '1'}}, {{'9', '2'}}, {{'9', '3'}}, {{'9', '4'}}, {{'9', '5'}}, {{'9', '6'}}, {{'9', '7'}}, {{'9', '8'}}, {{'9', '9'}},
+        }
+    };
+    return digits;
+}
 
 /*!
 @brief implements binary to decimal floating-point conversion: the shortest
@@ -938,48 +959,29 @@ void grisu2(char* buf, int& len, int& decimal_exponent, FloatType value)
 @brief appends a decimal representation of e to buf
 @return a pointer to the element following the exponent.
 @pre -1000 < e < 1000
+@note always inlined: Clang otherwise calls it from write_decimal() and
+      write_shortest()
 */
 JSON_HEDLEY_NON_NULL(1)
 JSON_HEDLEY_RETURNS_NON_NULL
-inline char* append_exponent(char* buf, int e)
+JSON_HEDLEY_ALWAYS_INLINE char* append_exponent(char* buf, int e) noexcept
 {
-    JSON_ASSERT(e > -1000);
-    JSON_ASSERT(e <  1000);
+    JSON_ASSERT(e > -1000 && e < 1000);
 
-    if (e < 0)
-    {
-        e = -e;
-        *buf++ = '-';
-    }
-    else
-    {
-        *buf++ = '+';
-    }
-
-    auto k = static_cast<std::uint32_t>(e);
-    if (k < 10)
-    {
-        // Always print at least two digits in the exponent.
-        // This is for compatibility with printf("%g").
-        *buf++ = '0';
-        *buf++ = static_cast<char>('0' + k);
-    }
-    else if (k < 100)
-    {
-        *buf++ = static_cast<char>('0' + (k / 10));
-        k %= 10;
-        *buf++ = static_cast<char>('0' + k);
-    }
-    else
-    {
-        *buf++ = static_cast<char>('0' + (k / 100));
-        k %= 100;
-        *buf++ = static_cast<char>('0' + (k / 10));
-        k %= 10;
-        *buf++ = static_cast<char>('0' + k);
-    }
-
-    return buf;
+    const int negative = static_cast<int>(e < 0);
+    const auto k = static_cast<std::uint32_t>(e < 0 ? -e : e);
+    const std::uint32_t hundreds = (k * 41u) >> 12u; // k / 100 (k is below 1000)
+    buf[0] = static_cast<char>('+' + (negative * ('-' - '+')));
+    // Always print at least two digits in the exponent.
+    // This is for compatibility with printf("%g").
+    // The hundreds come first, and the other two digits after them: over
+    // them if there are none.
+    buf[1] = static_cast<char>('0' + hundreds);
+    char* const last_two = buf + 1 + static_cast<int>(hundreds != 0);
+    const auto& pair = digits_to_99()[k - (hundreds * 100u)];
+    last_two[0] = pair[0];
+    last_two[1] = pair[1];
+    return last_two + 2;
 }
 
 /*!
@@ -1162,20 +1164,13 @@ inline char* write_decimal(char* first, std::uint64_t digits, int exp) noexcept
         return first + (point >= len ? point + 2 : len + 1);
     }
 
-    // d.igitse+XX, with at least two exponent digits (as append_exponent())
+    // d.igitse+XX
     std::memcpy(first, s0, 16);
     std::memcpy(first + 2, s0 + 1, 16);
     first[1] = '.';
     char* const end = first + (k == 1 ? 1 : k + 1);
-    const int e = n - 1;
-    const auto ea = e < 0 ? 0u - static_cast<unsigned>(e) : static_cast<unsigned>(e); // (unsigned: no signed overflow to assume)
-    const bool three = ea >= 100;
-    end[0] = 'e';
-    end[1] = e < 0 ? '-' : '+';
-    end[2] = static_cast<char>('0' + (three ? ea / 100 : (ea / 10) % 10));
-    end[3] = static_cast<char>('0' + (three ? (ea / 10) % 10 : ea % 10));
-    end[4] = static_cast<char>('0' + (ea % 10));
-    return end + (three ? 5 : 4);
+    *end = 'e';
+    return append_exponent(end + 1, n - 1);
 }
 
 /*!
@@ -1286,8 +1281,10 @@ inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcep
         const __m128i after = _mm_cmpgt_epi8(index, at);
         const __m128i text = _mm_or_si128(_mm_or_si128(_mm_and_si128(s, before), _mm_and_si128(_mm_slli_si128(s, 1), after)),
                                           _mm_andnot_si128(_mm_or_si128(before, after), _mm_set1_epi8('.')));
+        // all 16 digits one byte further on puts the 16th in place; the text
+        // then overwrites the 15 before it
+        store_16(first + 1);
         std::memcpy(first, &text, 16);
-        first[16] = static_cast<char>(_mm_extract_epi16(s, 7) >> 8);
         first[17] = s16;
         // NOLINTEND(portability-simd-intrinsics)
 #elif JSON_DTOA_NEON
@@ -1316,21 +1313,14 @@ inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcep
         first[18 - n] = s16;
         return first + 2 - n + len;
     }
-    // d.igitse+XX, with at least two exponent digits (as append_exponent())
+    // d.igitse+XX
     store_16(first + 1);
     first[17] = s16;
     first[0] = first_digit;
     first[1] = '.';
     char* const end = first + (len == 1 ? 1 : len + 1);
-    const int e = n - 1;
-    const auto ea = e < 0 ? 0u - static_cast<unsigned>(e) : static_cast<unsigned>(e); // (unsigned: no signed overflow to assume)
-    const bool three = ea >= 100;
-    end[0] = 'e';
-    end[1] = e < 0 ? '-' : '+';
-    end[2] = static_cast<char>('0' + (three ? ea / 100 : (ea / 10) % 10));
-    end[3] = static_cast<char>('0' + (three ? (ea / 10) % 10 : ea % 10));
-    end[4] = static_cast<char>('0' + (ea % 10));
-    return end + (three ? 5 : 4);
+    *end = 'e';
+    return append_exponent(end + 1, n - 1);
 }
 
 /// the powers of ten up to 10^19 (all that fit in std::uint64_t)
@@ -1460,13 +1450,14 @@ char* write_positive_grisu2(char* first, const char* last, FloatType value)
     return format_buffer(first, len, decimal_exponent, kMinExp, kMaxExp);
 }
 
-/// a positive finite binary64 number: the shortest digits (Zmij), laid out by
+/// the magnitude of a finite binary64 number: the shortest digits (Zmij), laid out by
 /// write_shortest() (through a local buffer if [first, last) is shorter than
-/// the 41 bytes it may write)
+/// the 41 bytes it may write). Zmij takes the exponent and the significand
+/// from the bits of the value and does not look at the sign bit.
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive_zmij(char* first, const char* last, FloatType value)
+char* write_magnitude_zmij(char* first, const char* last, FloatType value)
 {
     static_assert(is_binary64<FloatType>::value,
                   "internal error: the conversion of Zmij needs IEEE 754 binary64 numbers");
@@ -1483,14 +1474,14 @@ char* write_positive_zmij(char* first, const char* last, FloatType value)
     return first + len;
 }
 
-/// a positive finite binary32 number: the shortest digits (Zmij), laid out by
+/// the magnitude of a finite binary32 number: the shortest digits (Zmij), laid out by
 /// format_buffer() as the digits of Grisu2 were (only the digits differ: Grisu2
 /// leaves out a decimal on the boundary of the rounding interval and may take
 /// the other one of two equally close decimals)
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive_zmij_binary32(char* first, const char* last, FloatType value)
+char* write_magnitude_zmij_binary32(char* first, const char* last, FloatType value)
 {
     static_assert(has_binary32_format<FloatType>(),
                   "internal error: this conversion of Zmij needs IEEE 754 binary32 numbers");
@@ -1521,41 +1512,41 @@ char* write_positive_zmij_binary32(char* first, const char* last, FloatType valu
     return format_buffer(first, len, decimal_exponent, -4, std::numeric_limits<FloatType>::digits10);
 }
 
-/// a positive finite float of a format without Zmij: Grisu2
+/// the magnitude of a finite float of a format without Zmij: Grisu2
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive(char* first, const char* last, FloatType value, std::integral_constant<int, 0> /*grisu2*/)
+char* write_magnitude(char* first, const char* last, FloatType value, std::integral_constant<int, 0> /*grisu2*/)
 {
-    return write_positive_grisu2(first, last, value);
+    return write_positive_grisu2(first, last, std::fabs(value));
 }
 
-/// a positive finite binary64 number: Zmij (as a long double has the format of
+/// the magnitude of a finite binary64 number: Zmij (as a long double has the format of
 /// a double here, its bits are those of the double of the same value)
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive(char* first, const char* last, FloatType value, std::integral_constant<int, 1> /*binary64*/)
+char* write_magnitude(char* first, const char* last, FloatType value, std::integral_constant<int, 1> /*binary64*/)
 {
-    return write_positive_zmij(first, last, value);
+    return write_magnitude_zmij(first, last, value);
 }
 
-/// a positive finite binary32 number: Zmij
+/// the magnitude of a finite binary32 number: Zmij
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive(char* first, const char* last, FloatType value, std::integral_constant<int, 2> /*binary32*/)
+char* write_magnitude(char* first, const char* last, FloatType value, std::integral_constant<int, 2> /*binary32*/)
 {
-    return write_positive_zmij_binary32(first, last, value);
+    return write_magnitude_zmij_binary32(first, last, value);
 }
 
-/// a positive finite float: Zmij for binary64 and binary32 numbers, Grisu2 otherwise
+/// the magnitude of a finite float: Zmij for binary64 and binary32 numbers, Grisu2 otherwise
 template<typename FloatType>
 JSON_HEDLEY_NON_NULL(1, 2)
 JSON_HEDLEY_RETURNS_NON_NULL
-char* write_positive(char* first, const char* last, FloatType value)
+char* write_magnitude(char* first, const char* last, FloatType value)
 {
-    return write_positive(first, last, value, float_conversion<FloatType> {});
+    return write_magnitude(first, last, value, float_conversion<FloatType> {});
 }
 
 }  // namespace dtoa_impl
@@ -1578,11 +1569,11 @@ char* to_chars(char* first, const char* last, FloatType value)
     JSON_ASSERT(std::isfinite(value));
 
     // Use signbit(value) instead of (value < 0) since signbit works for -0.
-    if (std::signbit(value))
-    {
-        value = -value;
-        *first++ = '-';
-    }
+    // The '-' is written in any case and kept only for a negative value (what
+    // follows overwrites it otherwise), so there is no branch on the sign.
+    // The value keeps its sign: write_magnitude() ignores it.
+    *first = '-';
+    first += static_cast<int>(std::signbit(value));
 
 #ifdef __GNUC__
     JSON_HEDLEY_DIAGNOSTIC_PUSH
@@ -1600,7 +1591,7 @@ char* to_chars(char* first, const char* last, FloatType value)
     JSON_HEDLEY_DIAGNOSTIC_POP
 #endif
 
-    return dtoa_impl::write_positive(first, last, value);
+    return dtoa_impl::write_magnitude(first, last, value);
 }
 
 }  // namespace detail

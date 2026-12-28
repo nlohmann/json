@@ -471,12 +471,14 @@ std::array<T, sizeof...(Idx)> from_json_inplace_array_impl(const BasicJsonType& 
 
 // std::is_trivial is deprecated in C++26 (see binary_writer::to_char_type);
 // a struct rather than an alias, as astyle indents an #ifdef block of aliases
+// the loop below default-constructs and move-assigns the elements; a trivial type
+// may still have either operation deleted, so make sure that both are available
 template<typename T>
 struct is_trivial_element
 #ifdef JSON_HAS_CPP_26
-    : conjunction<std::is_trivially_copyable<T>, std::is_trivially_default_constructible<T>>
+    : conjunction<std::is_trivially_copyable<T>, std::is_trivially_default_constructible<T>, std::is_move_assignable<T>>
 #else
-    : std::is_trivial<T>
+    : conjunction<std::is_trivial<T>, std::is_default_constructible<T>, std::is_move_assignable<T>>
 #endif
 {};
 
@@ -685,7 +687,7 @@ using tuple_type = std::tuple < decltype(from_json_tuple_get_impl(std::declval<B
 template<std::size_t PTagValue, typename... Args, typename BasicJsonType, std::size_t... Idx>
 tuple_type<PTagValue, const BasicJsonType&, Args...> from_json_tuple_impl_base(const BasicJsonType& j, index_sequence<Idx...> /*unused*/)
 {
-    return tuple_type<PTagValue, const BasicJsonType&, Args...>(from_json_tuple_get_impl(j.at(Idx), detail::identity_tag<Args> {}, detail::priority_tag<PTagValue> {})...);
+    return tuple_type<PTagValue, const BasicJsonType&, Args...> {from_json_tuple_get_impl(j.at(Idx), detail::identity_tag<Args> {}, detail::priority_tag<PTagValue> {})...};
 }
 
 template<std::size_t PTagValue, typename BasicJsonType>

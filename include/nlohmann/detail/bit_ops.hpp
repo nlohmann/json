@@ -222,9 +222,9 @@ JSON_HEDLEY_ALWAYS_INLINE std::uint64_t read_eight_bytes(const char* p) noexcept
     return read_eight_bytes(reinterpret_cast<const unsigned char*>(p)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
 }
 
-/// whether the @a n bytes at @a x and @a y are equal; short texts (keys,
-/// numbers, most strings) are compared by overlapping 8-byte or 4-byte loads
-/// instead of a library call, which is slower up to about 32 bytes
+/// whether the @a n bytes at @a x and @a y are equal; the short texts of JSON
+/// (keys, numbers, most strings) are compared by overlapping 8-byte or 4-byte
+/// loads instead of a library call
 JSON_HEDLEY_ALWAYS_INLINE bool bytes_equal(const char* x, const char* y, std::size_t n) noexcept
 {
     // the byte order does not matter for equality
@@ -242,10 +242,6 @@ JSON_HEDLEY_ALWAYS_INLINE bool bytes_equal(const char* x, const char* y, std::si
     };
     if (n >= 8)
     {
-        if (JSON_HEDLEY_UNLIKELY(n > 32))
-        {
-            return std::memcmp(x, y, n) == 0;
-        }
         // 8-byte chunks, then the last (possibly overlapping) 8 bytes
         for (std::size_t i = 0; i + 8 < n; i += 8)
         {
@@ -270,8 +266,8 @@ JSON_HEDLEY_ALWAYS_INLINE bool bytes_equal(const char* x, const char* y, std::si
     return true;
 }
 
-/// whether two object keys are equal; a std::string is compared with
-/// bytes_equal, which is faster than memcmp for short keys
+/// whether two object keys are equal; a std::string of up to 128 bytes is
+/// compared with bytes_equal, which is faster than memcmp there
 template<typename StringType>
 inline bool strings_equal(const StringType& a, const StringType& b)
 {
@@ -280,12 +276,20 @@ inline bool strings_equal(const StringType& a, const StringType& b)
 
 inline bool strings_equal(const std::string& a, const std::string& b) noexcept
 {
-    return a.size() == b.size() && bytes_equal(a.data(), b.data(), a.size());
+    if (a.size() != b.size())
+    {
+        return false;
+    }
+    if (JSON_HEDLEY_UNLIKELY(a.size() > 128))
+    {
+        return std::memcmp(a.data(), b.data(), a.size()) == 0;
+    }
+    return bytes_equal(a.data(), b.data(), a.size());
 }
 
-/// the first eight of the @a n bytes at @a p as a big-endian word, filled up
-/// with zeros; two such words are ordered like the bytes
-JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_word(const char* p, std::size_t n) noexcept
+/// the first eight of the @a n bytes at @a p as a big-endian number, filled up
+/// with zeros; two such numbers are ordered like the bytes
+JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_eight_bytes(const char* p, std::size_t n) noexcept
 {
     if (n >= 8)
     {
@@ -320,12 +324,12 @@ JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_word(const char* p, std::size_t n)
 #if JSON_LITTLE_ENDIAN_TARGET
     if (n >= 2)
     {
-        // two overlapping loads of two bytes
+        // two overlapping loads of two bytes; each memcpy() is a single load
         const auto load2 = [](const char* q)
         {
             std::uint16_t v = 0;
             std::memcpy(&v, q, sizeof(v));
-            return static_cast<std::uint64_t>(static_cast<std::uint16_t>((v << 8u) | (v >> 8u)));
+            return static_cast<std::uint64_t>(byteswap(v));
         };
         return (load2(p) << 48u) | (load2(p + n - 2) << (8u * (8u - n)));
     }
@@ -338,20 +342,25 @@ JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_word(const char* p, std::size_t n)
 class c_string_key
 {
   public:
-    /// from this length on, searching for a literal by words is faster than comparing texts
+    /// whether a literal of @a array_size characters (with the null character) is
+    /// so short that comparing texts is faster than comparing first_eight_bytes()
+    static constexpr bool is_short_literal_size(std::size_t array_size) noexcept
+    {
 #if defined(__clang__)
-    static constexpr std::size_t min_length = 4;
+        return array_size <= 4;
 #else
-    static constexpr std::size_t min_length = 2;
+        return array_size <= 2;
 #endif
+    }
 
+    /// @pre @a s is null-terminated, as for the std::string made from it otherwise
     explicit c_string_key(const char* s) noexcept
-    // flawfinder: ignore (a key passed as C string is null-terminated)
-        : text(s), size(s != nullptr ? std::strlen(s) : 0), word(first_word(s, size))
+    // flawfinder: ignore (null-terminated by precondition)
+        : text(s), size(s != nullptr ? std::strlen(s) : 0), prefix(first_eight_bytes(s, size))
     {}
 
     explicit c_string_key(const std::string& s) noexcept
-        : text(s.data()), size(s.size()), word(first_word(text, size))
+        : text(s.data()), size(s.size()), prefix(first_eight_bytes(text, size))
     {}
 
     friend bool operator<(const std::string& lhs, const c_string_key& rhs) noexcept
@@ -369,12 +378,12 @@ class c_string_key
     int compare(const std::string& key) const noexcept
     {
         const std::size_t key_size = key.size();
-        const std::uint64_t key_word = first_word(key.data(), key_size);
-        if (word != key_word)
+        const std::uint64_t key_prefix = first_eight_bytes(key.data(), key_size);
+        if (prefix != key_prefix)
         {
-            return word < key_word ? -1 : 1;
+            return prefix < key_prefix ? -1 : 1;
         }
-        // equal words only leave bytes to compare if both texts are longer
+        // equal prefixes only leave bytes to compare if both texts are longer
         if (size > 8 && key_size > 8)
         {
             const int result = std::memcmp(text + 8, key.data() + 8, (size < key_size ? size : key_size) - 8);
@@ -388,7 +397,7 @@ class c_string_key
 
     const char* text;
     std::size_t size;
-    std::uint64_t word;
+    std::uint64_t prefix; ///< first_eight_bytes() of the text
 };
 
 }  // namespace detail
