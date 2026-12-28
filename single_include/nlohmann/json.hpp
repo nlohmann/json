@@ -9078,9 +9078,9 @@ JSON_HEDLEY_ALWAYS_INLINE std::uint64_t read_eight_bytes(const char* p) noexcept
     return read_eight_bytes(reinterpret_cast<const unsigned char*>(p)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
 }
 
-/// whether the @a n bytes at @a x and @a y are equal; short texts (keys,
-/// numbers, most strings) are compared by overlapping 8-byte or 4-byte loads
-/// instead of a library call, which is slower up to about 32 bytes
+/// whether the @a n bytes at @a x and @a y are equal; the short texts of JSON
+/// (keys, numbers, most strings) are compared by overlapping 8-byte or 4-byte
+/// loads instead of a library call
 JSON_HEDLEY_ALWAYS_INLINE bool bytes_equal(const char* x, const char* y, std::size_t n) noexcept
 {
     // the byte order does not matter for equality
@@ -9098,10 +9098,6 @@ JSON_HEDLEY_ALWAYS_INLINE bool bytes_equal(const char* x, const char* y, std::si
     };
     if (n >= 8)
     {
-        if (JSON_HEDLEY_UNLIKELY(n > 32))
-        {
-            return std::memcmp(x, y, n) == 0;
-        }
         // 8-byte chunks, then the last (possibly overlapping) 8 bytes
         for (std::size_t i = 0; i + 8 < n; i += 8)
         {
@@ -9126,8 +9122,8 @@ JSON_HEDLEY_ALWAYS_INLINE bool bytes_equal(const char* x, const char* y, std::si
     return true;
 }
 
-/// whether two object keys are equal; a std::string is compared with
-/// bytes_equal, which is faster than memcmp for short keys
+/// whether two object keys are equal; a std::string of up to 128 bytes is
+/// compared with bytes_equal, which is faster than memcmp there
 template<typename StringType>
 inline bool strings_equal(const StringType& a, const StringType& b)
 {
@@ -9136,7 +9132,15 @@ inline bool strings_equal(const StringType& a, const StringType& b)
 
 inline bool strings_equal(const std::string& a, const std::string& b) noexcept
 {
-    return a.size() == b.size() && bytes_equal(a.data(), b.data(), a.size());
+    if (a.size() != b.size())
+    {
+        return false;
+    }
+    if (JSON_HEDLEY_UNLIKELY(a.size() > 128))
+    {
+        return std::memcmp(a.data(), b.data(), a.size()) == 0;
+    }
+    return bytes_equal(a.data(), b.data(), a.size());
 }
 
 }  // namespace detail
