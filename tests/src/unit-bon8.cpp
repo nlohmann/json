@@ -857,7 +857,7 @@ TEST_CASE("long BON8 strings with non-ASCII characters from contiguous and strea
     // first non-ASCII character on; list iterators are read byte by byte and
     // are the reference: strings that end, or have an error, at every position
     // of the blocks, with and without more input behind them.
-    const auto read = [](const bytes & input, const int kind)
+    const auto read_value = [](const bytes & input, const int kind)
     {
         try
         {
@@ -931,13 +931,13 @@ TEST_CASE("long BON8 strings with non-ASCII characters from contiguous and strea
                             input.push_back(0xFE);
                         }
                         input.shrink_to_fit(); // let sanitizers see reads behind the end
-                        const std::string expected = read(input, 0);
+                        const std::string expected = read_value(input, 0);
                         for (const int kind :
                                 {
                                     1, 2
                                 })
                         {
-                            const std::string actual = read(input, kind);
+                            const std::string actual = read_value(input, kind);
                             if (actual != expected)
                             {
                                 mismatches.append(actual).append("\nexpected: ").append(expected).append("\n");
