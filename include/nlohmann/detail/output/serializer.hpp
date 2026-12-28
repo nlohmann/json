@@ -27,6 +27,7 @@
 #include <nlohmann/detail/input/string_scan.hpp>
 #include <nlohmann/detail/macro_scope.hpp>
 #include <nlohmann/detail/meta/cpp_future.hpp>
+#include <nlohmann/detail/meta/type_traits.hpp>
 #include <nlohmann/detail/output/error_handler.hpp>
 #include <nlohmann/detail/output/output_adapters.hpp>
 #include <nlohmann/detail/output/text_at.hpp>
@@ -84,7 +85,7 @@ class serializer
         , number_buffer() // NOLINT(readability-redundant-member-init)
         , string_buffer() // NOLINT(readability-redundant-member-init)
         , indent_char(ichar)
-        , indent_word(0x0101010101010101ull * static_cast<unsigned char>(ichar))
+        , indent_chars(0x0101010101010101ull * static_cast<unsigned char>(ichar))
         , pretty_print(pretty_print_)
         , ensure_ascii(ensure_ascii_)
         , indent_step(indent_step_)
@@ -1368,8 +1369,8 @@ class serializer
     /*!
     @brief append a string literal and up to 32 indentation characters in one go
 
-    Four words of the indentation character are stored unconditionally and only
-    the part wanted is claimed, which spares the call of memset. Shared by
+    Four blocks of eight indentation characters are stored unconditionally and
+    only the part wanted is claimed, which spares the call of memset. Shared by
     @ref put_indent (with an empty literal, whose copy compiles to nothing) and
     @ref put_literal_indent. Returns false, having written nothing, if
     @a indent is wider or the write buffer lacks the room.
@@ -1383,13 +1384,15 @@ class serializer
         {
             return false;
         }
-        const std::uint64_t word = indent_word;
+        // (a local copy: the stores below could change the member as far as the
+        // compiler knows, and GCC would read it again for each of them)
+        const std::uint64_t chars = indent_chars;
         char* const d = write_buffer.data() + pos;
         std::memcpy(d, s, length);
-        std::memcpy(d + length, &word, sizeof(word));
-        std::memcpy(d + length + 8, &word, sizeof(word));
-        std::memcpy(d + length + 16, &word, sizeof(word));
-        std::memcpy(d + length + 24, &word, sizeof(word));
+        std::memcpy(d + length, &chars, sizeof(chars));
+        std::memcpy(d + length + 8, &chars, sizeof(chars));
+        std::memcpy(d + length + 16, &chars, sizeof(chars));
+        std::memcpy(d + length + 24, &chars, sizeof(chars));
         write_buffer_pos = pos + length + indent;
         return true;
     }
@@ -1760,23 +1763,22 @@ class serializer
     }
 
     template<typename ByteType>
-    using is_plain_byte = std::integral_constant < bool,
-          std::is_unsigned<ByteType>::value && sizeof(ByteType) == 1
-          && !std::is_same<ByteType, bool>::value >;
+    using is_plain_byte = conjunction<std::is_unsigned<ByteType>, std::integral_constant<bool, sizeof(ByteType) == 1>, negation<std::is_same<ByteType, bool>>>;
 
     /*!
     @brief dump the bytes of a binary value that is not empty, with @a separator between them
 
-    The write position is a local variable here: as a member, it would be
-    stored and loaded again for every byte and every separator, since a write
-    to the buffer could change it for all the compiler knows.
+    The write position and the end of the loop are local variables here: they
+    would be loaded again for every byte otherwise (and the position stored),
+    since a write to the buffer could change them for all the compiler knows.
     */
     template<typename Binary, std::size_t N>
     void dump_bytes(const Binary& binary, const char (&separator)[N], std::true_type /*is_plain_byte*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     {
         constexpr std::size_t separator_length = N - 1;
         std::size_t pos = write_buffer_pos;
-        for (auto i = binary.cbegin(); i != binary.cend() - 1; ++i)
+        const auto last = binary.cend() - 1;
+        for (auto i = binary.cbegin(); i != last; ++i)
         {
             const auto& text = byte_texts()[static_cast<std::size_t>(*i)]; // (see dump_byte())
             if (JSON_HEDLEY_UNLIKELY(pos + text.size() + separator_length > write_buffer.size()))
@@ -1797,7 +1799,8 @@ class serializer
     template<typename Binary, std::size_t N>
     void dump_bytes(const Binary& binary, const char (&separator)[N], std::false_type /*is_plain_byte*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     {
-        for (auto i = binary.cbegin(); i != binary.cend() - 1; ++i)
+        const auto last = binary.cend() - 1;
+        for (auto i = binary.cbegin(); i != last; ++i)
         {
             dump_byte(*i);
             put_literal(separator);
@@ -2144,7 +2147,7 @@ class serializer
     const char indent_char;
 
     /// eight indentation characters, see put_short_literal_indent()
-    const std::uint64_t indent_word;
+    const std::uint64_t indent_chars;
 
     /// whether to pretty-print the output
     const bool pretty_print;
@@ -2162,7 +2165,8 @@ class serializer
     /// that the many small structural writes become few bulk writes
     static constexpr std::size_t write_buffer_size = 1024;
     /// one byte more than size() tells: see @ref put_separator
-    struct output_buffer : uninitialized_buffer < write_buffer_size + 1 >
+    static constexpr std::size_t write_buffer_capacity = write_buffer_size + 1;
+    struct output_buffer : uninitialized_buffer<write_buffer_capacity>
     {
         output_buffer() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): defaulted, write_buffer() would write zeros
 
