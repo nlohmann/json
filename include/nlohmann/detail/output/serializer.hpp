@@ -27,6 +27,7 @@
 #include <nlohmann/detail/input/string_scan.hpp>
 #include <nlohmann/detail/macro_scope.hpp>
 #include <nlohmann/detail/meta/cpp_future.hpp>
+#include <nlohmann/detail/meta/type_traits.hpp>
 #include <nlohmann/detail/output/error_handler.hpp>
 #include <nlohmann/detail/output/output_adapters.hpp>
 #include <nlohmann/detail/output/text_at.hpp>
@@ -1762,23 +1763,22 @@ class serializer
     }
 
     template<typename ByteType>
-    using is_plain_byte = std::integral_constant < bool,
-          std::is_unsigned<ByteType>::value && sizeof(ByteType) == 1
-          && !std::is_same<ByteType, bool>::value >;
+    using is_plain_byte = conjunction<std::is_unsigned<ByteType>, std::integral_constant<bool, sizeof(ByteType) == 1>, negation<std::is_same<ByteType, bool>>>;
 
     /*!
     @brief dump the bytes of a binary value that is not empty, with @a separator between them
 
-    The write position is a local variable here: as a member, it would be
-    stored and loaded again for every byte and every separator, since a write
-    to the buffer could change it for all the compiler knows.
+    The write position and the end of the loop are local variables here: they
+    would be loaded again for every byte otherwise (and the position stored),
+    since a write to the buffer could change them for all the compiler knows.
     */
     template<typename Binary, std::size_t N>
     void dump_bytes(const Binary& binary, const char (&separator)[N], std::true_type /*is_plain_byte*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     {
         constexpr std::size_t separator_length = N - 1;
         std::size_t pos = write_buffer_pos;
-        for (auto i = binary.cbegin(); i != binary.cend() - 1; ++i)
+        const auto last = binary.cend() - 1;
+        for (auto i = binary.cbegin(); i != last; ++i)
         {
             const auto& text = byte_texts()[static_cast<std::size_t>(*i)]; // (see dump_byte())
             if (JSON_HEDLEY_UNLIKELY(pos + text.size() + separator_length > write_buffer.size()))
@@ -1799,7 +1799,8 @@ class serializer
     template<typename Binary, std::size_t N>
     void dump_bytes(const Binary& binary, const char (&separator)[N], std::false_type /*is_plain_byte*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     {
-        for (auto i = binary.cbegin(); i != binary.cend() - 1; ++i)
+        const auto last = binary.cend() - 1;
+        for (auto i = binary.cbegin(); i != last; ++i)
         {
             dump_byte(*i);
             put_literal(separator);
@@ -2164,7 +2165,8 @@ class serializer
     /// that the many small structural writes become few bulk writes
     static constexpr std::size_t write_buffer_size = 1024;
     /// one byte more than size() tells: see @ref put_separator
-    struct output_buffer : uninitialized_buffer < write_buffer_size + 1 >
+    static constexpr std::size_t write_buffer_capacity = write_buffer_size + 1;
+    struct output_buffer : uninitialized_buffer<write_buffer_capacity>
     {
         output_buffer() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): defaulted, write_buffer() would write zeros
 
