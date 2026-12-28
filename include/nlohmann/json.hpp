@@ -83,6 +83,7 @@
 #include <nlohmann/detail/output/output_adapters.hpp>
 #include <nlohmann/detail/output/serializer.hpp>
 #include <nlohmann/detail/recursion_depth_limit.hpp>
+#include <nlohmann/detail/uninitialized_array.hpp>
 #include <nlohmann/detail/value_t.hpp>
 #include <nlohmann/json_fwd.hpp> // IWYU pragma: export
 #include <nlohmann/ordered_map.hpp> // IWYU pragma: keep
@@ -8379,17 +8380,10 @@ public:
 
       private:
         static constexpr std::size_t inline_size = 16;
-        /// the values of a small object, left uninitialized: they are written
-        /// before they are read (the user-provided constructor keeps the
-        /// member initialization, which -Weffc++ asks for, from zeroing them)
-        struct uninitialized_items : std::array<const basic_json*, inline_size>
-        {
-            uninitialized_items() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-        };
-
         std::size_t count = 0;
         std::vector<const basic_json*> large{}; // NOLINT(readability-redundant-member-init)
-        uninitialized_items inline_items;
+        /// the values of a small object; they are written before they are read
+        detail::uninitialized_array<const basic_json*, inline_size> inline_items;
         const basic_json** items = inline_items.data();
     };
 

@@ -1537,14 +1537,9 @@ class builder
         bool is_object;
     };
 
-    /// 64 frames, left uninitialized: they are filled as containers open (the
-    /// user-provided constructor keeps the member initialization, which
-    /// -Weffc++ asks for, from zeroing them; that costs up to 30 % on small
-    /// documents)
-    struct frame_stack : std::array<frame, 64>
-    {
-        frame_stack() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-    };
+    /// 64 frames, filled as containers open (zeroing them costs up to 30 % on
+    /// small documents)
+    using frame_stack = uninitialized_array<frame, 64>;
 
     document_data& m_doc;
     const unsigned char* const m_begin;

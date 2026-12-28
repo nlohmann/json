@@ -53,16 +53,19 @@ enum class cbor_tag_handler_t
 
 @note from https://stackoverflow.com/a/1001328/266378
 */
-inline bool little_endianness(int num = 1) noexcept
-{
 #if JSON_LITTLE_ENDIAN_TARGET || JSON_BIG_ENDIAN_TARGET
-    // the compiler tells the byte order, so that no check is left at run time
-    static_cast<void>(num);
+// the compiler tells the byte order, so that no check is left at run time
+constexpr bool little_endianness() noexcept
+{
     return JSON_LITTLE_ENDIAN_TARGET != 0;
-#else
-    return *reinterpret_cast<char*>(&num) == 1;
-#endif
 }
+#else
+inline bool little_endianness() noexcept
+{
+    const int num = 1;
+    return *reinterpret_cast<const char*>(&num) == 1;
+}
+#endif
 
 /*!
 @brief largest element count accepted for a UBJSON container of a valueless type
@@ -706,7 +709,7 @@ class binary_reader
             case 0x0A: // null
                 return 0;
             default:
-                return static_cast<std::size_t>(-1);
+                return npos;
         }
     }
 
