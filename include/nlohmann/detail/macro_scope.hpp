@@ -1027,7 +1027,13 @@
 // literal, because any other expression (a variable, b ? "x" : "y") may have another value then
 #define NLOHMANN_JSON_DT_KEY_0(m) , #m
 #define NLOHMANN_JSON_DT_KEY_1(km) NLOHMANN_JSON_DT_KEY_NAMED km
-#define NLOHMANN_JSON_DT_KEY_NAMED(m, key) , ((#key)[0] == '"' ? ::nlohmann::detail::define_type_name(key) : nullptr)
+#if defined(__ICC) || defined(__INTEL_COMPILER)
+    // this compiler crashes if the key is a call that returns a string, so that all
+    // members with another name are searched one by one
+    #define NLOHMANN_JSON_DT_KEY_NAMED(m, key) , nullptr
+#else
+    #define NLOHMANN_JSON_DT_KEY_NAMED(m, key) , ((#key)[0] == '"' ? ::nlohmann::detail::define_type_name(key) : nullptr)
+#endif
 #define NLOHMANN_JSON_DT_KEY(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_KEY_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 
 // from_json, one member: today's NLOHMANN_JSON_FROM(_WITH_NAME), or with defaults
