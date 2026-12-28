@@ -715,11 +715,12 @@ TEST_CASE("NLOHMANN_JSON_TYPE reads from a value that changes")
         CHECK(x.z == "default");
 
 #if !defined(JSON_NOEXCEPTION)
-        x.any = json::parse(R"({"a": 1, "any": [1], "y": 2, "z": "s"})");
+        // in-memory values: with JSON_DIAGNOSTIC_POSITIONS, parsed values add "(bytes a-b)" to the messages
+        x.any = {{"a", 1}, {"any", json::array({1})}, {"y", 2}, {"z", "s"}};
         CHECK_THROWS_WITH_AS(x.any.get_to(x), "[json.exception.type_error.306] cannot use value() with array", json::type_error&);
 
         WithJsonStrict s;
-        s.any = json::parse(R"({"a": 1, "any": {"y": 5}, "y": 2, "z": "s"})");
+        s.any = {{"a", 1}, {"any", {{"y", 5}}}, {"y", 2}, {"z", "s"}};
         CHECK_THROWS_WITH_AS(s.any.get_to(s), "[json.exception.out_of_range.403] key 'z' not found", json::out_of_range&);
         CHECK(s.y == 5);
 #endif
