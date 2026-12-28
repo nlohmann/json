@@ -26,6 +26,7 @@
 #include <nlohmann/detail/macro_scope.hpp>
 #include <nlohmann/detail/meta/cpp_future.hpp>
 #include <nlohmann/detail/meta/detected.hpp>
+#include <nlohmann/detail/meta/type_traits.hpp>
 #include <nlohmann/detail/string_concat.hpp>
 NLOHMANN_JSON_NAMESPACE_BEGIN
 
@@ -620,17 +621,14 @@ class object_key_index
 /// whether objects keep their elements in a vector and a key can be hashed,
 /// so that a big object can find the keys it has in a hash table instead of
 /// searching all of them
-template<typename ObjectType, typename StringType>
-using detect_emplace_new_key = decltype(std::declval<ObjectType&>().emplace_new_key(std::declval<const StringType&>(), std::declval<typename ObjectType::mapped_type>()));
-template<typename StringType>
-using detect_hash = decltype(std::hash<StringType>()(std::declval<const StringType&>()));
-// std::hash is only named once the object can hold the keys in a vector:
-// VS 2015 static-asserts on std::hash of a type without one instead of
-// reporting a substitution failure
+///
+/// std::hash is only named once the object can hold the keys in a vector:
+/// VS 2015 static-asserts on std::hash of a type without one instead of
+/// reporting a substitution failure (see detect_std_hash)
 template<typename ObjectType, typename StringType, bool = is_detected<detect_emplace_new_key, ObjectType, StringType>::value>
 struct detect_indexable_keys : std::false_type {};
 template<typename ObjectType, typename StringType>
-struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_hash, StringType> {};
+struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_std_hash, StringType> {};
 
 /// the number of keys from which an object looks them up in a hash table
 JSON_INLINE_VARIABLE constexpr std::size_t key_index_threshold = 64;

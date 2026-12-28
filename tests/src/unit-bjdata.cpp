@@ -3762,12 +3762,128 @@ TEST_CASE("BJData")
             CHECK(json::from_bjdata(vST2, true, false).is_discarded());
 
             std::vector<uint8_t> const vO = {'{', '#', '[', 'i', 2, 'i', 1, ']', 'i', 1, 'a', 'i', 1, 'i', 1, 'b', 'i', 2};
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vO), "[json.exception.parse_error.112] parse error at byte 8: syntax error while parsing BJData size: ndarray requires both type and size", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vO), "[json.exception.parse_error.112] parse error at byte 3: syntax error while parsing BJData object: BJData object does not support ND-array size in optimized format", json::parse_error&);
             CHECK(json::from_bjdata(vO, true, false).is_discarded());
 
             std::vector<uint8_t> const vO2 = {'{', '$', 'i', '#', '[', 'i', 2, 'i', 1, ']', 'i', 1, 'a', 1, 'i', 1, 'b', 2};
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vO2), "[json.exception.parse_error.112] parse error at byte 10: syntax error while parsing BJData object: BJData object does not support ND-array size in optimized format", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vO2), "[json.exception.parse_error.112] parse error at byte 5: syntax error while parsing BJData object: BJData object does not support ND-array size in optimized format", json::parse_error&);
             CHECK(json::from_bjdata(vO2, true, false).is_discarded());
+
+            // objects with 1D, 1xN, zero-sized, or empty ND-array dimension vectors must also be rejected
+            for (const std::vector<uint8_t>& v_obj_typed : std::vector<std::vector<uint8_t>>
+        {
+            {'{', '$', 'i', '#', '[', 'i', 2, ']', 'i', 1, 'a', 1, 'i', 1, 'b', 2},
+            {'{', '$', 'i', '#', '[', 'i', 1, 'i', 2, ']', 'i', 1, 'a', 1, 'i', 1, 'b', 2},
+            {'{', '$', 'i', '#', '[', 'i', 0, 'i', 2, ']'},
+            {'{', '$', 'i', '#', '[', ']'}
+        })
+            {
+                CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v_obj_typed), "[json.exception.parse_error.112] parse error at byte 5: syntax error while parsing BJData object: BJData object does not support ND-array size in optimized format", json::parse_error&);
+                CHECK(json::from_bjdata(v_obj_typed, true, false).is_discarded());
+            }
+
+            for (const std::vector<uint8_t>& v_obj_untyped : std::vector<std::vector<uint8_t>>
+        {
+            {'{', '#', '[', 'i', 2, ']', 'i', 1, 'a', 'i', 1, 'i', 1, 'b', 'i', 2},
+            {'{', '#', '[', 'i', 1, 'i', 2, ']', 'i', 1, 'a', 'i', 1, 'i', 1, 'b', 'i', 2},
+            {'{', '#', '[', 'i', 0, 'i', 2, ']'},
+            {'{', '#', '[', ']'}
+        })
+            {
+                CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v_obj_untyped), "[json.exception.parse_error.112] parse error at byte 3: syntax error while parsing BJData object: BJData object does not support ND-array size in optimized format", json::parse_error&);
+                CHECK(json::from_bjdata(v_obj_untyped, true, false).is_discarded());
+            }
+
+            // rejecting invalid ND-array dimensions must not emit partial SAX events first
+            struct sax_event_counter : json::json_sax_t
+            {
+                int value_events = 0;
+                int errors = 0;
+                bool null() override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool boolean(bool /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool number_integer(json::number_integer_t /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool number_unsigned(json::number_unsigned_t /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool number_float(json::number_float_t /*val*/, const json::string_t& /*s*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool string(json::string_t& /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool binary(json::binary_t& /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool start_object(std::size_t /*elements*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool key(json::string_t& /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool end_object() override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool start_array(std::size_t /*elements*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool end_array() override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool parse_error(std::size_t /*position*/, const std::string& /*last_token*/, const json::exception& /*ex*/) override
+                {
+                    ++errors;
+                    return false;
+                }
+            };
+            for (const std::vector<uint8_t>& v_bad : std::vector<std::vector<uint8_t>>
+        {
+            {'[', '#', '[', 'i', 2, 'i', 2, ']'},
+            // the product of the dimensions overflows
+            {'[', '$', 'U', '#', '[', 'M', 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 'i', 2, ']'},
+            vO,
+            vO2,
+            // objects with a 1D and an empty dimension vector
+            {'{', '#', '[', 'i', 2, ']', 'i', 1, 'a', 'i', 1, 'i', 1, 'b', 'i', 2},
+            {'{', '$', 'i', '#', '[', 'i', 2, ']', 'i', 1, 'a', 1, 'i', 1, 'b', 2},
+            {'{', '#', '[', ']'},
+            {'{', '$', 'i', '#', '[', ']'}
+        })
+            {
+                sax_event_counter counter;
+                CHECK_FALSE(json::sax_parse(v_bad, &counter, json::input_format_t::bjdata));
+                CHECK(counter.value_events == 0);
+                CHECK(counter.errors == 1);
+            }
         }
     }
 

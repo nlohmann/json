@@ -4,7 +4,7 @@
   "description": "Validate the Mermaid diagrams of the documentation (see check_mermaid.mjs)",
   "type": "module",
   "dependencies": {
-    "jsdom": "31.2.0",
+    "jsdom": "31.3.0",
     "mermaid": "12.4.1"
   }
 }
