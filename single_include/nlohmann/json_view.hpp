@@ -10705,7 +10705,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <map> // map
 #include <string> // basic_string
 #include <tuple> // tuple
-#include <type_traits> // decay, enable_if, false_type, is_arithmetic, is_constructible, is_default_constructible, is_integral, is_pointer, is_same, true_type
+#include <type_traits> // decay, enable_if, false_type, is_arithmetic, is_constructible, is_integral, is_pointer, is_same, true_type
 #include <unordered_map> // unordered_map
 #include <utility> // declval, pair
 #include <vector> // vector
@@ -10905,7 +10905,7 @@ using serializer_make_from_json_t = decltype(Serializer::from_json(std::declval<
 template<typename T, typename BasicJsonType, typename View>
 struct is_made_from_view : conjunction <
     is_tuple_or_array<T>,
-    negation<std::is_default_constructible<T>>,
+    negation<is_default_constructible<T>>,
     is_detected_exact<T, serializer_make_from_json_t, typename BasicJsonType::template json_serializer<T, void>, View >> {};
 
 }  // namespace view
@@ -11412,7 +11412,7 @@ class basic_json_view
     /// from_json() accepts views (those of the NLOHMANN_DEFINE_TYPE_* and
     /// NLOHMANN_JSON_SERIALIZE_ENUM macros, say) read the view; other types
     /// go through materialize().get<T>()
-    template < typename T, detail::enable_if_t < !detail::view::is_dangling_pointer<typename std::remove_cv<T>::type, BasicJsonType, basic_json_view>::value, int > = 0 >
+    template<typename T, detail::enable_if_t<detail::negation<detail::view::is_dangling_pointer<typename std::remove_cv<T>::type, BasicJsonType, basic_json_view>>::value, int> = 0>
     NLOHMANN_VIEW_ALWAYS_INLINE typename std::remove_cv<T>::type get() const
     {
         return get_impl(detail::view::value_tag<typename std::remove_cv<T>::type> {}, detail::priority_tag<2> {});
@@ -11795,7 +11795,7 @@ class basic_json_view
                         ? 2 : static_cast<int>(reads_view<T>::value) >;
 
     /// types whose from_json() reads views, without materialize()
-    template<typename T, detail::enable_if_t<detail::conjunction<reads_view<T>, std::is_default_constructible<T>>::value, int> = 0>
+    template<typename T, detail::enable_if_t<detail::conjunction<reads_view<T>, detail::is_default_constructible<T>>::value, int> = 0>
     T get_impl(detail::view::value_tag<T> /*unused*/, detail::priority_tag<1> /*unused*/) const
     {
         auto v = T();

@@ -14,7 +14,7 @@
 #include <map> // map
 #include <string> // basic_string
 #include <tuple> // tuple
-#include <type_traits> // decay, enable_if, false_type, is_arithmetic, is_constructible, is_default_constructible, is_integral, is_pointer, is_same, true_type
+#include <type_traits> // decay, enable_if, false_type, is_arithmetic, is_constructible, is_integral, is_pointer, is_same, true_type
 #include <unordered_map> // unordered_map
 #include <utility> // declval, pair
 #include <vector> // vector
@@ -209,7 +209,7 @@ using serializer_make_from_json_t = decltype(Serializer::from_json(std::declval<
 template<typename T, typename BasicJsonType, typename View>
 struct is_made_from_view : conjunction <
     is_tuple_or_array<T>,
-    negation<std::is_default_constructible<T>>,
+    negation<is_default_constructible<T>>,
     is_detected_exact<T, serializer_make_from_json_t, typename BasicJsonType::template json_serializer<T, void>, View >> {};
 
 }  // namespace view
