@@ -630,11 +630,11 @@ class editor
     {
         if (std::isnan(x))
         {
-            return float_token_node("nan", 3);
+            return float_token_node("nan");
         }
         if (std::isinf(x))
         {
-            return x > 0 ? float_token_node("inf", 3) : float_token_node("-inf", 4);
+            return x > 0 ? float_token_node("inf") : float_token_node("-inf");
         }
         return finite_float_node(x, std::integral_constant<bool, has_native_float_format<number_float_t>::value> {});
     }
@@ -651,6 +651,13 @@ class editor
     {
         const string_t text = BasicJsonType(x).dump();
         return float_token_node(text.data(), text.size());
+    }
+
+    /// a string literal, without its terminating null
+    template<std::size_t N>
+    node float_token_node(const char (&text)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        return float_token_node(text, N - 1);
     }
 
     node float_token_node(const char* text, std::size_t len)
