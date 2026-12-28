@@ -22,7 +22,8 @@ class OrderedMapPrinter:
         self.vector_printer = vector_printer
 
     def to_string(self):
-        return str(self.vector_printer.to_string()).replace('std::vector', 'nlohmann::ordered_map', 1)
+        # the name is std::__debug::vector with _GLIBCXX_DEBUG
+        return re.sub(r'^std::(__debug::)?vector', 'nlohmann::ordered_map', str(self.vector_printer.to_string()))
 
     def children(self):
         for name, element in self.vector_printer.children():
@@ -51,27 +52,20 @@ class BinaryPrinter:
     def display_hint(self):
         return 'array'
 
-def container_printer(val):
-    "Get the printer of an object, array, string, or binary value"
-
-    printer = gdb.default_visualizer(val)
-    if printer is None:
-        # GDB has no printer for the library's own containers, but one for the
-        # standard container they are derived from
-        m = ns_pattern.fullmatch(str(val.type.strip_typedefs().name))
-        name = m.group('name') if m else ''
-        if name.startswith(('ordered_map<', 'byte_container_with_subtype<')):
-            base_printer = gdb.default_visualizer(val.cast(val.type.strip_typedefs().fields()[0].type))
-            if base_printer is not None:
-                if name.startswith('ordered_map<'):
-                    return OrderedMapPrinter(base_printer)
-                return BinaryPrinter(val, base_printer)
-    return printer
-
 def json_lookup_function(val):
     if m := ns_pattern.fullmatch(str(val.type.strip_typedefs().name)):
         name = m.group('name')
-        if name and name.startswith('basic_json<') and name.endswith('>'):
+        if name.startswith(('ordered_map<', 'byte_container_with_subtype<')):
+            # GDB has no printer for these containers, but one for the standard
+            # container they are derived from; an incomplete type has no fields
+            fields = val.type.strip_typedefs().fields()
+            base_printer = gdb.default_visualizer(val.cast(fields[0].type)) if fields else None
+            if base_printer is None:
+                return None
+            if name.startswith('ordered_map<'):
+                return OrderedMapPrinter(base_printer)
+            return BinaryPrinter(val, base_printer)
+        if name.startswith('basic_json<') and name.endswith('>'):
             m_data = val['m_data']
             m_type = m_data['m_type']
             m = ns_pattern.fullmatch(str(m_type))
@@ -82,7 +76,7 @@ def json_lookup_function(val):
                 try:
                     union_val = m_data['m_value'][t.replace(prefix, '', 1)]
                     if union_val.type.code == gdb.TYPE_CODE_PTR:
-                        return container_printer(union_val.dereference())
+                        return gdb.default_visualizer(union_val.dereference())
                     else:
                         return JsonValuePrinter(union_val)
                 except Exception:
