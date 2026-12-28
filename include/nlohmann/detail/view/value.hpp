@@ -12,8 +12,9 @@
 #include <cstdint> // int64_t
 #include <map> // map
 #include <string> // basic_string
-#include <type_traits> // decay, enable_if, is_arithmetic, is_constructible, is_integral, is_same
+#include <type_traits> // decay, enable_if, is_arithmetic, is_constructible, is_integral, is_pointer, is_same
 #include <unordered_map> // unordered_map
+#include <utility> // declval
 #include <vector> // vector
 
 #include <nlohmann/json.hpp>
@@ -170,6 +171,19 @@ struct is_direct_value<std::map<K, View, C, A>, BasicJsonType, View> : is_string
 
 template<typename K, typename H, typename E, typename A, typename BasicJsonType, typename View>
 struct is_direct_value<std::unordered_map<K, View, H, E, A>, BasicJsonType, View> : is_string_key<K> {};
+
+template<typename BasicJsonType, typename T>
+using get_ptr_t = decltype(std::declval<BasicJsonType&>().template get_ptr<T>());
+
+/// whether T is a pointer that View::get<T>() must not return: a pointer to a
+/// value stored in a BasicJsonType (see BasicJsonType::get_ptr()) would point
+/// into the temporary made by materialize(). Other pointers are up to the
+/// from_json() of their serializer.
+template<typename T, typename BasicJsonType, typename View>
+struct is_dangling_pointer : conjunction <
+    std::is_pointer<T>,
+    is_detected<get_ptr_t, BasicJsonType, T>,
+    negation<has_view_from_json<typename BasicJsonType::template json_serializer<T, void>, View, T>> > {};
 
 }  // namespace view
 }  // namespace detail

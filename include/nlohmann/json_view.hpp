@@ -585,11 +585,16 @@ class basic_json_view
     /// from_json() accepts views (those of the NLOHMANN_DEFINE_TYPE_* and
     /// NLOHMANN_JSON_SERIALIZE_ENUM macros, say) read the view; other types
     /// go through materialize().get<T>()
-    template<typename T>
+    template < typename T, detail::enable_if_t < !detail::view::is_dangling_pointer<typename std::remove_cv<T>::type, BasicJsonType, basic_json_view>::value, int > = 0 >
     NLOHMANN_VIEW_ALWAYS_INLINE typename std::remove_cv<T>::type get() const
     {
         return get_impl(detail::view::value_tag<typename std::remove_cv<T>::type> {}, detail::priority_tag<2> {});
     }
+
+    /// a view has no stored value to point to: use get_string() for a string
+    /// without a copy, or materialize() and keep the value
+    template<typename T, detail::enable_if_t<detail::view::is_dangling_pointer<typename std::remove_cv<T>::type, BasicJsonType, basic_json_view>::value, int> = 0>
+    typename std::remove_cv<T>::type get() const = delete;
 
     /// as BasicJsonType::get_to(): the types get<T>() converts directly are
     /// assigned, all others are passed to from_json with v as it is (with

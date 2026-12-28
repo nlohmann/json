@@ -134,6 +134,8 @@ Conversions to `#!cpp std::unordered_map` of views reserve space for the object 
 
     Unlike `BasicJsonType`, `basic_json_view` has no stored value anywhere to hand out a pointer or a reference to, so
     it provides neither `#!cpp get_ptr()`, `#!cpp get_ref()`, nor `#!cpp operator ValueType()`.
+    For the same reason, `#!cpp get<T>()` does not compile if `T` is a pointer that
+    [`BasicJsonType::get_ptr()`](../basic_json/get_ptr.md) supports, such as `#!cpp const std::string*`.
     [`get_string()`](get_string.md) (equivalently, `#!cpp get<string_view_t>()`) is the zero-copy alternative for
     strings.
 

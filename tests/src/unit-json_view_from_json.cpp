@@ -733,5 +733,68 @@ TEST_CASE_TEMPLATE("issue #6212 - nonassignable values use the documented emplac
 }
 
 
+namespace view_from_json
+{
+struct pointee
+{
+    int value;
+};
+
+template<typename View, typename T>
+using get_t = decltype(std::declval<const View&>().template get<T>());
+
+template<typename View, typename T>
+struct can_get : nlohmann::detail::is_detected<get_t, View, T> {};
+}  // namespace view_from_json
+
+NLOHMANN_JSON_NAMESPACE_BEGIN
+template<>
+struct adl_serializer<view_from_json::pointee*>
+{
+    static void from_json(const json& j, view_from_json::pointee*& p)
+    {
+        static view_from_json::pointee instance{0};
+        instance.value = j.get<int>();
+        p = &instance;
+    }
+};
+NLOHMANN_JSON_NAMESPACE_END
+
+TEST_CASE("json_view from_json: no pointers to stored values")
+{
+    using view_from_json::can_get;
+
+    SECTION("pointers into the materialized value are rejected")
+    {
+        // MSVC 2015 detects deleted overloads as callable (see unit-json_view.cpp);
+        // calling them still fails to compile
+#if !(defined(_MSC_VER) && _MSC_VER < 1910)
+        static_assert(!can_get<json_view, const json::string_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, json::string_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::string_t* const>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::object_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::array_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::boolean_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::number_integer_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::number_unsigned_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::number_float_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::binary_t*>::value, "would dangle");
+        static_assert(!can_get<nlohmann::json_editable_view, const json::string_t*>::value, "editable views as well");
+        static_assert(!can_get<nlohmann::ordered_json_view, const nlohmann::ordered_json::object_t*>::value, "views of ordered_json as well");
+#endif
+
+        static_assert(can_get<json, const json::string_t*>::value, "a json value can be pointed to");
+        static_assert(can_get<json_view, json::string_t>::value, "values are not affected");
+        static_assert(can_get<json_view, json_view::string_view_t>::value, "values are not affected");
+        static_assert(can_get<json_view, const int>::value, "values are not affected");
+    }
+
+    SECTION("a pointer with its own serializer is converted")
+    {
+        const auto document = json_document::parse("42");
+        CHECK(document.root().get<view_from_json::pointee*>()->value == 42);
+    }
+}
+
 DOCTEST_CLANG_SUPPRESS_WARNING_POP
 DOCTEST_GCC_SUPPRESS_WARNING_POP
