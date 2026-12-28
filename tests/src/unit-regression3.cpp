@@ -42,6 +42,7 @@ using nlohmann::ordered_json;
     using namespace nlohmann::literals; // NOLINT(google-build-using-namespace)
 #endif
 
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <list>
@@ -1179,6 +1180,65 @@ TEST_CASE("read an object into a map of another basic_json specialization")
     {
         CHECK(j.get<other_basic_json::parameter_map>().at("size") == json(2));
     }
+}
+
+namespace issue_6315
+{
+struct no_default_constructor
+{
+    no_default_constructor() = delete;
+    explicit no_default_constructor(int v) : value(v) {}
+
+    int value;
+};
+
+struct no_assignment
+{
+    no_assignment() = default;
+    no_assignment(const no_assignment&) = default;
+    no_assignment(no_assignment&&) = default;
+    no_assignment& operator=(const no_assignment&) = delete;
+    no_assignment& operator=(no_assignment&&) = delete;
+    ~no_assignment() = default;
+
+    int value;
+};
+
+inline void from_json(const nlohmann::json& j, no_assignment& t) // NOLINT(misc-use-internal-linkage)
+{
+    j.get_to(t.value);
+}
+} // namespace issue_6315
+
+namespace nlohmann
+{
+template<>
+struct adl_serializer<issue_6315::no_default_constructor>
+{
+    static issue_6315::no_default_constructor from_json(const json& j)
+    {
+        return issue_6315::no_default_constructor(j.get<int>());
+    }
+};
+} // namespace nlohmann
+
+TEST_CASE("issue #6315 - std::array of a type with a deleted default constructor or assignment operator")
+{
+    const nlohmann::json j = {1, 2};
+
+    const auto constructed = j.get<std::array<issue_6315::no_default_constructor, 2>>();
+    CHECK(constructed[0].value == 1);
+    CHECK(constructed[1].value == 2);
+
+    const auto not_assigned = j.get<std::array<issue_6315::no_assignment, 2>>();
+    CHECK(not_assigned[0].value == 1);
+    CHECK(not_assigned[1].value == 2);
+
+    // only the types above are constructed in place; other trivial types still use the loop
+    CHECK_FALSE(nlohmann::detail::is_trivial_element<issue_6315::no_default_constructor>::value);
+    CHECK_FALSE(nlohmann::detail::is_trivial_element<issue_6315::no_assignment>::value);
+    CHECK(nlohmann::detail::is_trivial_element<int>::value);
+    CHECK(nlohmann::detail::is_trivial_element<double>::value);
 }
 
 #if defined(__MINGW32__) && (defined(__x86_64__) || defined(__i386__)) && (!defined(__clang__) || __clang_major__ < 19)
