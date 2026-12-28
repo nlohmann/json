@@ -1110,7 +1110,7 @@ struct no_assignment
     int value;
 };
 
-inline void from_json(const nlohmann::json& j, no_assignment& t)
+inline void from_json(const nlohmann::json& j, no_assignment& t) // NOLINT(misc-use-internal-linkage)
 {
     j.get_to(t.value);
 }
