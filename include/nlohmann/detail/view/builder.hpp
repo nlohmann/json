@@ -101,18 +101,13 @@ class builder
     }
 
   private:
-    struct frame
-    {
-        bool is_object;
-    };
-
-    /// 64 frames, left uninitialized: they are filled as containers open (the
+    /// 64 flags (is the container an object?), left uninitialized: they are filled as containers open (the
     /// user-provided constructor keeps the member initialization, which
     /// -Weffc++ asks for, from zeroing them; that costs up to 30 % on small
     /// documents)
-    struct frame_stack : std::array<frame, 64>
+    struct flag_stack : std::array<bool, 64>
     {
-        frame_stack() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
+        flag_stack() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
     };
 
     document_data& m_doc;
@@ -122,8 +117,8 @@ class builder
 
     // the open array/object is in the cursor. The enclosing ones are linked through their nodes (see cursor::open());
     // accept(), which writes no nodes, keeps them on a stack that is inline for the first 64 levels
-    frame_stack m_shallow;
-    std::vector<frame> m_deep{};
+    flag_stack m_shallow;
+    std::vector<unsigned char> m_deep{}; // (not std::vector<bool>: one byte per flag)
 
     /// remember an object to index after parsing (out of line, so that the
     /// parse loop only has a call for it)
@@ -1106,11 +1101,11 @@ indent_done:
             {
                 if (NLOHMANN_VIEW_LIKELY(depth <= 64))
                 {
-                    cold.m_shallow[depth - 1].is_object = cur_is_object;
+                    cold.m_shallow[depth - 1] = cur_is_object;
                 }
                 else
                 {
-                    cold.m_deep.push_back(frame{cur_is_object});
+                    cold.m_deep.push_back(static_cast<unsigned char>(cur_is_object));
                 }
             }
             ++depth;
@@ -1136,11 +1131,11 @@ indent_done:
             {
                 if (NLOHMANN_VIEW_LIKELY(depth <= 64))
                 {
-                    cur_is_object = cold.m_shallow[depth - 1].is_object;
+                    cur_is_object = cold.m_shallow[depth - 1];
                 }
                 else
                 {
-                    cur_is_object = cold.m_deep.back().is_object;
+                    cur_is_object = cold.m_deep.back() != 0;
                     cold.m_deep.pop_back();
                 }
             }
