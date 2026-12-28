@@ -1553,14 +1553,9 @@ class builder
     }
 
   private:
-    /// 64 flags (is the container an object?), left uninitialized: they are filled as containers open (the
-    /// user-provided constructor keeps the member initialization, which
-    /// -Weffc++ asks for, from zeroing them; that costs up to 30 % on small
-    /// documents)
-    struct flag_stack : std::array<bool, 64>
-    {
-        flag_stack() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-    };
+    /// 64 flags (is the container an object?), filled as containers open
+    /// (zeroing them costs up to 30 % on small documents)
+    using flag_stack = uninitialized_array<bool, 64>;
 
     document_data& m_doc;
     const unsigned char* const m_begin;

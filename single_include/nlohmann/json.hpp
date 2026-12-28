@@ -11504,7 +11504,6 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 #include <algorithm> // copy, find_if, min
-#include <array> // array
 #include <cstddef>
 #include <functional> // hash
 #include <limits> // numeric_limits
@@ -17605,6 +17604,45 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/string_concat.hpp>
 
+// #include <nlohmann/detail/uninitialized_array.hpp>
+//     __ _____ _____ _____
+//  __|  |   __|     |   | |  JSON for Modern C++
+// |  |  |__   |  |  | | | |  version 3.12.0
+// |_____|_____|_____|_|___|  https://github.com/nlohmann/json
+//
+// SPDX-FileCopyrightText: 2013-2026 Niels Lohmann <https://nlohmann.me>
+// SPDX-License-Identifier: MIT
+
+
+
+#include <array> // array
+#include <cstddef> // size_t
+
+// #include <nlohmann/detail/abi_macros.hpp>
+
+
+NLOHMANN_JSON_NAMESPACE_BEGIN
+namespace detail
+{
+
+/*!
+@brief a std::array whose elements are left uninitialized
+
+For buffers that are written before they are read, where zeroing would cost
+more than using them. The user-provided constructor keeps the member
+initialization (`{}`), which -Weffc++ asks for, from zeroing the elements; a
+defaulted constructor would not. Elements of class type are still
+default-constructed, which must not throw.
+*/
+template<typename T, std::size_t N>
+struct uninitialized_array : std::array<T, N>
+{
+    uninitialized_array() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
+};
+
+}  // namespace detail
+NLOHMANN_JSON_NAMESPACE_END
+
 NLOHMANN_JSON_NAMESPACE_BEGIN
 
 /*!
@@ -18611,15 +18649,8 @@ class json_sax_dom_parser : public json_sax_dom_error_state
 
         static constexpr std::size_t local_capacity = 8;
 
-        /// the first frames, left uninitialized: a frame is written before it is
-        /// read (the user-provided constructor keeps the member initialization,
-        /// which -Weffc++ asks for, from zeroing them)
-        struct local_frames : std::array<frame, local_capacity>
-        {
-            local_frames() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-        };
-
-        local_frames local;
+        /// the first frames; a frame is written before it is read
+        uninitialized_array<frame, local_capacity> local;
         /// the frames once there are more than local_capacity of them
         std::unique_ptr<frame[]> heap {}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays,readability-redundant-member-init)
         frame* data = local.data();
@@ -20465,16 +20496,19 @@ enum class cbor_tag_handler_t
 
 @note from https://stackoverflow.com/a/1001328/266378
 */
-inline bool little_endianness(int num = 1) noexcept
-{
 #if JSON_LITTLE_ENDIAN_TARGET || JSON_BIG_ENDIAN_TARGET
-    // the compiler tells the byte order, so that no check is left at run time
-    static_cast<void>(num);
+// the compiler tells the byte order, so that no check is left at run time
+constexpr bool little_endianness() noexcept
+{
     return JSON_LITTLE_ENDIAN_TARGET != 0;
-#else
-    return *reinterpret_cast<char*>(&num) == 1;
-#endif
 }
+#else
+inline bool little_endianness() noexcept
+{
+    const int num = 1;
+    return *reinterpret_cast<const char*>(&num) == 1;
+}
+#endif
 
 /*!
 @brief largest element count accepted for a UBJSON container of a valueless type
@@ -21118,7 +21152,7 @@ class binary_reader
             case 0x0A: // null
                 return 0;
             default:
-                return static_cast<std::size_t>(-1);
+                return npos;
         }
     }
 
@@ -32409,6 +32443,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/meta/cpp_future.hpp>
 
+// #include <nlohmann/detail/uninitialized_array.hpp>
+
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
 namespace detail
@@ -32982,18 +33018,12 @@ class output_adapter_sink
     /// large enough for reserve() at any time
     static constexpr std::size_t buffer_size = 4 * max_reserve_size;
 
-    /// a buffer left uninitialized: only the first @ref used characters are ever
-    /// read, and zeroing it costs much of what writing a small value does (the
-    /// user-provided constructor keeps the `{}` below from zeroing it)
-    struct uninitialized_buffer : std::array<CharType, buffer_size>
-    {
-        uninitialized_buffer() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-    };
-
     output_adapter_t<CharType> oa;
     /// number of characters of @ref buffer not yet passed on
     std::size_t used = 0;
-    uninitialized_buffer buffer{};
+    /// only the first @ref used characters are ever read, and zeroing the buffer
+    /// costs much of what writing a small value does
+    uninitialized_array<CharType, buffer_size> buffer{};
 };
 
 /// @brief whether std::basic_string<CharType> has a non-deprecated std::char_traits
@@ -40518,6 +40548,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/string_utils.hpp>
 
+// #include <nlohmann/detail/uninitialized_array.hpp>
+
 // #include <nlohmann/detail/value_t.hpp>
 
 
@@ -42749,22 +42781,15 @@ class serializer
     /// the output of the serializer (non-owning; the adapter lives at the call site)
     output_adapter_protocol<char>* o = nullptr;
 
-    /// a character buffer left uninitialized: the buffers below are written
-    /// before they are read (only the part written is ever read), and zeroing
-    /// 1.6 KiB took more than half of what dumping a small value costs (the
-    /// user-provided constructor keeps the member initialization, which
-    /// -Weffc++ asks for, from zeroing them)
-    template<std::size_t N>
-    struct uninitialized_buffer : std::array<char, N>
-    {
-        uninitialized_buffer() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-    };
+    // The buffers below are written before they are read (only the part written
+    // is ever read), and zeroing 1.6 KiB took more than half of what dumping a
+    // small value costs.
 
     /// a (hopefully) large enough character buffer
-    uninitialized_buffer<64> number_buffer;
+    uninitialized_array<char, 64> number_buffer;
 
     /// string buffer
-    uninitialized_buffer<512> string_buffer;
+    uninitialized_array<char, 512> string_buffer;
 
     /// the indentation character
     const char indent_char;
@@ -42784,7 +42809,7 @@ class serializer
     /// buffer collecting output before it is flushed to the output adapter, so
     /// that the many small structural writes become few bulk writes
     static constexpr std::size_t write_buffer_size = 1024;
-    uninitialized_buffer<write_buffer_size> write_buffer;
+    uninitialized_array<char, write_buffer_size> write_buffer;
     /// number of valid bytes currently held in @ref write_buffer
     std::size_t write_buffer_pos = 0;
 };
@@ -42793,6 +42818,8 @@ class serializer
 NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/recursion_depth_limit.hpp>
+
+// #include <nlohmann/detail/uninitialized_array.hpp>
 
 // #include <nlohmann/detail/value_t.hpp>
 
@@ -51534,17 +51561,10 @@ public:
 
       private:
         static constexpr std::size_t inline_size = 16;
-        /// the values of a small object, left uninitialized: they are written
-        /// before they are read (the user-provided constructor keeps the
-        /// member initialization, which -Weffc++ asks for, from zeroing them)
-        struct uninitialized_items : std::array<const basic_json*, inline_size>
-        {
-            uninitialized_items() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-        };
-
         std::size_t count = 0;
         std::vector<const basic_json*> large{}; // NOLINT(readability-redundant-member-init)
-        uninitialized_items inline_items;
+        /// the values of a small object; they are written before they are read
+        detail::uninitialized_array<const basic_json*, inline_size> inline_items;
         const basic_json** items = inline_items.data();
     };
 
