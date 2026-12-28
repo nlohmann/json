@@ -3907,6 +3907,19 @@ using index_sequence_for = make_index_sequence<sizeof...(Ts)>;
 template<unsigned N> struct priority_tag : priority_tag < N - 1 > {};
 template<> struct priority_tag<0> {};
 
+// calls reserve() for containers that support it and does nothing for those that
+// don't; to be called with priority_tag<1>
+template<typename ContainerType>
+auto reserve_if_possible(ContainerType& c, typename ContainerType::size_type size, priority_tag<1> /*unused*/)
+-> decltype(c.reserve(size), void())
+{
+    c.reserve(size);
+}
+
+template<typename ContainerType>
+void reserve_if_possible(ContainerType& /*c*/, std::size_t /*size*/, priority_tag<0> /*unused*/)
+{}
+
 // taken from ranges-v3
 template<typename T>
 struct static_const
@@ -6629,20 +6642,6 @@ auto from_json_array_impl(const BasicJsonType& j, std::array<T, N>& arr,
     from_json_std_array(j, arr);
 }
 
-// reserve() is called through this pair (used for arrays and objects alike)
-// so from_json_array_impl and the object from_json have a single body for both
-// containers that support reserve() and those that don't.
-template<typename ConstructibleContainerType>
-auto reserve_if_possible(ConstructibleContainerType& c, typename ConstructibleContainerType::size_type size, priority_tag<1> /*unused*/)
--> decltype(c.reserve(size), void())
-{
-    c.reserve(size);
-}
-
-template<typename ConstructibleContainerType>
-void reserve_if_possible(ConstructibleContainerType& /*c*/, std::size_t /*size*/, priority_tag<0> /*unused*/)
-{}
-
 // append through push_back() where available; containers without it (such as
 // std::set) fall back to insert(end(), ...), which is what std::inserter did
 template<typename ConstructibleArrayType, typename ValueType>
@@ -8184,11 +8183,10 @@ struct external_constructor<value_t::array>
         // no range constructor: a view's begin() and end() may have different
         // types, and the view may only be iterable once
         typename BasicJsonType::array_t elements;
-        // only a sized_range knows its size without being iterated; an array_t
-        // may be without reserve()
-        if constexpr (std::ranges::sized_range<CompatibleArrayType> && requires { elements.reserve(typename BasicJsonType::array_t::size_type{}); })
+        // only a sized_range knows its size without being iterated
+        if constexpr (std::ranges::sized_range<CompatibleArrayType>)
         {
-            elements.reserve(static_cast<typename BasicJsonType::array_t::size_type>(std::ranges::size(arr)));
+            reserve_if_possible(elements, static_cast<typename BasicJsonType::array_t::size_type>(std::ranges::size(arr)), priority_tag<1> {});
         }
         for (auto&& x : std::forward<CompatibleArrayType>(arr))
         {
@@ -44335,9 +44333,8 @@ public:
 #if JSON_DIAGNOSTICS || JSON_DIAGNOSTIC_POSITIONS
     using has_plain_elements = std::false_type;
 #else
-    using has_plain_elements = std::integral_constant < bool,
-          std::is_same<array_t, std::vector<basic_json, std::allocator<basic_json>>>::value
-          && std::is_same<json_base_class_t, json_default_base>::value >;
+    using has_plain_elements = detail::conjunction<std::is_same<array_t, std::vector<basic_json, std::allocator<basic_json>>>,
+          std::is_same<json_base_class_t, json_default_base>>;
 #endif
 
     /// @brief erase elements from the array and return the following one
@@ -47219,18 +47216,15 @@ public:
         using key_t = typename std::decay<KeyType>::type;
         using value_type_t = typename std::decay<ValueType>::type;
 
-        template<typename T>
-        using is_c_string = std::integral_constant < bool, std::is_same<T, const char*>::value || std::is_same<T, char*>::value >;
-
         static constexpr bool value =
             std::is_same<StringType, std::string>::value
-            && (is_c_string<key_t>::value
+            && (detail::is_c_string<key_t>::value
                 || (std::is_lvalue_reference<KeyType>::value && std::is_same<key_t, StringType>::value)
 #ifdef JSON_HAS_CPP_17
                 || std::is_same<key_t, std::string_view>::value
 #endif
                )
-            && (is_c_string<value_type_t>::value || std::is_arithmetic<value_type_t>::value || std::is_same<value_type_t, std::nullptr_t>::value
+            && (detail::is_c_string<value_type_t>::value || std::is_arithmetic<value_type_t>::value || std::is_same<value_type_t, std::nullptr_t>::value
                 || (std::is_lvalue_reference<ValueType>::value
                     && (std::is_same<value_type_t, StringType>::value || std::is_same<value_type_t, basic_json>::value)));
     };
@@ -47460,10 +47454,9 @@ public:
             const auto old_capacity = container_capacity();
 #ifdef JSON_HAS_CPP_17
             // a node is created before the search if the key is no key_type
-            using search_first = std::integral_constant < bool,
-                  std::is_same<detail::uncvref_t<decltype(lookup_key(std::forward<KeyType>(key)))>, std::string_view>::value
-                  && std::is_same<StringType, std::string>::value
-                  && std::is_same<object_t, standard_object_t>::value >;
+            using search_first = detail::conjunction<std::is_same<detail::uncvref_t<decltype(lookup_key(std::forward<KeyType>(key)))>, std::string_view>,
+                  std::is_same<StringType, std::string>,
+                  std::is_same<object_t, standard_object_t>>;
 #else
             using search_first = std::false_type;
 #endif
@@ -48465,7 +48458,8 @@ public:
 
         // add the element to the array (perfect forwarding)
         const auto old_capacity = container_capacity();
-        using search_first = std::integral_constant < bool, std::is_same<object_t, standard_object_t>::value && emplace_searches_first<Args...>::value >;
+        using search_first = detail::conjunction<std::is_same<object_t, standard_object_t>,
+              detail::bool_constant<emplace_searches_first<Args...>::value>>;
         auto res = emplace_member(search_first {}, std::forward<Args>(args)...);
         set_parent_after_insert(res.first->second, old_capacity);
 
@@ -48829,8 +48823,8 @@ public:
     {
         // adding a member must never destroy another one, as a vector does that
         // copies its elements to grow: that one may hold the source
-        using keeps_members = std::integral_constant < bool, std::is_same<object_t, standard_object_t>::value
-                              || (detail::is_nlohmann_ordered_map<object_t>::value && std::is_nothrow_move_assignable<basic_json>::value) >;
+        using keeps_members = detail::disjunction<std::is_same<object_t, standard_object_t>,
+              detail::conjunction<detail::is_nlohmann_ordered_map<object_t>, std::is_nothrow_move_assignable<basic_json>>>;
         return update_with_values(first, last, count, keeps_members {});
     }
 

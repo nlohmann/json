@@ -157,6 +157,19 @@ using index_sequence_for = make_index_sequence<sizeof...(Ts)>;
 template<unsigned N> struct priority_tag : priority_tag < N - 1 > {};
 template<> struct priority_tag<0> {};
 
+// calls reserve() for containers that support it and does nothing for those that
+// don't; to be called with priority_tag<1>
+template<typename ContainerType>
+auto reserve_if_possible(ContainerType& c, typename ContainerType::size_type size, priority_tag<1> /*unused*/)
+-> decltype(c.reserve(size), void())
+{
+    c.reserve(size);
+}
+
+template<typename ContainerType>
+void reserve_if_possible(ContainerType& /*c*/, std::size_t /*size*/, priority_tag<0> /*unused*/)
+{}
+
 // taken from ranges-v3
 template<typename T>
 struct static_const
