@@ -891,7 +891,7 @@ bool report_contiguous_error(const InputAdapterType& adapter, const bool allow_e
     // (a copy of the adapter, which the caller may need again)
     // (the lexer of parse(), which the fallback in basic_json::parse_impl()
     // instantiates anyway: only the grammar loop is instantiated again)
-    return !parser<BasicJsonType, InputAdapterType>(InputAdapterType(adapter), nullptr, allow_exceptions, false, false).sax_parse(&reporter, true);
+    return !parser<BasicJsonType, InputAdapterType>(InputAdapterType(adapter), nullptr, allow_exceptions, false, false).sax_parse_until_error(&reporter);
 }
 
 /*!
@@ -952,21 +952,89 @@ bool accept_contiguous(InputAdapterType& /*adapter*/, bool& /*accepted*/, std::f
 }
 
 /*!
-@brief a SAX handler that ignores the values and passes a parse error on to the
-       handler of the user
+@brief a SAX handler that ignores the values up to the first parse error, and
+       passes this error and everything after it on to the handler of the user
 
 After contiguous_parser has delivered the events of the input to the user's
 handler and rejected it, the default parser is run again with this handler:
 the user's handler gets the error, its message and its position from the
-default parser, as before, but no event twice.
+default parser, as before, but no event twice. If the user's handler asks to
+recover from the error (parse_error() returns true), the default parser
+continues, and the user's handler gets the events after the error from it.
 */
 template<typename BasicJsonType, typename SAX>
-class json_sax_error_forwarder : public json_sax_acceptor<BasicJsonType>
+class json_sax_error_forwarder
 {
   public:
+    using number_integer_t = typename BasicJsonType::number_integer_t;
+    using number_unsigned_t = typename BasicJsonType::number_unsigned_t;
+    using number_float_t = typename BasicJsonType::number_float_t;
+    using string_t = typename BasicJsonType::string_t;
+    using binary_t = typename BasicJsonType::binary_t;
+
     explicit json_sax_error_forwarder(SAX* user_) noexcept
         : user(user_)
     {}
+
+    bool null()
+    {
+        return !forwarded || user->null();
+    }
+
+    bool boolean(bool val)
+    {
+        return !forwarded || user->boolean(val);
+    }
+
+    bool number_integer(number_integer_t val)
+    {
+        return !forwarded || user->number_integer(val);
+    }
+
+    bool number_unsigned(number_unsigned_t val)
+    {
+        return !forwarded || user->number_unsigned(val);
+    }
+
+    bool number_float(number_float_t val, const string_t& s)
+    {
+        return !forwarded || user->number_float(val, s);
+    }
+
+    bool string(string_t& val)
+    {
+        return !forwarded || user->string(val);
+    }
+
+    bool binary(binary_t& val)
+    {
+        return !forwarded || user->binary(val);
+    }
+
+    bool start_object(std::size_t elements)
+    {
+        return !forwarded || user->start_object(elements);
+    }
+
+    bool key(string_t& val)
+    {
+        return !forwarded || user->key(val);
+    }
+
+    bool end_object()
+    {
+        return !forwarded || user->end_object();
+    }
+
+    bool start_array(std::size_t elements)
+    {
+        return !forwarded || user->start_array(elements);
+    }
+
+    bool end_array()
+    {
+        return !forwarded || user->end_array();
+    }
 
     template<class Exception>
     bool parse_error(std::size_t position, const std::string& last_token, const Exception& ex)
@@ -983,11 +1051,9 @@ class json_sax_error_forwarder : public json_sax_acceptor<BasicJsonType>
 
   private:
     SAX* const user;
+    /// whether an error was passed on, and with it the events that follow
     bool forwarded = false;
 };
-
-template<typename BasicJsonType, typename SAX>
-struct sax_ignores_number_text<json_sax_error_forwarder<BasicJsonType, SAX>> : std::true_type {};
 
 /*!
 @brief sax_parse() of JSON in one block of memory with the strict option and
@@ -995,8 +1061,8 @@ struct sax_ignores_number_text<json_sax_error_forwarder<BasicJsonType, SAX>> : s
 
 contiguous_parser reports to @a sax what it reads, and stops at the token that
 the default parser would reject, before reporting it: the events up to an error
-are the same. The error itself is then reported by the default parser (see
-json_sax_error_forwarder).
+are the same. The error itself, and what follows it if @a sax asks to recover,
+is then reported by the default parser (see json_sax_error_forwarder).
 
 @return whether @a result is the result of sax_parse(); false if the input is
         not one block of memory, in which case the caller parses it
