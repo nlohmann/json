@@ -16,6 +16,7 @@
 #include <iterator> // back_inserter
 #include <limits> // numeric_limits
 #include <string> // char_traits, string
+#include <type_traits> // false_type, integral_constant, is_convertible, is_integral, is_same, remove_cv, remove_reference, true_type
 #include <utility> // make_pair, move
 #include <vector> // vector
 #ifdef __cpp_lib_byteswap
@@ -73,8 +74,9 @@ the input.
 
 This is a sanity bound rather than a security boundary, and it is far above
 any container met in practice. @ref binary_writer falls back to the
-unoptimized encoding for longer containers, so that a value serialized by
-this library can always be read back.
+unoptimized encoding for longer containers, and for containers that together
+with the ones before them would exceed @ref valueless_elements_base, so that a
+value serialized by this library can always be read back.
 
 @sa https://github.com/nlohmann/json/issues/2793
 */
@@ -97,6 +99,125 @@ inline bool is_cbor_item_head(const unsigned int byte) noexcept
     return additional_information == 31 && major_type >= 2 && major_type <= 5;
 }
 
+/*!
+@brief number of elements of valueless UBJSON containers accepted on top of
+       @ref valueless_elements_per_byte
+
+The limit @ref max_valueless_container_size applies to each container on its
+own, so on its own it lets 9 bytes announce 1048576 values, and every further
+8 bytes (a row of an optimized array of arrays) another 1048576. The elements
+of all containers of a valueless type in one input are therefore added up, and
+the sum must stay below this base
+plus @ref valueless_elements_per_byte for every byte read so far. The base is
+the per-container limit, so a container that was accepted on its own before
+the sum was introduced is still accepted at the start of an input.
+*/
+JSON_INLINE_VARIABLE constexpr std::size_t valueless_elements_base = max_valueless_container_size;
+
+/// the value of JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE as a std::size_t:
+/// saturated at the largest one, not truncated, for a value that is wider
+template<typename T>
+constexpr std::size_t valueless_elements_rate(const T value) noexcept
+{
+    return static_cast<std::uintmax_t>(value) > (std::numeric_limits<std::size_t>::max)()
+           ? (std::numeric_limits<std::size_t>::max)()
+           : static_cast<std::size_t>(value);
+}
+
+/*!
+@brief number of elements of valueless UBJSON containers accepted per byte of
+       input, in addition to @ref valueless_elements_base
+
+This is the value of the macro JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE (4 by
+default), see docs/mkdocs/docs/api/macros/json_ubjson_valueless_elements_per_byte.md.
+
+An element of a value that has a payload costs at least one byte of input, but
+an element of a valueless type costs none, so these are the only elements whose
+number the input does not bound. They are accepted at this rate per byte read,
+which bounds the memory they take in a DOM: a value takes 16 bytes there, so
+the arrays at the limit take about 20 times this rate bytes of memory per byte
+of input (16 for the value, the rest is allocator rounding and the arrays
+themselves; measured on macOS, DOM, with containers of 9 times the rate
+elements: 25 bytes per byte at a rate of 1, 81 at 4, 312 at 16, 1226 at 64 and
+5493 at 256), plus about 33 MB for the first elements of the base (16 bytes for
+each of the 1048576 elements, and a vector that grows by reallocation, as only
+16384 elements are reserved upfront, needs the old and the new storage at once).
+
+The bound is meant for input written by other encoders and by versions before
+3.13.0, which wrote long arrays of this type optimized without a limit: input
+written by @ref binary_writer never needs more than the base, because the
+writer falls back to the unoptimized form once the arrays written so far and
+the next one add up to more than that, whatever the rate is.
+
+Range: a positive integer. A value that is not one is a compile-time error (a
+reader with a rate of 0 would accept nothing beyond the base, and a negative or
+fractional rate has no meaning). A value that does not fit into std::size_t is
+used as the largest std::size_t: the rate is so high then that the bound is
+out of reach anyway, and a project can use one spelling (for example
+`0xFFFFFFFFFFFFFFFFu`) for 32 and 64 bit targets. The type of the value must
+be an integer type that is not wider than std::uintmax_t and not bool or a
+character type. A rate of at least 2^20 / 8 = 131072 effectively switches the
+whole-input bound off: an array of more than 32767 elements needs a count of
+type `l`, so its shortest header is `$Z#l` and four bytes (8 bytes) inside an
+optimized array of arrays (9 bytes, `[$Z#l`, at the top level), and a shorter
+header (`$Z#I` and two bytes) announces at most 32767. Every container thus has
+at most (rate * header bytes) elements, which never exceeds the limit. With a
+rate of 131071 an input that is refused exists (rows of 1048576 elements gain
+8 elements each); the per-container limit still applies.
+
+The value must be the same in every translation unit of a program (it is
+compiled into member functions of binary_reader, which are inline), and it is
+not part of the ABI tag of the namespace.
+*/
+JSON_INLINE_VARIABLE constexpr std::size_t valueless_elements_per_byte =
+    // a value that does not fit into std::size_t is the largest one (see above);
+    // the comparison is made in the widest unsigned type, so that nothing is
+    // truncated before it is made. A function template, so that the casts are
+    // not "useless" (-Wuseless-cast) where the macro already has the type
+    valueless_elements_rate((JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE));
+
+/// the type of the macro's value is char8_t (C++20)
+template<typename T>
+#if defined(__cpp_char8_t)
+struct valueless_elements_rate_is_char8 : std::is_same<T, char8_t> {};
+#else
+struct valueless_elements_rate_is_char8 : std::false_type {};
+#endif
+
+/// the type of the macro's value is a character or boolean type
+template<typename T>
+struct valueless_elements_rate_is_char_or_bool
+    : disjunction<std::is_same<T, bool>, std::is_same<T, char>, std::is_same<T, signed char>,
+      std::is_same<T, unsigned char>, std::is_same<T, wchar_t>, std::is_same<T, char16_t>,
+      std::is_same<T, char32_t>, valueless_elements_rate_is_char8<T>>
+{};
+
+// these messages are what a user sees for a wrong value of the macro. The
+// integer test comes first because a fractional value would also fail the
+// positivity test; a value wider than std::uintmax_t would be truncated by
+// the conversion above, so it is rejected
+static_assert(std::is_integral<typename std::remove_reference<decltype((JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE))>::type>::value
+              && !valueless_elements_rate_is_char_or_bool<typename std::remove_cv<typename std::remove_reference<decltype((JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE))>::type>::type>::value,
+              "JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE must be an integer (not bool or a character type)");
+static_assert(sizeof(decltype((JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE))) <= sizeof(std::uintmax_t),
+              "JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE must not be wider than std::uintmax_t");
+static_assert((JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE) > 0,
+              "JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE must be a positive integer");
+
+/*!
+@brief the number of bytes read up to which
+       @ref valueless_elements_base plus @ref valueless_elements_per_byte times
+       that number can be computed in std::size_t
+
+For more bytes than this the limit of the valueless elements is the largest
+std::size_t, which is saturation: the sum is not computed, because it would wrap
+around, which happens for a rate that is large (the largest std::size_t as the
+rate wraps already at the first byte) or an input that is large (more than
+about a billion bytes for the default rate with a 32-bit std::size_t). It is a
+constant of the build, so no division is made while reading.
+*/
+JSON_INLINE_VARIABLE constexpr std::size_t valueless_elements_saturation_chars =
+    ((std::numeric_limits<std::size_t>::max)() - valueless_elements_base) / (valueless_elements_per_byte == 0 ? 1 : valueless_elements_per_byte);
 ///////////////////
 // binary reader //
 ///////////////////
@@ -180,6 +301,8 @@ class binary_reader
         key_pending = false;
         skip_requested = false;
         ndarray_open = 0;
+        // the position is only known to the DOM parser while this reader lives
+        const position_binding binding(bound_parser(sax, std::is_convertible<SAX*, json_sax_dom_error_state*> {}), &chars_read);
         bool result = false;
 
         switch (input_format)
@@ -208,6 +331,17 @@ class binary_reader
             case input_format_t::json: // LCOV_EXCL_LINE
             default:            // LCOV_EXCL_LINE
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
+        }
+
+        // BON8: a string ends at the first byte that cannot continue it. If
+        // that byte follows the value, the reader has already taken it from
+        // the input and holds it in bon8_pushback. Without the end-of-input
+        // check below it would be dropped, and the next read would start
+        // behind it, so report the missing 0xFF instead.
+        if (result && !strict && input_format == input_format_t::bon8 && bon8_pushback_size != 0)
+        {
+            get_bon8();
+            return last_byte_error(exception_id::unexpected_end_of_input, "string at the end of the value is not terminated by 0xFF", "value", "");
         }
 
         // strict mode: next byte must be EOF
@@ -242,6 +376,61 @@ class binary_reader
     }
 
   private:
+    /// the DOM parser of @a s whose reserved storage is bounded by the input
+    /// read so far; nullptr for any other SAX parser, which does not reserve,
+    /// and for one that derives from a DOM parser privately or protectedly
+    /// (or ambiguously), which the reader cannot reach
+    static json_sax_dom_error_state* bound_parser(SAX* s, std::true_type /*is a DOM parser*/) noexcept
+    {
+        return s;
+    }
+
+    static json_sax_dom_error_state* bound_parser(SAX* /*s*/, std::false_type /*is a DOM parser*/) noexcept
+    {
+        return nullptr;
+    }
+
+    /*!
+    @brief tells a DOM parser where to find the number of characters read
+           while sax_parse() runs, and puts back what it knew before when
+           sax_parse() returns or throws
+
+    The reader is a local of the caller and is gone then, so the parser must
+    not keep its position. A parser that was bound by a reader that is still
+    running (a parse inside a parse) gets that binding back; that reader is
+    still alive, as it encloses this one.
+    */
+    class position_binding
+    {
+      public:
+        position_binding(json_sax_dom_error_state* parser_, const std::size_t* position) noexcept
+            : parser(parser_), saved()
+        {
+            if (parser != nullptr)
+            {
+                saved = parser->get_reserve_state();
+                parser->set_input_position(position);
+            }
+        }
+
+        position_binding(const position_binding&) = delete;
+        position_binding(position_binding&&) = delete;
+        position_binding& operator=(const position_binding&) = delete;
+        position_binding& operator=(position_binding&&) = delete;
+
+        ~position_binding()
+        {
+            if (parser != nullptr)
+            {
+                parser->set_reserve_state(saved);
+            }
+        }
+
+      private:
+        json_sax_dom_error_state* parser;
+        json_sax_dom_error_state::reserve_state saved;
+    };
+
     ////////////////////////
     // nested containers  //
     ////////////////////////
@@ -1979,6 +2168,21 @@ class binary_reader
     }
 
     /*!
+    @brief move past a value of @a size bytes, starting with @a head, that a
+           bulk run reads, as get() and get_number() would
+
+    Called before the value is passed on, so that an error reported while
+    passing it on (see @ref emit_float) has the position and the last byte
+    that reading the value byte by byte gives.
+    */
+    void bulk_advance(const std::size_t size, const unsigned char head)
+    {
+        ia.bulk_skip(size);
+        chars_read += size;
+        current = head;
+    }
+
+    /*!
     @brief read the integers, floats, booleans, and nulls that follow in a
            definite-length array, without the per-element bookkeeping of
            @ref parse_cbor_internal
@@ -2003,71 +2207,70 @@ class binary_reader
         {
             const auto* const data = reinterpret_cast<const unsigned char*>(ia.bulk_data());
             const unsigned char head = data[0];
-            std::size_t size = 0;
             bool accepted = false;
             switch (head)
             {
                 case 0x18:
-                    size = 2;
+                    bulk_advance(2, head);
                     accepted = emit_unsigned(data[1]);
                     break;
                 case 0x19:
-                    size = 3;
+                    bulk_advance(3, head);
                     accepted = emit_unsigned(load_big_endian<std::uint16_t>(data + 1));
                     break;
                 case 0x1A:
-                    size = 5;
+                    bulk_advance(5, head);
                     accepted = emit_unsigned(load_big_endian<std::uint32_t>(data + 1));
                     break;
                 case 0x1B:
-                    size = 9;
+                    bulk_advance(9, head);
                     accepted = emit_unsigned(load_big_endian<std::uint64_t>(data + 1));
                     break;
                 case 0x38:
-                    size = 2;
+                    bulk_advance(2, head);
                     accepted = emit_cbor_negative_integer(data[1]);
                     break;
                 case 0x39:
-                    size = 3;
+                    bulk_advance(3, head);
                     accepted = emit_cbor_negative_integer(load_big_endian<std::uint16_t>(data + 1));
                     break;
                 case 0x3A:
-                    size = 5;
+                    bulk_advance(5, head);
                     accepted = emit_cbor_negative_integer(load_big_endian<std::uint32_t>(data + 1));
                     break;
                 case 0x3B:
-                    size = 9;
+                    bulk_advance(9, head);
                     accepted = emit_cbor_negative_integer(load_big_endian<std::uint64_t>(data + 1));
                     break;
                 case 0xF4:
-                    size = 1;
+                    bulk_advance(1, head);
                     accepted = sax->boolean(false);
                     break;
                 case 0xF5:
-                    size = 1;
+                    bulk_advance(1, head);
                     accepted = sax->boolean(true);
                     break;
                 case 0xF6:
-                    size = 1;
+                    bulk_advance(1, head);
                     accepted = sax->null();
                     break;
                 case 0xFA:
-                    size = 5;
+                    bulk_advance(5, head);
                     accepted = emit_float(load_big_endian<float>(data + 1));
                     break;
                 case 0xFB:
-                    size = 9;
+                    bulk_advance(9, head);
                     accepted = emit_float(load_big_endian<double>(data + 1));
                     break;
                 default:
                     if (head <= 0x17)
                     {
-                        size = 1;
+                        bulk_advance(1, head);
                         accepted = sax->number_unsigned(static_cast<number_unsigned_t>(head));
                     }
                     else if (head >= 0x20 && head <= 0x37)
                     {
-                        size = 1;
+                        bulk_advance(1, head);
                         accepted = sax->number_integer(static_cast<std::int8_t>(0x20 - 1 - head));
                     }
                     else
@@ -2077,10 +2280,6 @@ class binary_reader
                     }
                     break;
             }
-            // as if read by get() and get_number(): current is the head byte
-            ia.bulk_skip(size);
-            chars_read += size;
-            current = head;
             --remaining;
             if (JSON_HEDLEY_UNLIKELY(!accepted))
             {
@@ -3042,73 +3241,72 @@ class binary_reader
         {
             const auto* const data = reinterpret_cast<const unsigned char*>(ia.bulk_data());
             const unsigned char head = data[0];
-            std::size_t size = 0;
             bool accepted = false;
             switch (head)
             {
                 case 0xC0: // nil
-                    size = 1;
+                    bulk_advance(1, head);
                     accepted = sax->null();
                     break;
                 case 0xC2: // false
-                    size = 1;
+                    bulk_advance(1, head);
                     accepted = sax->boolean(false);
                     break;
                 case 0xC3: // true
-                    size = 1;
+                    bulk_advance(1, head);
                     accepted = sax->boolean(true);
                     break;
                 case 0xCA: // float 32
-                    size = 5;
+                    bulk_advance(5, head);
                     accepted = emit_float(load_big_endian<float>(data + 1));
                     break;
                 case 0xCB: // float 64
-                    size = 9;
+                    bulk_advance(9, head);
                     accepted = emit_float(load_big_endian<double>(data + 1));
                     break;
                 case 0xCC: // uint 8
-                    size = 2;
+                    bulk_advance(2, head);
                     accepted = emit_unsigned(data[1]);
                     break;
                 case 0xCD: // uint 16
-                    size = 3;
+                    bulk_advance(3, head);
                     accepted = emit_unsigned(load_big_endian<std::uint16_t>(data + 1));
                     break;
                 case 0xCE: // uint 32
-                    size = 5;
+                    bulk_advance(5, head);
                     accepted = emit_unsigned(load_big_endian<std::uint32_t>(data + 1));
                     break;
                 case 0xCF: // uint 64
-                    size = 9;
+                    bulk_advance(9, head);
                     accepted = emit_unsigned(load_big_endian<std::uint64_t>(data + 1));
                     break;
                 case 0xD0: // int 8
-                    size = 2;
+                    bulk_advance(2, head);
                     accepted = emit_signed(static_cast<std::int8_t>(data[1]));
                     break;
                 case 0xD1: // int 16
-                    size = 3;
+                    bulk_advance(3, head);
                     accepted = emit_signed(load_big_endian<std::int16_t>(data + 1));
                     break;
                 case 0xD2: // int 32
-                    size = 5;
+                    bulk_advance(5, head);
                     accepted = emit_signed(load_big_endian<std::int32_t>(data + 1));
                     break;
                 case 0xD3: // int 64
-                    size = 9;
+                    bulk_advance(9, head);
                     accepted = emit_signed(load_big_endian<std::int64_t>(data + 1));
                     break;
                 default:
                     if (head <= 0x7F)
                     {
                         // positive fixint
-                        size = 1;
+                        bulk_advance(1, head);
                         accepted = sax->number_unsigned(static_cast<number_unsigned_t>(head));
                     }
                     else if (head >= 0xE0)
                     {
                         // negative fixint
-                        size = 1;
+                        bulk_advance(1, head);
                         accepted = sax->number_integer(static_cast<std::int8_t>(head));
                     }
                     else
@@ -3118,10 +3316,6 @@ class binary_reader
                     }
                     break;
             }
-            // as if read by get() and get_number(): current is the last byte
-            ia.bulk_skip(size);
-            chars_read += size;
-            current = data[size - 1];
             --remaining;
             if (JSON_HEDLEY_UNLIKELY(!accepted))
             {
@@ -3709,10 +3903,12 @@ class binary_reader
                               otherwise 0; used to emit the "_ArrayType_" annotation key
                               before "_ArraySize_" if a dimension vector turns out to
                               describe an ndarray
+    @param[in] in_object      whether the size belongs to a BJData object, which does not
+                              support ND-array dimension vectors
 
     @return whether size determination completed
     */
-    bool get_ubjson_size_value(std::size_t& result, bool& is_ndarray, char_int_type prefix = 0, char_int_type ndarray_dtype = 0)
+    bool get_ubjson_size_value(std::size_t& result, bool& is_ndarray, char_int_type prefix = 0, char_int_type ndarray_dtype = 0, bool in_object = false)
     {
         if (prefix == 0)
         {
@@ -3801,6 +3997,10 @@ class binary_reader
                 {
                     return last_byte_error(exception_id::invalid_string_or_size, "ndarray dimensional vector is not allowed", "size");
                 }
+                if (in_object)
+                {
+                    return last_byte_error(exception_id::unexpected_byte, "BJData object does not support ND-array size in optimized format", "object");
+                }
                 std::vector<size_t> dim;
                 if (JSON_HEDLEY_UNLIKELY(!get_ubjson_ndarray_size(dim)))
                 {
@@ -3822,36 +4022,11 @@ class binary_reader
                         }
                     }
 
-                    if (JSON_HEDLEY_UNLIKELY(!sax->start_object(3)))
+                    if (ndarray_dtype == 0)
                     {
-                        return false;
-                    }
-                    // the object is open from here on (see close_open_containers)
-                    ndarray_open = 1;
-
-                    // the element type precedes the dimension vector (see get_ubjson_size_type)
-                    // and is passed down as ndarray_dtype; emit it here so the annotation keys
-                    // follow the documented _ArrayType_, _ArraySize_, _ArrayData_ order
-                    if (ndarray_dtype != 0)
-                    {
-                        // every optimized type marker is_valid_optimized_type() accepts for BJData has a name
-                        const char* type_name = bjd_type_name(ndarray_dtype);
-                        JSON_ASSERT(type_name != nullptr);
-
-                        string_t type_key = "_ArrayType_";
-                        string_t type = type_name; // sax->string() takes a reference
-                        if (JSON_HEDLEY_UNLIKELY(!sax->key(type_key) || !sax->string(type)))
-                        {
-                            return false;
-                        }
+                        return last_byte_error(exception_id::unexpected_byte, "ndarray requires both type and size", "size");
                     }
 
-                    string_t key = "_ArraySize_";
-                    if (JSON_HEDLEY_UNLIKELY(!sax->key(key) || !sax->start_array(dim.size())))
-                    {
-                        return false;
-                    }
-                    ndarray_open = 2;
                     result = 1;
                     for (auto i : dim)
                     {
@@ -3875,6 +4050,37 @@ class binary_reader
                         {
                             return out_of_range_error(exception_id::container_too_large, "excessive ndarray size caused overflow", "size");
                         }
+                    }
+
+                    if (JSON_HEDLEY_UNLIKELY(!sax->start_object(3)))
+                    {
+                        return false;
+                    }
+                    // the object is open from here on (see close_open_containers)
+                    ndarray_open = 1;
+
+                    // the element type precedes the dimension vector (see get_ubjson_size_type)
+                    // and is passed down as ndarray_dtype (non-zero here, since untyped
+                    // ndarrays are rejected above); emit it here so the annotation keys
+                    // follow the documented _ArrayType_, _ArraySize_, _ArrayData_ order
+                    const char* type_name = bjd_type_name(ndarray_dtype);
+                    JSON_ASSERT(type_name != nullptr);
+
+                    string_t type_key = "_ArrayType_";
+                    string_t type = type_name; // sax->string() takes a reference
+                    if (JSON_HEDLEY_UNLIKELY(!sax->key(type_key) || !sax->string(type)))
+                    {
+                        return false;
+                    }
+
+                    string_t key = "_ArraySize_";
+                    if (JSON_HEDLEY_UNLIKELY(!sax->key(key) || !sax->start_array(dim.size())))
+                    {
+                        return false;
+                    }
+                    ndarray_open = 2;
+                    for (auto i : dim)
+                    {
                         if (JSON_HEDLEY_UNLIKELY(!emit_unsigned(i)))
                         {
                             return false;
@@ -3902,10 +4108,11 @@ class binary_reader
 
     @param[out] result  pair of the size and the type
     @param[in] inside_ndarray  whether the parser is parsing an ND array dimensional vector
+    @param[in] is_object       whether the container is an object (which forbids ND-array sizes)
 
     @return whether pair creation completed
     */
-    bool get_ubjson_size_type(std::pair<std::size_t, char_int_type>& result, bool inside_ndarray = false)
+    bool get_ubjson_size_type(std::pair<std::size_t, char_int_type>& result, bool inside_ndarray = false, bool is_object = false)
     {
         result.first = npos; // size
         result.second = 0; // type
@@ -3944,7 +4151,7 @@ class binary_reader
                 return last_byte_error(exception_id::unexpected_byte, "expected '#' after type information", "size", "");
             }
 
-            const bool is_error = get_ubjson_size_value(result.first, is_ndarray, 0, result.second);
+            const bool is_error = get_ubjson_size_value(result.first, is_ndarray, 0, result.second, is_object);
             // an ndarray was read here only if the flag flipped; when it was
             // seeded true, get_ubjson_size_value() already rejected the nested
             // dimension vector
@@ -3957,12 +4164,7 @@ class binary_reader
 
         if (current == '#')
         {
-            const bool is_error = get_ubjson_size_value(result.first, is_ndarray);
-            if (is_ndarray && !inside_ndarray)
-            {
-                return last_byte_error(exception_id::unexpected_byte, "ndarray requires both type and size", "size");
-            }
-            return is_error;
+            return get_ubjson_size_value(result.first, is_ndarray, 0, 0, is_object);
         }
 
         return true;
@@ -4185,6 +4387,7 @@ class binary_reader
         const auto* const data = reinterpret_cast<const unsigned char*>(ia.bulk_data());
         // UBJSON stores numbers big-endian, BJData little-endian
         const bool swap = is_little_endian != (input_format == input_format_t::bjdata);
+        const std::size_t start = chars_read;
         std::size_t read = 0;
         bool accepted = true;
         while (read < count && accepted)
@@ -4196,15 +4399,38 @@ class binary_reader
                 byte_swap(number);
             }
             ++read;
+            // where passing the value on can report an error (see
+            // emit_float), the position is that after the value, as if it
+            // was read by get_number()
+            set_chars_read(start + (read * size), std::integral_constant<bool, may_overflow_number_float<NumberType>()> {});
             accepted = emit_ubjson_number(number);
         }
-        // as if read by get_number(): current is the last byte read
+        // get_number() does not change current
         ia.bulk_skip(read * size);
-        chars_read += read * size;
-        current = data[(read * size) - 1];
+        chars_read = start + (read * size);
         remaining -= read;
         return accepted;
     }
+
+    /*!
+    @brief whether a value of type @a NumberType can be finite and still
+           overflow number_float_t, which @ref emit_float reports as an error
+
+    False for the default number types, so that the loop in @ref
+    parse_ubjson_typed_run need not track the position per value.
+    */
+    template<typename NumberType>
+    static constexpr bool may_overflow_number_float() noexcept
+    {
+        return static_cast<long double>((std::numeric_limits<number_float_t>::max)()) < static_cast<long double>((std::numeric_limits<NumberType>::max)());
+    }
+
+    void set_chars_read(const std::size_t position, std::true_type /*track*/) noexcept
+    {
+        chars_read = position;
+    }
+
+    void set_chars_read(const std::size_t /*position*/, std::false_type /*track*/) const noexcept {}
 
     template<typename NumberType, enable_if_t<std::is_floating_point<NumberType>::value, int> = 0>
     bool emit_ubjson_number(const NumberType number)
@@ -4222,6 +4448,38 @@ class binary_reader
     bool emit_ubjson_number(const NumberType number)
     {
         return emit_unsigned(number);
+    }
+
+    /*!
+    @brief add the elements of a container of a valueless type to the total of
+           the input and check the total against the input read so far
+
+    A container of type 'Z', 'T' or 'F' has no payload, so its elements are the
+    only ones for which the input does not bound the count. The check is made
+    once per container, not per element.
+
+    @param[in] count  number of elements the container declares; at most
+                      @ref max_valueless_container_size
+    @return false if the total is more than @ref valueless_elements_base plus
+            @ref valueless_elements_per_byte for every byte read so far; the
+            total is not changed then
+    */
+    bool charge_valueless_elements(const std::size_t count) noexcept
+    {
+        // limit = base + rate * chars_read, saturating at the largest size_t
+        // instead of wrapping around, which would make a huge rate or input
+        // reject everything. valueless_elements never exceeds the limit of an
+        // earlier call, and the limit does not decrease, so the difference
+        // below cannot underflow.
+        const std::size_t limit = chars_read <= valueless_elements_saturation_chars
+                                  ? valueless_elements_base + (valueless_elements_per_byte * chars_read)
+                                  : (std::numeric_limits<std::size_t>::max)();
+        if (JSON_HEDLEY_UNLIKELY(count > limit - valueless_elements))
+        {
+            return false;
+        }
+        valueless_elements += count;
+        return true;
     }
 
     /*!
@@ -4311,22 +4569,25 @@ class binary_reader
             // declared count alone decides how much is allocated; the check is
             // made before the start event so that no container is opened that
             // is then abandoned. See @ref max_valueless_container_size.
-            if (JSON_HEDLEY_UNLIKELY((size_and_type.second == 'Z' || size_and_type.second == 'T' || size_and_type.second == 'F')
-                                     && size_and_type.first > max_valueless_container_size))
+            if (JSON_HEDLEY_UNLIKELY(size_and_type.second == 'Z' || size_and_type.second == 'T' || size_and_type.second == 'F'))
             {
-                return out_of_range_error(exception_id::container_too_large, "excessive array size", "size");
+                if (JSON_HEDLEY_UNLIKELY(size_and_type.first > max_valueless_container_size))
+                {
+                    return out_of_range_error(exception_id::container_too_large, "excessive array size", "size");
+                }
+                if (JSON_HEDLEY_UNLIKELY(!charge_valueless_elements(size_and_type.first)))
+                {
+                    return out_of_range_error(exception_id::container_too_large, "excessive number of elements without payload", "size");
+                }
             }
 
-            if (JSON_HEDLEY_UNLIKELY(!enter_array(size_and_type.first, size_and_type.second)))
+            // a no-op is not a value, so an array of them is empty whatever
+            // count it declares: the SAX parser is told so, instead of being
+            // made to reserve storage for a count that no input backs
+            const std::size_t announced = size_and_type.second == 'N' ? 0 : size_and_type.first;
+            if (JSON_HEDLEY_UNLIKELY(!enter_array(announced, size_and_type.second)))
             {
                 return false;
-            }
-
-            if (size_and_type.second == 'N')
-            {
-                // a no-op is not a value, so a container of them holds none;
-                // the declared size has already been passed to the SAX parser
-                container_stack.back().remaining = 0;
             }
 
             return size_and_type.second == 0
@@ -4342,15 +4603,9 @@ class binary_reader
     bool get_ubjson_object()
     {
         std::pair<std::size_t, char_int_type> size_and_type;
-        if (JSON_HEDLEY_UNLIKELY(!get_ubjson_size_type(size_and_type)))
+        if (JSON_HEDLEY_UNLIKELY(!get_ubjson_size_type(size_and_type, false, true)))
         {
             return false;
-        }
-
-        // do not accept ND-array size in objects in BJData
-        if ((size_and_type.second & (1 << 8)) != 0)
-        {
-            return last_byte_error(exception_id::unexpected_byte, "BJData object does not support ND-array size in optimized format", "object");
         }
 
         if (size_and_type.first != npos)
@@ -4393,6 +4648,16 @@ class binary_reader
                 // JSON text, and the rest of its bytes are skipped
                 return recover_high_precision_number(number_vector, size - i - 1);
             }
+            // the lexer would skip a UTF-8 byte order mark (0xEF 0xBB 0xBF) at
+            // the start and accept the digits after it; no number starts with 0xEF
+            if (JSON_HEDLEY_UNLIKELY(i == 0 && current == 0xEF))
+            {
+                static_cast<void>(report_error(chars_read, "EF", parse_error::create(exception_id::invalid_high_precision_number, chars_read,
+                                               exception_message("invalid number text; last byte: 0xEF", "high-precision number"), nullptr)));
+                // when recovering, there is no number to keep, and the rest of
+                // its bytes are skipped
+                return recover_high_precision_number(number_vector, size - i - 1);
+            }
             number_vector.push_back(static_cast<char>(current));
         }
 
@@ -4401,6 +4666,10 @@ class binary_reader
         auto number_lexer = detail::lexer<BasicJsonType, ia_type>(detail::input_adapter(number_vector), false);
         const auto result_number = number_lexer.scan();
         const auto number_string = number_lexer.get_token_string();
+        // the number as the lexer read it, for SAX number_float(): unlike
+        // get_token_string(), which is meant for error messages and shortens
+        // long tokens, it is complete; the next scan() replaces it
+        const string_t number_text = number_lexer.get_string();
         const auto result_remainder = number_lexer.scan();
 
         using token_type = typename detail::lexer_base<BasicJsonType>::token_type;
@@ -4434,10 +4703,7 @@ class binary_reader
                         return false;
                     }
                 }
-                // number_string is a std::string, while the SAX interface takes a
-                // string_t; convert explicitly, as the two are only implicitly
-                // convertible for some string types
-                return sax->number_float(parsed_float, string_t(number_string.data(), number_string.size()));
+                return sax->number_float(parsed_float, number_text);
             }
             case token_type::uninitialized:
             case token_type::literal_true:
@@ -6144,6 +6410,10 @@ class binary_reader
 
     /// the number of characters read
     std::size_t chars_read = 0;
+
+    /// UBJSON: the sum of the element counts of the containers of a valueless
+    /// type read so far; see @ref charge_valueless_elements
+    std::size_t valueless_elements = 0;
 
     /// whether we can assume little endianness
     const bool is_little_endian = little_endianness();

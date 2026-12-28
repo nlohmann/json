@@ -21,6 +21,8 @@ Both overloads have a dedicated `#!cpp const char*` overload, so `#!cpp v.value(
 equivalent) deduce `string_t`, not `const char*`, for their return type and for the comparison used to pick between
 `key` and `default_value`.
 
+A mutable `#!cpp char*` default also selects this overload and returns `string_t`.
+
 ## Template parameters
 
 `T`
@@ -84,7 +86,7 @@ Pointer path of the value within the document, and with
 
     If the source text repeats a key, this resolves to the *first* member with it, not to the last one that
     [`materialize()`](materialize.md) and `parse()` keep. See the [Notes on duplicate keys](operator[].md#notes) of
-    `operator[]` and [Duplicate keys](../../features/json_view.md#duplicate-keys) for the reasons and for how to get
+    `operator[]` and [Duplicate keys](../../features/json_view/differences.md#duplicate-keys) for the reasons and for how to get
     the last value.
 
 !!! info "Differences to `at` and `operator[]`"

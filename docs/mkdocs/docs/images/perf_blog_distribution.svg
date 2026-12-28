@@ -1,0 +1,36 @@
+<svg class="nj-fig nj-charts nj-charts--blog" viewBox="0 0 560 250" role="img" aria-labelledby="nj-blog-dist nj-blog-dist-d" xmlns="http://www.w3.org/2000/svg">
+<title id="nj-blog-dist">Speedup of 3.13.0 over 3.12.0 for all 184 benchmarks of the suite</title>
+<desc id="nj-blog-dist-d">Bars counting the benchmarks per speedup range: below 1x: 1; 1 to 1.5x: 21; 1.5 to 2x: 16; 2 to 3x: 52; 3 to 5x: 56; 5 to 10x: 30; 10x or more: 8. Median 3.0x, geometric mean 3.3x.</desc>
+<line class="nj-charts-grid" x1="52" y1="196" x2="548" y2="196"/>
+<text class="nj-charts-tick nj-charts-tick--r" x="46" y="200">0</text>
+<line class="nj-charts-grid" x1="52" y1="136" x2="548" y2="136"/>
+<text class="nj-charts-tick nj-charts-tick--r" x="46" y="140">20</text>
+<line class="nj-charts-grid" x1="52" y1="76" x2="548" y2="76"/>
+<text class="nj-charts-tick nj-charts-tick--r" x="46" y="80">40</text>
+<line class="nj-charts-grid" x1="52" y1="16" x2="548" y2="16"/>
+<text class="nj-charts-tick nj-charts-tick--r" x="46" y="20">60</text>
+<rect class="nj-charts-c2" x="60.0" y="193.0" width="54.9" height="3.0" rx="3"><title>below 1&#215;: 1</title></rect>
+<text class="nj-charts-val" x="87.4" y="188.0" text-anchor="middle">1</text>
+<text class="nj-charts-tick" x="87.4" y="212.0">below 1&#215;</text>
+<rect class="nj-charts-c1" x="130.9" y="133.0" width="54.9" height="63.0" rx="3"><title>1 to 1.5&#215;: 21</title></rect>
+<text class="nj-charts-val" x="158.3" y="128.0" text-anchor="middle">21</text>
+<text class="nj-charts-tick" x="158.3" y="212.0">1 to 1.5&#215;</text>
+<rect class="nj-charts-c1" x="201.7" y="148.0" width="54.9" height="48.0" rx="3"><title>1.5 to 2&#215;: 16</title></rect>
+<text class="nj-charts-val" x="229.1" y="143.0" text-anchor="middle">16</text>
+<text class="nj-charts-tick" x="229.1" y="212.0">1.5 to 2&#215;</text>
+<rect class="nj-charts-c1" x="272.6" y="40.0" width="54.9" height="156.0" rx="3"><title>2 to 3&#215;: 52</title></rect>
+<text class="nj-charts-val" x="300.0" y="35.0" text-anchor="middle">52</text>
+<text class="nj-charts-tick" x="300.0" y="212.0">2 to 3&#215;</text>
+<rect class="nj-charts-c1" x="343.4" y="28.0" width="54.9" height="168.0" rx="3"><title>3 to 5&#215;: 56</title></rect>
+<text class="nj-charts-val" x="370.9" y="23.0" text-anchor="middle">56</text>
+<text class="nj-charts-tick" x="370.9" y="212.0">3 to 5&#215;</text>
+<rect class="nj-charts-c1" x="414.3" y="106.0" width="54.9" height="90.0" rx="3"><title>5 to 10&#215;: 30</title></rect>
+<text class="nj-charts-val" x="441.7" y="101.0" text-anchor="middle">30</text>
+<text class="nj-charts-tick" x="441.7" y="212.0">5 to 10&#215;</text>
+<rect class="nj-charts-c1" x="485.1" y="172.0" width="54.9" height="24.0" rx="3"><title>10&#215; or more: 8</title></rect>
+<text class="nj-charts-val" x="512.6" y="167.0" text-anchor="middle">8</text>
+<text class="nj-charts-tick" x="512.6" y="212.0">10&#215; or more</text>
+<line class="nj-charts-axis" x1="52" y1="196" x2="548" y2="196"/>
+<text class="nj-charts-tick" x="300" y="240">speedup over 3.12.0, more is better</text>
+<text class="nj-charts-tick" transform="rotate(-90)" x="-106" y="14">number of benchmarks</text>
+</svg>

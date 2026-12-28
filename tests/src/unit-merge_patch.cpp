@@ -295,6 +295,29 @@ TEST_CASE("JSON Merge Patch")
             }
         }
     }
+
+    SECTION("derived from RFC 7396 section 2")
+    {
+        SECTION("empty object patch")
+        {
+            json document = R"({"keep":1,"nested":{"x":2}})"_json;
+            json const patch = R"({})"_json;
+            json expected = R"({"keep":1,"nested":{"x":2}})"_json;
+
+            document.merge_patch(patch);
+            CHECK(document == expected);
+        }
+
+        SECTION("object patch over null target")
+        {
+            json document = nullptr;
+            json const patch = R"({"a":1})"_json;
+            json expected = R"({"a":1})"_json;
+
+            document.merge_patch(patch);
+            CHECK(document == expected);
+        }
+    }
 }
 
 TEST_CASE("JSON Merge Patch on deeply nested values")
@@ -302,7 +325,7 @@ TEST_CASE("JSON Merge Patch on deeply nested values")
     SECTION("patching past the descent bound gives the same result")
     {
         // every depth on either side of where the iterative version takes
-        // over (detail::recursion_depth_limit(), 128)
+        // over (detail::recursion_depth_limit(), 128 by default)
         for (std::size_t depth = 0; depth <= 300; ++depth)
         {
             CAPTURE(depth)
@@ -396,7 +419,7 @@ TEST_CASE("merge_patch() with an argument that aliases *this (#5641)")
     SECTION("a patch nested past the iterative descent bound aliases *this")
     {
         // every depth on either side of where the iterative version takes
-        // over (detail::recursion_depth_limit(), 128); patching *this with
+        // over (detail::recursion_depth_limit(), 128 by default); patching *this with
         // itself is idempotent, aliased or not
         for (const std::size_t depth :
                 {

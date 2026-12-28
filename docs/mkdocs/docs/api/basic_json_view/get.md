@@ -2,10 +2,11 @@
 
 ```cpp
 template<typename T>
-T get() const;
+typename std::remove_cv<T>::type get() const;
 ```
 
-Converts the value to `T`.
+Converts the value to `T`, ignoring top-level `const` and `volatile` qualifiers, as
+[`BasicJsonType::get<T>()`](../basic_json/get.md) does.
 
 For the types below, the conversion works directly on the flat index — no `BasicJsonType` value is built for it:
 
@@ -31,27 +32,34 @@ A default-constructible `T` whose `from_json()` accepts views reads the view dir
 `#!cpp std::vector`s, `#!cpp std::map`/`#!cpp std::unordered_map` (also with other key types), `#!cpp std::list`,
 `#!cpp std::deque`, `#!cpp std::set`, `#!cpp std::forward_list`, `#!cpp std::valarray`, `#!cpp std::array`, C arrays,
 `#!cpp std::pair`, `#!cpp std::tuple`, `#!cpp std::optional`, enumerations, `#!cpp std::filesystem::path`, ... --
-which give the same values as `#!cpp materialize().get<T>()` (from an object, a repeated key keeps the *last* value,
-as [`BasicJsonType::parse()`](../basic_json/parse.md) does), as well as the types of the
+which give the same values as `#!cpp materialize().get<T>()`, except for the map conversions described under
+**Duplicate keys** below (a repeated key otherwise keeps the *last* value, as
+[`BasicJsonType::parse()`](../basic_json/parse.md) does), as well as the types of the
 [`NLOHMANN_DEFINE_TYPE_*`](../macros/nlohmann_define_type_intrusive.md) and
 [`NLOHMANN_DEFINE_DERIVED_TYPE_*`](../macros/nlohmann_define_derived_type.md) macros and the enumerations of
 [`NLOHMANN_JSON_SERIALIZE_ENUM`](../macros/nlohmann_json_serialize_enum.md), and any `from_json()` constrained to
 accept views, e.g. with [`is_json_view`](../is_json_view.md). A `from_json()` that also accepts types that are no JSON
 values at all, such as the unconstrained `#!cpp template<typename BasicJsonType> void from_json(const BasicJsonType&,
 T&)` of [arbitrary type conversions](../../features/arbitrary_types.md), is not called with a view: it may use
-`BasicJsonType` functions a view does not have. See [Writing generic code](../../features/json_view.md#writing-generic-code).
+`BasicJsonType` functions a view does not have. See [Writing generic code](../../features/json_view/generic_code.md).
 
 !!! warning "Duplicate keys"
 
     Such a `from_json()` looks members up in the view, where a repeated key finds the **first** member, while
     `#!cpp materialize().get<T>()` sees the **last** one, as [`BasicJsonType::parse()`](../basic_json/parse.md)
     keeps it: for `#!cpp {"x":1,"x":2}`, `#!cpp get<point>()` reads `#!cpp x == 1`. See
-    [Duplicate keys](../../features/json_view.md#duplicate-keys).
+    [Duplicate keys](../../features/json_view/differences.md#duplicate-keys).
 
 Every other `T` — user types whose `from_json()` is written for `BasicJsonType` only, types without a default
 constructor, `#!cpp std::tuple`s holding references, ... — is converted by `#!cpp materialize().get<T>()`: the subtree is built into a real `BasicJsonType`
 value first (as [`BasicJsonType::parse()`](../basic_json/parse.md) would), and converted from there exactly as
 [`BasicJsonType::get<T>()`](../basic_json/get.md) would convert it.
+
+The map itself is read directly for `#!cpp std::map` and `#!cpp std::unordered_map` with string or enum keys,
+and for `ordered_map`, even when the mapped type has no default constructor. Each mapped value is obtained with
+`#!cpp get<mapped_type>()`, including the `materialize()` fallback described above. If the mapped type is not
+assignable, insertion is used instead of replacement: a unique-key map then keeps the *first* value of a repeated
+key. Multimaps retain all occurrences.
 
 ## Template parameters
 
@@ -106,6 +114,8 @@ instead: its path is relative to the root of the view's subtree, because `materi
 
 ## Notes
 
+Conversions to `#!cpp std::unordered_map` of views reserve space for the object members before inserting them.
+
 !!! info "Floating-point values"
 
     A floating-point `T` is converted from the same digits the lexer would see during `#!cpp BasicJsonType::parse()`,
@@ -114,8 +124,9 @@ instead: its path is relative to the root of the view's subtree, because `materi
 
 !!! info "Duplicate keys"
 
-    `#!cpp std::map`/`#!cpp std::unordered_map` conversions keep the *last* value of a repeated key, like
-    [`materialize()`](materialize.md) and [`BasicJsonType::parse()`](../basic_json/parse.md) do. This is the opposite
+    `#!cpp std::map`/`#!cpp std::unordered_map` conversions with assignable mapped values keep the *last* value of a
+    repeated key, like [`materialize()`](materialize.md) and [`BasicJsonType::parse()`](../basic_json/parse.md) do.
+    This is the opposite
     of [`operator[]`](operator[].md)/[`at`](at.md)/[`find`](find.md)/[`contains`](contains.md), which resolve to the
     *first* occurrence (see the [Notes on duplicate keys](operator[].md#notes)).
 
@@ -152,7 +163,7 @@ instead: its path is relative to the root of the view's subtree, because `materi
 - [`number_token`](number_token.md) - a number's token text, without a copy
 - [`materialize`](materialize.md) - build the `BasicJsonType` value of this subtree
 - [`BasicJsonType::get`](../basic_json/get.md) - the corresponding function of `basic_json`
-- [Zero-copy JSON views](../../features/json_view.md#getting-values-out-without-copying) - which conversions avoid building a basic_json value
+- [Zero-copy JSON views](../../features/json_view/reading.md#getting-values-out-without-copying) - which conversions avoid building a basic_json value
 
 ## Version history
 

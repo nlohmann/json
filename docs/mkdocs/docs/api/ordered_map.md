@@ -54,6 +54,9 @@ std::equal_to<>     // since C++14
 - (constructor)
 - (destructor)
 - **emplace**
+- **emplace_new_key** - appends an element without checking whether its key is already contained and returns
+  nothing (the new element is the last one); the caller must guarantee that the key is not contained, otherwise the
+  container holds duplicate keys
 - **operator\[\]**
 - **at**
 - **erase**
@@ -61,10 +64,19 @@ std::equal_to<>     // since C++14
 - **find**
 - **insert**
 
+!!! note "The range and initializer-list constructors do not check for repeated keys"
+
+    The range and initializer-list constructors append the elements as given: the caller must pass unique keys, as
+    for `emplace_new_key`. A source that can hold repeated keys, such as `#!cpp std::multimap` or
+    `#!cpp std::unordered_multimap`, produces a container with duplicate keys, which violates the one-member-per-key
+    invariant the other members rely on. Building an [`ordered_json`](ordered_json.md) from a `#!cpp std::multimap`
+    or `#!cpp std::unordered_multimap` is safe: the conversion keeps the first of repeated keys, as `#!cpp std::map` does.
+
 ## Exception safety
 
-**emplace**, **operator\[\]**, and **insert(value)** have the strong exception guarantee: if an exception is thrown (for
-instance, because copying a key or allocating memory fails), the contents of the container are unchanged.
+**emplace**, **emplace_new_key**, **operator\[\]**, and **insert(value)** have the strong exception guarantee: if an
+exception is thrown (for instance, because copying a key or allocating memory fails), the contents of the container are
+unchanged.
 
 ## Complexity
 
@@ -75,6 +87,7 @@ container:
 | Operation                              | Complexity     | Note                                                     |
 |----------------------------------------|----------------|----------------------------------------------------------|
 | **emplace**                            | O(n)           | scans for an existing key, then appends (amortized O(1)) |
+| **emplace_new_key**                    | amortized O(1) | appends without a scan; the key must not be contained    |
 | **operator\[\]**                       | O(n)           | delegates to **emplace** (non-const) or **at** (const)   |
 | **at**                                 | O(n)           | throws `#!cpp std::out_of_range` if the key is not found |
 | **find**                               | O(n)           |                                                          |
@@ -89,19 +102,21 @@ This differs from `#!cpp std::map`, where the same operations are O(log n).
 !!! warning "Quadratic cost of building large objects"
 
     Because every insertion scans all elements inserted so far, building an object of `n` distinct keys costs
-    **O(n²)** in total. This applies to filling an [`ordered_json`](ordered_json.md) object key by key as well as to
-    parsing one, since the parser inserts each key as it is read.
+    **O(n²)** in total. This applies to filling an [`ordered_json`](ordered_json.md) object key by key (with
+    `operator[]`, `emplace`, or `insert`). Parsing is not affected: the parsers find the keys of an object with
+    many members in a hash table and take linear time, for JSON text as well as for the binary formats such as
+    [`from_cbor`](basic_json/from_cbor.md).
 
     The cost is negligible for the object sizes typically found in configuration files or API payloads, but it grows
-    steeply for machine-generated objects with many thousands of keys. Measured with `-O2 -DNDEBUG` for parsing a flat
-    object of `n` keys, relative to `#!cpp nlohmann::json` (which uses `#!cpp std::map`):
+    steeply for machine-generated objects with many thousands of keys. Measured with Apple clang 21, `-O2 -DNDEBUG`,
+    arm64, for a flat object of `n` keys (best of seven runs):
 
-    | `n`    | `json` | `ordered_json` | factor |
-    |--------|--------|----------------|--------|
-    | 2000   | 0.7 ms | 3.6 ms         | 5×     |
-    | 4000   | 0.8 ms | 14.0 ms        | 19×    |
-    | 8000   | 1.6 ms | 67.8 ms        | 43×    |
-    | 16 000 | 3.3 ms | 181.6 ms       | 54×    |
+    | `n`    | `json::parse` | `ordered_json::parse` | `ordered_json`, key by key |
+    |--------|---------------|-----------------------|----------------------------|
+    | 2000   | 0.3 ms        | 0.1 ms                | 4.5 ms                     |
+    | 4000   | 0.5 ms        | 0.2 ms                | 17.1 ms                    |
+    | 8000   | 0.9 ms        | 0.3 ms                | 67.0 ms                    |
+    | 16 000 | 2.0 ms        | 0.7 ms                | 282.4 ms                   |
 
     If key order matters for objects of that size, consider a container with a lookup index, such as
     [`nlohmann::fifo_map`](https://github.com/nlohmann/fifo_map)
@@ -133,4 +148,5 @@ This differs from `#!cpp std::map`, where the same operations are O(log n).
 
 - Added in version 3.9.0 to implement [`nlohmann::ordered_json`](ordered_json.md).
 - Added **key_compare** member in version 3.11.0.
+- Added **emplace_new_key** member in version 3.13.0.
 - Changed in version 3.13.0: growing the storage moves the mapped values instead of copying them.

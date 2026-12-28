@@ -509,7 +509,10 @@ class lexer : public lexer_base<BasicJsonType>
     /// streaming adapter: capture the characters
     void bulk_track_token(const char* data, std::size_t n, std::false_type /*lazy*/)
     {
-        token_string.insert(token_string.end(), data, data + n);
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            token_string.push_back(static_cast<char_type>(data[i]));
+        }
     }
 
     /// streaming input: no bulk fast path
@@ -570,128 +573,102 @@ class lexer : public lexer_base<BasicJsonType>
                 // escapes
                 case '\\':
                 {
-                    switch (get())
+                    // one table lookup for the simple escapes instead of a
+                    // switch, whose jump mispredicts in text made of escapes
+                    const char_int_type escape = get();
+                    unsigned char simple = 0;
+                    if (JSON_HEDLEY_LIKELY(escape != char_traits<char_type>::eof()))
                     {
-                        // quotation mark
-                        case '\"':
-                            add_string_char(keep, '\"');
-                            break;
-                        // reverse solidus
-                        case '\\':
-                            add_string_char(keep, '\\');
-                            break;
-                        // solidus
-                        case '/':
-                            add_string_char(keep, '/');
-                            break;
-                        // backspace
-                        case 'b':
-                            add_string_char(keep, '\b');
-                            break;
-                        // form feed
-                        case 'f':
-                            add_string_char(keep, '\f');
-                            break;
-                        // line feed
-                        case 'n':
-                            add_string_char(keep, '\n');
-                            break;
-                        // carriage return
-                        case 'r':
-                            add_string_char(keep, '\r');
-                            break;
-                        // tab
-                        case 't':
-                            add_string_char(keep, '\t');
-                            break;
+                        // a byte: the adapters deliver UTF-8 code units
+                        simple = simple_escape(static_cast<unsigned char>(escape));
+                    }
+                    if (simple != 0)
+                    {
+                        add_string_char(keep, simple);
+                    }
+                    else if (JSON_HEDLEY_LIKELY(escape == 'u'))
+                    {
+                        const int codepoint1 = get_codepoint();
+                        int codepoint = codepoint1; // start with codepoint1
 
-                        // unicode escapes
-                        case 'u':
+                        if (JSON_HEDLEY_UNLIKELY(codepoint1 == -1))
                         {
-                            const int codepoint1 = get_codepoint();
-                            int codepoint = codepoint1; // start with codepoint1
+                            error_message = "invalid string: '\\u' must be followed by 4 hex digits";
+                            error_cause = error_kind::string_invalid_escape;
+                            return token_type::parse_error;
+                        }
 
-                            if (JSON_HEDLEY_UNLIKELY(codepoint1 == -1))
+                        // check if code point is a high surrogate
+                        if (0xD800 <= codepoint1 && codepoint1 <= 0xDBFF)
+                        {
+                            // expect next \uxxxx entry
+                            if (JSON_HEDLEY_LIKELY(get() == '\\'))
                             {
-                                error_message = "invalid string: '\\u' must be followed by 4 hex digits";
-                                error_cause = error_kind::string_invalid_escape;
-                                return token_type::parse_error;
-                            }
-
-                            // check if code point is a high surrogate
-                            if (0xD800 <= codepoint1 && codepoint1 <= 0xDBFF)
-                            {
-                                // expect next \uxxxx entry
-                                if (JSON_HEDLEY_LIKELY(get() == '\\'))
+                                if (JSON_HEDLEY_UNLIKELY(get() != 'u'))
                                 {
-                                    if (JSON_HEDLEY_UNLIKELY(get() != 'u'))
-                                    {
-                                        // current is the character escaped by the backslash
-                                        error_message = "invalid string: surrogate U+D800..U+DBFF must be followed by U+DC00..U+DFFF";
-                                        error_cause = error_kind::string_invalid_escape;
-                                        string_error_resume = resume_kind::escaped_character;
-                                        return token_type::parse_error;
-                                    }
+                                    // current is the character escaped by the backslash
+                                    error_message = "invalid string: surrogate U+D800..U+DBFF must be followed by U+DC00..U+DFFF";
+                                    error_cause = error_kind::string_invalid_escape;
+                                    string_error_resume = resume_kind::escaped_character;
+                                    return token_type::parse_error;
+                                }
 
-                                    const int codepoint2 = get_codepoint();
+                                const int codepoint2 = get_codepoint();
 
-                                    if (JSON_HEDLEY_UNLIKELY(codepoint2 == -1))
-                                    {
-                                        error_message = "invalid string: '\\u' must be followed by 4 hex digits";
-                                        error_cause = error_kind::string_invalid_escape;
-                                        return token_type::parse_error;
-                                    }
+                                if (JSON_HEDLEY_UNLIKELY(codepoint2 == -1))
+                                {
+                                    error_message = "invalid string: '\\u' must be followed by 4 hex digits";
+                                    error_cause = error_kind::string_invalid_escape;
+                                    return token_type::parse_error;
+                                }
 
-                                    // check if codepoint2 is a low surrogate
-                                    if (JSON_HEDLEY_LIKELY(0xDC00 <= codepoint2 && codepoint2 <= 0xDFFF))
-                                    {
-                                        // overwrite codepoint
-                                        codepoint = combine_surrogates(codepoint1, codepoint2);
-                                    }
-                                    else
-                                    {
-                                        // the second escape was read completely and is a
-                                        // code point of its own
-                                        error_message = "invalid string: surrogate U+D800..U+DBFF must be followed by U+DC00..U+DFFF";
-                                        error_cause = error_kind::string_invalid_escape;
-                                        string_error_resume = resume_kind::after_escape;
-                                        string_error_codepoint = codepoint2;
-                                        return token_type::parse_error;
-                                    }
+                                // check if codepoint2 is a low surrogate
+                                if (JSON_HEDLEY_LIKELY(0xDC00 <= codepoint2 && codepoint2 <= 0xDFFF))
+                                {
+                                    // overwrite codepoint
+                                    codepoint = combine_surrogates(codepoint1, codepoint2);
                                 }
                                 else
                                 {
+                                    // the second escape was read completely and is a
+                                    // code point of its own
                                     error_message = "invalid string: surrogate U+D800..U+DBFF must be followed by U+DC00..U+DFFF";
                                     error_cause = error_kind::string_invalid_escape;
+                                    string_error_resume = resume_kind::after_escape;
+                                    string_error_codepoint = codepoint2;
                                     return token_type::parse_error;
                                 }
                             }
                             else
                             {
-                                if (JSON_HEDLEY_UNLIKELY(0xDC00 <= codepoint1 && codepoint1 <= 0xDFFF))
-                                {
-                                    // the escape was read completely
-                                    error_message = "invalid string: surrogate U+DC00..U+DFFF must follow U+D800..U+DBFF";
-                                    error_cause = error_kind::string_invalid_escape;
-                                    string_error_resume = resume_kind::after_escape;
-                                    return token_type::parse_error;
-                                }
+                                error_message = "invalid string: surrogate U+D800..U+DBFF must be followed by U+DC00..U+DFFF";
+                                error_cause = error_kind::string_invalid_escape;
+                                return token_type::parse_error;
                             }
-
-                            // the result of the above calculation yields a proper codepoint
-                            JSON_ASSERT(0x00 <= codepoint && codepoint <= 0x10FFFF);
-
-                            // translate codepoint into bytes
-                            add_codepoint(keep, codepoint);
-
-                            break;
+                        }
+                        else
+                        {
+                            if (JSON_HEDLEY_UNLIKELY(0xDC00 <= codepoint1 && codepoint1 <= 0xDFFF))
+                            {
+                                // the escape was read completely
+                                error_message = "invalid string: surrogate U+DC00..U+DFFF must follow U+D800..U+DBFF";
+                                error_cause = error_kind::string_invalid_escape;
+                                string_error_resume = resume_kind::after_escape;
+                                return token_type::parse_error;
+                            }
                         }
 
-                        // other characters after escape
-                        default:
-                            error_message = "invalid string: forbidden character after backslash";
-                            error_cause = error_kind::string;
-                            return token_type::parse_error;
+                        // the result of the above calculation yields a proper codepoint
+                        JSON_ASSERT(0x00 <= codepoint && codepoint <= 0x10FFFF);
+
+                        // translate codepoint into bytes
+                        add_codepoint(keep, codepoint);
+                    }
+                    else
+                    {
+                        error_message = "invalid string: forbidden character after backslash";
+                        error_cause = error_kind::string;
+                        return token_type::parse_error;
                     }
 
                     break;
@@ -2283,15 +2260,28 @@ scan_number_done:
         const std::size_t stop = ia.get_consumed_count() - (pending_real_unget ? 1u : 0u);
         if (JSON_HEDLEY_LIKELY(stop >= token_string_start))
         {
-            ia.copy_consumed_range(token_string_start, stop, out);
+            // only the beginning and the end of a long token are shown (see
+            // get_token_string), so copy only these
+            constexpr std::size_t head = token_text_buffer<char_type>::head();
+            constexpr std::size_t tail = token_text_buffer<char_type>::tail();
+            if (stop - token_string_start > head + tail)
+            {
+                ia.copy_consumed_range(token_string_start, token_string_start + head, out);
+                ia.copy_consumed_range(stop - tail, stop, out);
+            }
+            else
+            {
+                ia.copy_consumed_range(token_string_start, stop, out);
+            }
         }
         return out;
     }
 
     /// streaming adapter: the token was copied eagerly while scanning
-    const std::vector<char_type>& collect_token_chars(std::vector<char_type>& /*out*/, std::false_type /*lazy*/) const
+    const std::vector<char_type>& collect_token_chars(std::vector<char_type>& out, std::false_type /*lazy*/) const
     {
-        return token_string;
+        token_string.copy_to(out);
+        return out;
     }
 
     /// return the last read token (for errors only).  Will never contain EOF
@@ -2302,10 +2292,86 @@ scan_number_done:
         std::vector<char_type> reconstructed;
         const std::vector<char_type>& chars = collect_token_chars(reconstructed, std::integral_constant<bool, lazy_token_string> {});
 
-        // escape control characters
+        // a long token is shown by its first and its last head() characters;
+        // the buffers that keep it while it is read keep no more than these
+        // and a few more (see token_text_buffer)
+        constexpr std::size_t shown = token_text_buffer<char_type>::head();
         std::string result;
-        for (const auto c : chars)
+        if (chars.size() > 2 * shown)
         {
+            // the lexer reads bytes (wide characters arrive as UTF-8), so
+            // move both cuts to character boundaries to keep the message
+            // valid UTF-8; this only shortens the two parts
+            const auto head_end = chars.begin() + static_cast<std::ptrdiff_t>(length_without_partial_utf8_at_end(chars.data(), shown));
+            const auto tail_begin = chars.end() - static_cast<std::ptrdiff_t>(shown);
+            append_escaped(result, chars.begin(), head_end);
+            result += "...";
+            append_escaped(result, tail_begin + static_cast<std::ptrdiff_t>(partial_utf8_length_at_start(&*tail_begin)), chars.end());
+        }
+        else
+        {
+            append_escaped(result, chars.begin(), chars.end());
+        }
+        return result;
+    }
+
+  private:
+    /// whether @a c is a UTF-8 continuation byte
+    static bool is_utf8_continuation(const char_type c) noexcept
+    {
+        return (static_cast<unsigned char>(c) & 0xC0u) == 0x80u;
+    }
+
+    /*!
+    @brief the length of the first @a n characters at @a data without a UTF-8
+           character that begins there but does not end there
+
+    Looks only at the last 4 of these characters: in valid UTF-8, at most 3
+    bytes of a character can be before the cut.
+    */
+    static std::size_t length_without_partial_utf8_at_end(const char_type* data, const std::size_t n) noexcept
+    {
+        std::size_t lead = n - 1;
+        while (lead > n - 4 && is_utf8_continuation(data[lead]))
+        {
+            --lead;
+        }
+        const auto c = static_cast<unsigned char>(data[lead]);
+        std::size_t length = 1;
+        if (c >= 0xF0u)
+        {
+            length = 4;
+        }
+        else if (c >= 0xE0u)
+        {
+            length = 3;
+        }
+        else if (c >= 0xC0u)
+        {
+            length = 2;
+        }
+        return lead + length > n ? lead : n;
+    }
+
+    /// the number of UTF-8 continuation bytes (at most 3) at the start of @a data, which
+    /// belong to a character that begins before it
+    static std::size_t partial_utf8_length_at_start(const char_type* data) noexcept
+    {
+        std::size_t skip = 0;
+        while (skip < 3 && is_utf8_continuation(data[skip]))
+        {
+            ++skip;
+        }
+        return skip;
+    }
+
+    /// append the characters [first, last) to @a result, escaping control characters
+    template<typename Iterator>
+    static void append_escaped(std::string& result, Iterator first, Iterator last)
+    {
+        for (; first != last; ++first)
+        {
+            const auto c = *first;
             if (static_cast<unsigned char>(c) <= '\x1F')
             {
                 // escape control characters
@@ -2319,9 +2385,9 @@ scan_number_done:
                 result.push_back(static_cast<std::string::value_type>(c));
             }
         }
-
-        return result;
     }
+
+  public:
 
     /// return syntax error message
     JSON_HEDLEY_RETURNS_NON_NULL
@@ -2628,10 +2694,16 @@ scan_number_done:
     string or number. After an error, the parser calls this function so that
     the next error does not report (and, with many errors, copy) everything
     read since then.
+
+    @param[in] after_number  whether the last token was a number. scan_number()
+               puts back the character that ends the number, but the bulk path
+               does not read it: the current character then still belongs to
+               the number, and the token string begins at the next one.
     */
-    void restart_token_string()
+    void restart_token_string(const bool after_number)
     {
-        restart_token_string_impl(std::integral_constant<bool, lazy_token_string> {});
+        const bool with_current = !next_unget && !after_number && current != char_traits<char_type>::eof();
+        restart_token_string_impl(with_current, std::integral_constant<bool, lazy_token_string> {});
     }
 
   private:
@@ -3082,23 +3154,25 @@ scan_number_done:
     }
 
     /// seekable or token-tracking adapter: the token string begins at current
-    void restart_token_string_impl(std::true_type /*lazy*/)
+    /// (@a with_current) or at the next character to be read
+    void restart_token_string_impl(const bool with_current, std::true_type /*lazy*/)
     {
-        restart_token_string_lazy(std::integral_constant<bool, adapter_token> {});
+        restart_token_string_lazy(with_current, std::integral_constant<bool, adapter_token> {});
     }
 
-    /// seekable adapter: the token string begins at current, which was consumed
-    void restart_token_string_lazy(std::false_type /*adapter_token*/) noexcept
+    /// seekable adapter: current was consumed, also if it was put back
+    void restart_token_string_lazy(const bool with_current, std::false_type /*adapter_token*/) noexcept
     {
         const std::size_t consumed = ia.get_consumed_count();
-        token_string_start = (consumed > 0 && current != char_traits<char_type>::eof()) ? consumed - 1 : consumed;
+        const bool put_back = next_unget && current != char_traits<char_type>::eof();
+        token_string_start = (consumed > 0 && (with_current || put_back)) ? consumed - 1 : consumed;
     }
 
     /// token-tracking adapter: the token begins with current, or with the next
     /// character if current was put back or is the end of input
-    void restart_token_string_lazy(std::true_type /*adapter_token*/)
+    void restart_token_string_lazy(const bool with_current, std::true_type /*adapter_token*/)
     {
-        if (!next_unget && current != char_traits<char_type>::eof())
+        if (with_current)
         {
             ia.mark_token_start(current);
         }
@@ -3110,10 +3184,10 @@ scan_number_done:
 
     /// streaming adapter: the token string begins at current; a character
     /// that was put back is copied again when it is read again
-    void restart_token_string_impl(std::false_type /*lazy*/)
+    void restart_token_string_impl(const bool with_current, std::false_type /*lazy*/)
     {
         token_string.clear();
-        if (!next_unget && current != char_traits<char_type>::eof())
+        if (with_current)
         {
             token_string.push_back(char_traits<char_type>::to_char_type(current));
         }
@@ -3158,7 +3232,7 @@ scan_number_done:
 
     /// raw input token string for error messages; only populated for streaming
     /// adapters (seekable adapters reconstruct it lazily via token_string_start)
-    std::vector<char_type> token_string {};
+    token_text_buffer<char_type> token_string {};
 
     /// start offset of the current token within the input, used to reconstruct
     /// the last read token on error for seekable adapters (see collect_token_chars)

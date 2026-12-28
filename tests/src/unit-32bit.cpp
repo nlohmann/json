@@ -9,9 +9,12 @@
 #include "doctest_compatibility.h"
 
 #include <nlohmann/json.hpp>
+#include <nlohmann/json_view.hpp>
 using nlohmann::json;
 
 #include <climits> // SIZE_MAX
+#include <cstdint> // uint64_t
+#include "json_view_test_helpers.hpp"
 
 // JSON_32bitTest=ONLY builds only this file, so it must keep its own
 // include of the shared trait/TEST_CASE_TEMPLATE_DEFINE rather than relying
@@ -22,6 +25,25 @@ TEST_CASE("32bit")
 {
     REQUIRE(SIZE_MAX == 0xffffffff);
 }
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE_TEMPLATE("issue #6214 - editing rejects wide indices in the 32-bit coverage suite", Document,
+                   nlohmann::json_editable_document, nlohmann::ordered_json_editable_document)
+{
+    REQUIRE(SIZE_MAX == 0xffffffff);
+    auto document = Document::parse(R"({"array":[10,20]})");
+    const auto array = document.root()["array"];
+    const std::uint64_t index = UINT64_C(4294967296);
+    const auto message = json_view_test::message("out_of_range.401", "/array", 9, 16,
+                         "array index 4294967296 is out of range");
+    CHECK_THROWS_WITH_AS(document.set(array, index, 99), message.c_str(), json::out_of_range&);
+    CHECK(array.dump() == "[10,20]");
+    CHECK_THROWS_WITH_AS(document.insert(array, index, 99), message.c_str(), json::out_of_range&);
+    CHECK(array.dump() == "[10,20]");
+    CHECK_THROWS_WITH_AS(document.erase(array, index), message.c_str(), json::out_of_range&);
+    CHECK(array.dump() == "[10,20]");
+}
+#endif
 
 TEST_CASE_TEMPLATE_INVOKE(value_in_range_of_test, \
                           trait_test_arg<std::size_t, std::int32_t, false, true>, \

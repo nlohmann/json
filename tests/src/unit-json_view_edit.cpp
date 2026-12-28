@@ -589,6 +589,76 @@ TEST_CASE("json_view edits: a container that was added is replaced by a scalar")
     CHECK(d.root().materialize() == json::parse(R"({"a":[1,6,{"k":"s"}]})"));
 }
 
+TEST_CASE("json_view edits: a scalar replaces an array or object that is no longer part of the document")
+{
+    // the dropped container that the array/object is in still steps over its
+    // parsed extent: that container switches to links first, as a live one does
+    SECTION("members of an erased object")
+    {
+        json_editable_document d = json_editable_document::parse(R"({"p": {"a": [1, [2]], "b": 3, "e": []}, "q": 0})");
+        const json_editable_view p = d.root()["p"];
+        const json_editable_view a = p["a"];
+        d.erase(d.root(), "p");
+        d.set(a[1], 5);
+        CHECK(p.dump() == R"({"a":[1,5],"b":3,"e":[]})");
+        d.set(a, 5);
+        CHECK(p.size() == 3);
+        CHECK(p.dump() == R"({"a":5,"b":3,"e":[]})");
+        d.push_back(p["e"], 6);
+        CHECK(p.dump() == R"({"a":5,"b":3,"e":[6]})");
+        CHECK(d.root().dump() == R"({"q":0})");
+    }
+
+    SECTION("an array whose elements moved")
+    {
+        json_editable_document d = json_editable_document::parse(R"({"p": {"a": [1, 2], "b": 3}, "q": 0})");
+        const json_editable_view p = d.root()["p"];
+        const json_editable_view a = p["a"];
+        d.erase(d.root(), "p");
+        d.push_back(a, 4); // (the extent of a stays)
+        d.set(a, 5);
+        CHECK(p.dump() == R"({"a":5,"b":3})");
+        CHECK(d.root().dump() == R"({"q":0})");
+    }
+
+    SECTION("an element of an erased array, which grows afterwards")
+    {
+        json_editable_document d = json_editable_document::parse(R"({"p": [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], "q": 0})");
+        const json_editable_view p = d.root()["p"];
+        d.erase(d.root(), "p");
+        d.set(p[0], 5);
+        d.push_back(p, 1);
+        CHECK(p.dump() == "[5,1]");
+        CHECK(d.root().dump() == R"({"q":0})");
+    }
+
+    SECTION("values in an erased new value")
+    {
+        json_editable_document d = json_editable_document::parse("[0]");
+        const json_editable_view x = d.push_back(d.root(), json::parse("[[[1, 2]], 3]"));
+        const json_editable_view y = x[0];
+        d.erase(d.root(), 1);
+        d.set(y[0], 5);
+        CHECK(x.dump() == "[[5],3]");
+        d.set(y, 5);
+        CHECK(x.dump() == "[5,3]");
+        CHECK(d.root().dump() == "[0]");
+    }
+
+    SECTION("values in the elements that an array had before it was replaced")
+    {
+        json_editable_document d = json_editable_document::parse("[0]");
+        d.set(d.root()[0], json::parse("[[[1, 2]]]"));
+        const json_editable_view y = d.root()[0][0];
+        d.set(d.root()[0], json::array({3}));
+        d.set(y[0], 5);
+        CHECK(y.dump() == "[5]");
+        d.set(y, 5);
+        CHECK(y.dump() == "5");
+        CHECK(d.root().dump() == "[[3]]");
+    }
+}
+
 #if !defined(JSON_NOEXCEPTION)
 TEST_CASE("json_view edits: the size of a text arena")
 {
@@ -919,6 +989,58 @@ TEST_CASE("json_view edits: duplicate keys")
         CHECK(d.erase(d.root(), "k7") == 3); // (the key occurs three times)
         CHECK(d.root()["k7"].is_discarded());
         CHECK(d.root()["a"]["x"].get<int>() == 1);
+    }
+
+    SECTION("indexed set and erase at the 128-member boundary and across key shapes")
+    {
+        for (const std::size_t count :
+                {
+                    std::size_t{127}, std::size_t{128}, std::size_t{129}
+                })
+        {
+            CAPTURE(count)
+            std::string text = R"({"dup":{"nested":[1,2]},"":"empty","esc\nkey":10,"long_key_over_16_bytes":20,"nul\u0000key":30)";
+            for (std::size_t i = 5; i + 1 < count; ++i)
+            {
+                text += ",\"m" + std::to_string(i) + "\":" + std::to_string(i);
+            }
+            text += R"(,"dup":"tail"})";
+
+            ordered_json_editable_document d = ordered_json_editable_document::parse(text);
+            const ordered_json_editable_view root = d.root();
+            const ordered_json_editable_document::string_view_t nul_key("nul\0key", 7);
+
+            // missing keys (short and long) leave the object untouched
+            CHECK(d.erase(root, "missing") == 0);
+            CHECK(d.erase(root, "missing_long_key_over_16_bytes") == 0);
+            CHECK(root.size() == count);
+
+            // updating existing scalars in place preserves the index for subsequent erases/sets
+            d.set(root, "esc\nkey", 11);
+            d.set(root, "long_key_over_16_bytes", 21);
+            d.set(root, nul_key, 31);
+            d.set(root, ordered_json_editable_document::string_view_t{}, "empty_updated");
+            CHECK(root["esc\nkey"].get<int>() == 11);
+            CHECK(root["long_key_over_16_bytes"].get<int>() == 21);
+            CHECK(root[nul_key].get<int>() == 31);
+            CHECK(root[""].get_string() == "empty_updated");
+            CHECK(d.erase(root, "still_missing") == 0);
+
+            // replacing a duplicate key whose first occurrence is a nested container drops the tail duplicate
+            d.set(root, "dup", 99);
+            CHECK(root["dup"].get<int>() == 99);
+            CHECK(root.count("dup") == 1);
+            CHECK(root.size() == count - 1);
+            CHECK(d.erase(root, "dup") == 1);
+            CHECK(!root.contains("dup"));
+
+            // appending a missing key and erasing an existing key on the moved object
+            d.set(root, "added_after_move", 777);
+            CHECK(root["added_after_move"].get<int>() == 777);
+            CHECK(d.erase(root, nul_key) == 1);
+            CHECK(d.erase(root, ordered_json_editable_document::string_view_t{}) == 1);
+            CHECK(d.erase(root, ordered_json_editable_document::string_view_t{}) == 0);
+        }
     }
 
     SECTION("objects in moved arrays and in new values")

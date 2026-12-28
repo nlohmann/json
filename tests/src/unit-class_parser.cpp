@@ -6,6 +6,13 @@
 // SPDX-FileCopyrightText: 2013-2026 Niels Lohmann <https://nlohmann.me>
 // SPDX-License-Identifier: MIT
 
+// cmake/test.cmake selects the C++ standard versions with which to build a
+// unit test based on the presence of JSON_HAS_CPP_<VERSION> macros.
+// When using macros that are only defined for particular versions of the standard
+// (e.g., JSON_HAS_FILESYSTEM for C++17 and up), please mention the corresponding
+// version macro in a comment close by, like this:
+// JSON_HAS_CPP_<VERSION> (do not remove; see note at top of file)
+
 #include "doctest_compatibility.h"
 
 // capture whether JSON_STRICT_NUL_HANDLING was enabled on the command line
@@ -34,6 +41,7 @@ using nlohmann::json;
 #include <fstream>
 #include <iterator>
 #include <list>
+#include <random>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -517,6 +525,7 @@ TEST_CASE("parser class")
                 CHECK(json::accept(u"[1]"));
                 CHECK(json::parse(U"[1]") == json({1}));
                 CHECK(json::accept(U"[1]"));
+                // JSON_HAS_CPP_20 (do not remove; see note at top of file)
 #if defined(__cpp_char8_t)
                 CHECK(json::parse(u8"[1]") == json({1}));
                 CHECK(json::accept(u8"[1]"));
@@ -2502,7 +2511,7 @@ TEST_CASE("text of float tokens")
         std::vector<std::string> result;
         std::copy_if(events.begin(), events.end(), std::back_inserter(result), [](const std::string & e)
         {
-            return e.compare(0, 13, "number_float(") == 0;
+            return e.compare(0, 13, "number_float(") == 0; // NOLINT(modernize-use-starts-ends-with): C++11
         });
         return result;
     };
@@ -2867,13 +2876,16 @@ TEST_CASE("diagnostic positions: value lifetime, input adapters, and SAX")
         SECTION("std::ifstream: positions are consistent, not npos")
         {
             const std::string s = R"({"a":1,"b":2})";
+            // the C++11 and C++20 builds of this test run in parallel in the same directory
+            std::random_device rd;
+            const std::string temp_name = "unit-class_parser_diagnostic_positions-" + std::to_string(rd()) + ".tmp";
             {
-                std::ofstream file("unit-class_parser_diagnostic_positions.tmp");
+                std::ofstream file(temp_name);
                 file << s;
             }
 
             {
-                std::ifstream f("unit-class_parser_diagnostic_positions.tmp");
+                std::ifstream f(temp_name);
                 const json j = json::parse(f);
 
                 CHECK(j.start_pos() == 0);
@@ -2881,7 +2893,7 @@ TEST_CASE("diagnostic positions: value lifetime, input adapters, and SAX")
                 CHECK(j["a"].start_pos() == 5);
             }
 
-            static_cast<void>(std::remove("unit-class_parser_diagnostic_positions.tmp"));
+            static_cast<void>(std::remove(temp_name.c_str()));
         }
 
         SECTION("iterator-pair input: positions are consistent, not npos")
@@ -3748,7 +3760,7 @@ TEST_CASE("object keys are delivered decoded and validated")
         std::vector<std::string> keys;
         for (const auto& e : l.events)
         {
-            if (e.compare(0, 4, "key(") == 0)
+            if (e.compare(0, 4, "key(") == 0) // NOLINT(modernize-use-starts-ends-with): C++11
             {
                 keys.push_back(e.substr(4, e.size() - 5));
             }
@@ -3877,3 +3889,256 @@ TEST_CASE("object keys are delivered decoded and validated")
         CHECK(keys_of_format(std::string("\x87\xC3\x28\x91"), json::input_format_t::bon8).empty());
     }
 }
+
+namespace
+{
+// a plain function (not a lambda or std::function) used as parser callback
+bool keep_everything_callback(int /*depth*/, json::parse_event_t /*event*/, json& /*parsed*/)
+{
+    return true;
+}
+} // namespace
+
+TEST_CASE("a plain function is accepted as parser callback for containers")
+{
+    // ADL finds basic_json's friend operator!= for "container != function
+    // pointer", which must not make the iterator/sentinel overloads viable
+
+    const json expected = {1, 2};
+    const std::string text = "[1,2]";
+    const std::vector<std::uint8_t> bytes(text.begin(), text.end());
+    const std::vector<char> chars(text.begin(), text.end());
+
+    CHECK(json::parse(text, keep_everything_callback) == expected);
+    CHECK(json::parse(text, &keep_everything_callback) == expected);
+    CHECK(json::parse(std::string("[1,2]"), keep_everything_callback) == expected);
+    CHECK(json::parse(bytes, keep_everything_callback) == expected);
+    CHECK(json::parse(bytes, &keep_everything_callback) == expected);
+    CHECK(json::parse(chars, keep_everything_callback) == expected);
+    CHECK(json::parse(text.begin(), text.end(), keep_everything_callback) == expected);
+
+    // the sentinel overloads (shared constraint of parse, accept, sax_parse and
+    // the from_* functions) are not viable for a container and a function
+    // pointer, but still are for iterator pairs
+    using callback_pointer = decltype(&keep_everything_callback);
+    CHECK_FALSE((nlohmann::detail::can_compare_ne<std::string, callback_pointer>::value));
+    CHECK_FALSE((nlohmann::detail::can_compare_ne<std::vector<std::uint8_t>, callback_pointer>::value));
+    CHECK((nlohmann::detail::can_compare_ne<std::string::const_iterator, std::string::const_iterator>::value));
+    CHECK((nlohmann::detail::can_compare_ne<const char*, const char*>::value));
+}
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("parse error message of a long token")
+{
+    // the message of a parse error shows the last read token; a long token is
+    // shown by its first and its last 4096 characters, and the message is the
+    // same for every kind of input
+    const auto message = [](const std::string & text, int kind) -> std::string
+    {
+        json _;
+        try
+        {
+            if (kind == 0)
+            {
+                _ = json::parse(text);
+            }
+            else if (kind == 1)
+            {
+                std::istringstream stream(text);
+                _ = json::parse(stream);
+            }
+            else if (kind == 2)
+            {
+                FILE* const file = std::tmpfile(); // NOLINT(cppcoreguidelines-owning-memory)
+                REQUIRE(file != nullptr);
+                CHECK(std::fwrite(text.data(), 1, text.size(), file) == text.size());
+                CHECK(std::fseek(file, 0, SEEK_SET) == 0);
+                try
+                {
+                    _ = json::parse(file);
+                }
+                catch (...)
+                {
+                    std::fclose(file); // NOLINT(cert-err33-c,cppcoreguidelines-owning-memory)
+                    throw;
+                }
+                std::fclose(file); // NOLINT(cert-err33-c,cppcoreguidelines-owning-memory)
+            }
+            else
+            {
+                const std::list<char> chars(text.begin(), text.end());
+                _ = json::parse(chars.begin(), chars.end());
+            }
+        }
+        catch (const json::parse_error& e)
+        {
+            return e.what();
+        }
+        return "no error";
+    };
+
+    SECTION("a short token is shown completely")
+    {
+        const std::string text = "[\"" + std::string(8000, 'a') + "\x01\"]";
+        const std::string expected = "last read: '\"" + std::string(8000, 'a') + "<U+0001>'";
+        for (int kind = 0; kind < 4; ++kind)
+        {
+            CAPTURE(kind)
+            const std::string m = message(text, kind);
+            CHECK(m.size() > expected.size());
+            CHECK(m.compare(m.size() - expected.size(), expected.size(), expected) == 0);
+        }
+    }
+
+    SECTION("a long string")
+    {
+        const std::string text = "[\"" + std::string(100000, 'a') + "b\x01\"]";
+        // the token is '"', 100,000 times 'a', 'b', and the control character
+        const std::string expected = "last read: '\"" + std::string(4095, 'a') + "..." + std::string(4094, 'a') + "b<U+0001>'";
+        for (int kind = 0; kind < 4; ++kind)
+        {
+            CAPTURE(kind)
+            const std::string m = message(text, kind);
+            CHECK(m.size() > expected.size());
+            CHECK(m.compare(m.size() - expected.size(), expected.size(), expected) == 0);
+        }
+    }
+
+    SECTION("a long run of whitespace after a number")
+    {
+        // the token begins with the number and ends with the invalid character
+        const std::string text = "[1," + std::string(100000, '\n') + "?]";
+        std::string expected = "last read: '1,";
+        for (int i = 0; i < 4094; ++i)
+        {
+            expected += "<U+000A>";
+        }
+        expected += "...";
+        for (int i = 0; i < 4095; ++i)
+        {
+            expected += "<U+000A>";
+        }
+        expected += "?'";
+        for (int kind = 0; kind < 4; ++kind)
+        {
+            CAPTURE(kind)
+            const std::string m = message(text, kind);
+            CHECK(m.size() > expected.size());
+            CHECK(m.compare(m.size() - expected.size(), expected.size(), expected) == 0);
+        }
+    }
+
+    SECTION("valid input with a long run of whitespace")
+    {
+        const std::string text = "1" + std::string(100000, ' ');
+        for (int kind = 0; kind < 4; ++kind)
+        {
+            CAPTURE(kind)
+            CHECK(message(text, kind) == "no error");
+        }
+    }
+
+    SECTION("a long string of multi-byte characters")
+    {
+        // the parts of a long token are cut at character boundaries, so the
+        // message of valid UTF-8 input is valid UTF-8, also for wide strings
+        const auto last_read = [](const std::string & m) -> std::string
+        {
+            const auto pos = m.find("last read: '");
+            return pos == std::string::npos ? std::string() : m.substr(pos + 12, m.size() - pos - 13);
+        };
+        const auto utf8 = [](const char32_t c) -> std::string
+        {
+            std::string result;
+            if (c < 0x800)
+            {
+                result.push_back(static_cast<char>(0xC0 | (c >> 6)));
+            }
+            else if (c < 0x10000)
+            {
+                result.push_back(static_cast<char>(0xE0 | (c >> 12)));
+                result.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
+            }
+            else
+            {
+                result.push_back(static_cast<char>(0xF0 | (c >> 18)));
+                result.push_back(static_cast<char>(0x80 | ((c >> 12) & 0x3F)));
+                result.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
+            }
+            result.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+            return result;
+        };
+        // characters of 2, 3, and 4 bytes
+        const std::vector<char32_t> characters = {0xE9, 0x20AC, 0x1F600};
+        for (const char32_t c : characters)
+        {
+            for (std::size_t offset = 0; offset < 4; ++offset)
+            {
+                CAPTURE(static_cast<std::uint32_t>(c))
+                CAPTURE(offset)
+                // an unterminated string: the token is the whole input
+                std::string text = "\"" + std::string(offset, 'a');
+                std::u32string text32 = U"\"" + std::u32string(offset, U'a');
+                while (text.size() < 9000)
+                {
+                    text += utf8(c);
+                    text32.push_back(c);
+                }
+                std::u16string text16;
+                for (const char32_t c32 : text32)
+                {
+                    if (c32 < 0x10000)
+                    {
+                        text16.push_back(static_cast<char16_t>(c32));
+                    }
+                    else
+                    {
+                        text16.push_back(static_cast<char16_t>(0xD800 + ((c32 - 0x10000) >> 10)));
+                        text16.push_back(static_cast<char16_t>(0xDC00 + ((c32 - 0x10000) & 0x3FF)));
+                    }
+                }
+
+                const std::string shown = last_read(message(text, 0));
+                const auto dots = shown.find("...");
+                REQUIRE(dots != std::string::npos);
+                // the first and the last at most 4096 bytes, without parts of characters
+                CHECK(dots <= 4096);
+                CHECK(dots > 4092);
+                CHECK(text.compare(0, dots, shown, 0, dots) == 0);
+                const std::size_t tail = shown.size() - dots - 3;
+                CHECK(tail <= 4096);
+                CHECK(tail > 4092);
+                CHECK(text.compare(text.size() - tail, tail, shown, dots + 3, tail) == 0);
+                CHECK_NOTHROW(utils::ignore_return_value(json(shown).dump()));
+
+                for (int kind = 1; kind < 4; ++kind)
+                {
+                    CAPTURE(kind)
+                    CHECK(last_read(message(text, kind)) == shown);
+                }
+                json _;
+                std::string m32;
+                std::string m16;
+                try
+                {
+                    _ = json::parse(text32);
+                }
+                catch (const json::parse_error& e)
+                {
+                    m32 = e.what();
+                }
+                try
+                {
+                    _ = json::parse(text16);
+                }
+                catch (const json::parse_error& e)
+                {
+                    m16 = e.what();
+                }
+                CHECK(last_read(m32) == shown);
+                CHECK(last_read(m16) == shown);
+            }
+        }
+    }
+}
+#endif

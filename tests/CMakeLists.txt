@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.13...4.0)
 
+# The unit tests use no C++ modules. Without this, CMake 4.5 scans the C++20 and
+# newer test targets and builds a `std` module for them, compiling the standard
+# library's module sources with the test warning flags (which fails with
+# -Werror) or failing to configure when the libc++ module sources are missing.
+# The module test in tests/module_cpp20 is a separate project and unaffected.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 option(JSON_Valgrind    "Execute test suite with Valgrind." OFF)
 option(JSON_FastTests   "Skip expensive/slow tests." OFF)
 option(JSON_TestSimdutf "Build the unit tests against the simdutf UTF-8 validation backend." OFF)
@@ -355,12 +362,36 @@ json_test_add_test_for(src/unit-comparison.cpp
     MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
 )
 
+# test the walks over deeply nested values with the extreme settings of
+# JSON_RECURSION_DEPTH_LIMIT: 0 (every walk uses its explicit stack from the
+# first level on), 1, and 254 (the largest limit that fits the byte that counts
+# the nesting of a copy)
+foreach(recursion_depth_limit 0 1 254)
+    json_test_set_test_options(test-recursion_depth_limit_${recursion_depth_limit}
+        COMPILE_DEFINITIONS JSON_RECURSION_DEPTH_LIMIT=${recursion_depth_limit}
+    )
+    json_test_add_test_for(src/unit-recursion_depth_limit.cpp
+        NAME test-recursion_depth_limit_${recursion_depth_limit}
+        MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
+    )
+endforeach()
+
 # test the parser again with JSON_DIAGNOSTIC_POSITIONS enabled
 json_test_set_test_options(test-class_parser_diagnostic_positions
     COMPILE_DEFINITIONS JSON_DIAGNOSTIC_POSITIONS=1
 )
 json_test_add_test_for(src/unit-class_parser.cpp
     NAME test-class_parser_diagnostic_positions
+    MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
+)
+
+# test the conversions again without std::filesystem::path support: a
+# std::u8string must be a JSON string in this configuration, too
+json_test_set_test_options(test-conversions2_no_filesystem
+    COMPILE_DEFINITIONS JSON_HAS_FILESYSTEM=0 JSON_HAS_EXPERIMENTAL_FILESYSTEM=0
+)
+json_test_add_test_for(src/unit-conversions2.cpp
+    NAME test-conversions2_no_filesystem
     MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
 )
 
@@ -390,6 +421,34 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND NOT MSVC)
         NAME test-class_lexer_ssse3
         MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
     )
+    # NVHPC may ignore -mno-ssse3 and keep __SSSE3__ defined.
+    # CMAKE_CXX_FLAGS also applies here, so warnings promoted to errors can
+    # make this check fail.
+    include(CheckCXXSourceCompiles)
+    include(CMakePushCheckState)
+    cmake_push_check_state(RESET)
+    set(CMAKE_REQUIRED_FLAGS "-mno-ssse3")
+    check_cxx_source_compiles("
+        #ifdef __SSSE3__
+        #error SSSE3 is still enabled
+        #endif
+        int main() { return 0; }\n" JSON_TEST_CAN_DISABLE_SSSE3)
+    cmake_pop_check_state()
+
+    if(JSON_TEST_CAN_DISABLE_SSSE3)
+        # Keep SSE2 enabled while exercising the scalar UTF-8 fallback on modern CPUs.
+        json_test_set_test_options(test-class_lexer_sse2_only
+            COMPILE_DEFINITIONS JSON_TEST_ASSUME_NO_SSSE3=1
+            COMPILE_OPTIONS -mno-ssse3
+        )
+        json_test_add_test_for(src/unit-class_lexer.cpp
+            NAME test-class_lexer_sse2_only
+            MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
+        )
+    else()
+        message(STATUS "Skipping SSE2-only test variants: the compiler probe with -mno-ssse3 failed. "
+                       "See CMake's configure log for diagnostics.")
+    endif()
 endif()
 
 # test reading from a std::istream again without scanning the get area in bulk
@@ -407,6 +466,33 @@ json_test_set_test_options(test-stream-bulk-scan_precise
 )
 json_test_add_test_for(src/unit-stream-bulk-scan.cpp
     NAME test-stream-bulk-scan_precise
+    MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
+)
+
+# test the budget for the elements of UBJSON containers of a valueless type again
+# with other values of JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE: 1 (the smallest),
+# 1000000 (so large that the budget cannot be reached), and the largest value of
+# a 64-bit integer (which saturates the limit already at the first byte, and is
+# clamped to the largest std::size_t where that has 32 bits)
+json_test_set_test_options(test-ubjson_valueless_rate_1
+    COMPILE_DEFINITIONS JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE=1
+)
+json_test_add_test_for(src/unit-ubjson_valueless.cpp
+    NAME test-ubjson_valueless_rate_1
+    MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
+)
+json_test_set_test_options(test-ubjson_valueless_rate_1000000
+    COMPILE_DEFINITIONS JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE=1000000
+)
+json_test_add_test_for(src/unit-ubjson_valueless.cpp
+    NAME test-ubjson_valueless_rate_1000000
+    MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
+)
+json_test_set_test_options(test-ubjson_valueless_rate_max
+    COMPILE_DEFINITIONS JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE=0xFFFFFFFFFFFFFFFFu
+)
+json_test_add_test_for(src/unit-ubjson_valueless.cpp
+    NAME test-ubjson_valueless_rate_max
     MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
 )
 
@@ -436,6 +522,17 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND NOT MSVC)
         NAME test-json_view_builder_ssse3
         MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
     )
+    if(JSON_TEST_CAN_DISABLE_SSSE3)
+        # Keep SSE2 enabled while exercising the scalar UTF-8 fallback on modern CPUs.
+        json_test_set_test_options(test-json_view_builder_sse2_only
+            COMPILE_DEFINITIONS JSON_TEST_ASSUME_NO_SSSE3=1
+            COMPILE_OPTIONS -mno-ssse3
+        )
+        json_test_add_test_for(src/unit-json_view_builder.cpp
+            NAME test-json_view_builder_sse2_only
+            MAIN test_main CXX_STANDARDS ${test_cxx_standards} ${test_force}
+        )
+    endif()
 endif()
 endif()
 

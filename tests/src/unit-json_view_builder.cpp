@@ -6,6 +6,13 @@
 // SPDX-FileCopyrightText: 2013-2026 Niels Lohmann <https://nlohmann.me>
 // SPDX-License-Identifier: MIT
 
+// cmake/test.cmake selects the C++ standard versions with which to build a
+// unit test based on the presence of JSON_HAS_CPP_<VERSION> macros.
+// When using macros that are only defined for particular versions of the standard
+// (e.g., JSON_HAS_FILESYSTEM for C++17 and up), please mention the corresponding
+// version macro in a comment close by, like this:
+// JSON_HAS_CPP_<VERSION> (do not remove; see note at top of file)
+
 #include "doctest_compatibility.h"
 
 #include <nlohmann/json.hpp>
@@ -21,6 +28,7 @@ using nlohmann::json;
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -38,6 +46,38 @@ namespace
 {
 using nlohmann::detail::view::document_data;
 using nlohmann::detail::view::node;
+
+// a base class whose destructor matters: counts the live instances, so a value
+// constructed over another without destroying it shows up
+std::int64_t& live_bases()
+{
+    static std::int64_t count = 0;
+    return count;
+}
+
+struct counted_base
+{
+    counted_base() noexcept
+    {
+        ++live_bases();
+    }
+    counted_base(const counted_base& /*unused*/) noexcept
+    {
+        ++live_bases();
+    }
+    counted_base(counted_base&& /*unused*/) noexcept
+    {
+        ++live_bases();
+    }
+    counted_base& operator=(const counted_base&) = default;
+    counted_base& operator=(counted_base&&) = default;
+    ~counted_base()
+    {
+        --live_bases();
+    }
+};
+
+using counted_json = json::with_base_class_t<counted_base>;
 
 // the node index of a text; a vector input has no terminating NUL, so that
 // AddressSanitizer catches any read past the last byte
@@ -272,6 +312,7 @@ struct generator
 TEST_CASE("json_view string_ref")
 {
     // std::string_view in C++17, a stand-in with the same members before
+    // JSON_HAS_CPP_17 (do not remove; see note at top of file)
     using nlohmann::detail::view::string_ref;
     const std::string text = "abc";
     const string_ref r(text);
@@ -284,6 +325,20 @@ TEST_CASE("json_view string_ref")
     o << r;
     CHECK(o.str() == "abc");
 }
+
+#if defined(JSON_TEST_ASSUME_NO_SSSE3) && defined(__SSSE3__)
+    #error JSON_TEST_ASSUME_NO_SSSE3 requires a build without compile-time SSSE3
+#endif
+
+#if defined(JSON_TEST_ASSUME_NO_SSSE3) && NLOHMANN_VIEW_SSSE3_DISPATCH
+TEST_CASE("json_view builder: SSE2 without SSSE3")
+{
+    CHECK_FALSE(nlohmann::detail::view::cpu_ssse3());
+    // Check both the initial query and the cached result.
+    CHECK_FALSE(nlohmann::detail::view::cpu_has_ssse3());
+    CHECK_FALSE(nlohmann::detail::view::cpu_has_ssse3());
+}
+#endif
 
 TEST_CASE("json_view builder")
 {
@@ -396,6 +451,14 @@ TEST_CASE("json_view builder")
         REQUIRE(shallow.ok);
         shallow.data->max_depth = 1;
         CHECK(nlohmann::detail::view::materialize<json, false>(*shallow.data, shallow.data->nodes) == json::parse(nested));
+        // a stack that is already on the heap grows too (the direct path for json and a custom base class, the SAX replay for ordered_json)
+        const std::string forty = std::string(40, '[') + "1" + std::string(40, ']');
+        const built stale = build(forty, false, false, false);
+        REQUIRE(stale.ok);
+        stale.data->max_depth = 17;
+        CHECK(nlohmann::detail::view::materialize<json, false>(*stale.data, stale.data->nodes) == json::parse(forty));
+        CHECK(nlohmann::detail::view::materialize<counted_json, false>(*stale.data, stale.data->nodes) == counted_json::parse(forty));
+        CHECK(nlohmann::detail::view::materialize<nlohmann::ordered_json, false>(*stale.data, stale.data->nodes) == nlohmann::ordered_json::parse(forty));
 
         // the open containers beyond 64 levels live on the heap
         for (const std::size_t depth :
@@ -421,6 +484,47 @@ TEST_CASE("json_view builder")
             CHECK(o.data->max_depth == depth);
             CHECK(!build(std::string(depth, '[') + std::string(depth - 1, ']'), false, false, false).ok);
         }
+    }
+
+    SECTION("a custom base class")
+    {
+        // materialize() destroys every base it constructs, also the one of the
+        // null value each value is constructed over (and of a duplicate key's
+        // earlier value, in an object with containers and in one without)
+        const std::string text = R"({"a":[1,{"b":null},[2,"x"]],"a":true,"c":{"d":1.5,"e":[],"d":"y"}})";
+        const built doc = build(text, false, false, false);
+        REQUIRE(doc.ok);
+        const std::int64_t before = live_bases();
+        {
+            const auto value = nlohmann::detail::view::materialize<counted_json, false>(*doc.data, doc.data->nodes);
+            CHECK(value == counted_json::parse(text));
+        }
+        CHECK(live_bases() == before);
+    }
+
+    SECTION("an array type without reserve()")
+    {
+        using deque_json = json::with_array_t<std::deque>;
+        using deque_document = nlohmann::basic_json_document<deque_json>;
+        using deque_editable_document = nlohmann::basic_json_document<deque_json, nlohmann::view_mode::editable>;
+
+        const std::string text = R"({"a":[1,-2,3.5,true,false,null,"hi",[],{}],"b":{"x":[1,2],"x":[3,[4]]},"empty":[]})";
+        const auto expected = deque_json::parse(text);
+
+        const built raw = build(text, false, false, false);
+        REQUIRE(raw.ok);
+        const auto direct = nlohmann::detail::view::materialize<deque_json, false>(*raw.data, raw.data->nodes);
+        CHECK(direct == expected);
+
+        const auto doc = deque_document::parse(text);
+        CHECK(doc.root().materialize() == expected);
+        CHECK(doc.root().get<deque_json>() == expected);
+
+        auto editable = deque_editable_document::parse(text);
+        editable.push_back(editable.root()["a"], 42);
+        auto expected_edited = expected;
+        expected_edited["a"].push_back(42);
+        CHECK(editable.root().materialize() == expected_edited);
     }
 
     SECTION("generated documents and damaged copies")
@@ -905,4 +1009,73 @@ TEST_CASE("json_view node array size limit")
     // allocated for a count that is already there)
     d->reserve(cap);
     CHECK(d->nodes == nodes);
+}
+
+TEST_CASE("json_view document_data::holds() (the debug check of read())")
+{
+    std::unique_ptr<document_data, document_data::deleter> d(document_data::create(0));
+    const std::string other = "[1,2,3]";
+    // an empty document holds nothing
+    CHECK(!d->holds(other.data(), other.size()));
+
+    SECTION("owned text")
+    {
+        d->owned = R"({"a":"some text that does not fit a short string"})";
+        const char* const b = d->owned.data();
+        CHECK(d->holds(b, 1));
+        CHECK(d->holds(b + 5, 3));
+        CHECK(d->holds(b + d->owned.size() - 1, 1));
+        // also after clear(), which keeps the buffer that the next parse writes
+        d->owned.clear();
+        // (b is only compared with the buffer, never read)
+        CHECK(d->holds(b, 4)); // NOLINT(clang-analyzer-cplusplus.InnerPointer)
+        CHECK(!d->holds(other.data(), other.size()));
+        CHECK(!d->holds(b, 0));
+    }
+
+    SECTION("decoded strings")
+    {
+        d->arena.assign(32, 'x');
+        CHECK(d->holds(d->arena.data() + 31, 1));
+        CHECK(d->holds(d->arena.data() + 31, 8)); // (overlapping the end)
+        CHECK(!d->holds(other.data(), other.size()));
+    }
+
+    SECTION("owned image")
+    {
+        d->owned_image.assign(16, 0);
+        CHECK(d->holds(reinterpret_cast<const char*>(d->owned_image.data()) + 8, 2)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    }
+
+    SECTION("current edit buffer")
+    {
+        d->edits.reset(new document_data::edit_state()); // NOLINT(cppcoreguidelines-owning-memory,modernize-make-unique)
+        CHECK(!d->holds(other.data(), other.size()));
+        d->edits->texts.emplace_back(new char[16]); // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays,cppcoreguidelines-owning-memory)
+        d->edits->text_cap = 16;
+        CHECK(d->holds(d->edits->texts.back().get() + 3, 3));
+        CHECK(!d->holds(other.data(), other.size()));
+    }
+}
+
+TEST_CASE("json_view read() of inputs the check must accept")
+{
+    // in a debug build each read() below runs the check; none of the inputs
+    // is held by the document
+    const std::string text = R"({"a":"x\ny","b":[1,2]})";
+    nlohmann::json_document d;
+    d.read(text); // borrowed
+    d.read(text); // the same borrowed text again
+    CHECK(d.root()["b"][1].get<int>() == 2);
+    const std::string copy(d.root()["a"].get_string()); // a decoded string, copied first
+    d.read(std::string(text)); // owned
+    d.read(R"(["x"])");
+    d.read(text);
+    CHECK(copy == "x\ny");
+    nlohmann::json_editable_document e;
+    e.read(text);
+    e.set(e.root(), "a", "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]");
+    const std::string edited(e.root()["a"].get_string()); // an edited string, copied first
+    e.read(edited);
+    CHECK(e.root().size() == 16);
 }

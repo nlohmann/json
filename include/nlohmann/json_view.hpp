@@ -455,7 +455,8 @@ class basic_json_view
         return *it;
     }
 
-    /// the last element or member value (linear in the size); a primitive
+    /// the last element or member value (constant for unedited arrays without
+    /// subtrees and for growable edited arrays; otherwise linear); a primitive
     /// value itself. Throws invalid_iterator.214 for null, discarded views,
     /// and empty containers.
     basic_json_view back() const
@@ -585,9 +586,9 @@ class basic_json_view
     /// NLOHMANN_JSON_SERIALIZE_ENUM macros, say) read the view; other types
     /// go through materialize().get<T>()
     template<typename T>
-    NLOHMANN_VIEW_ALWAYS_INLINE T get() const
+    NLOHMANN_VIEW_ALWAYS_INLINE typename std::remove_cv<T>::type get() const
     {
-        return get_impl(detail::view::value_tag<T> {}, detail::priority_tag<2> {});
+        return get_impl(detail::view::value_tag<typename std::remove_cv<T>::type> {}, detail::priority_tag<2> {});
     }
 
     /// as BasicJsonType::get_to(): the types get<T>() converts directly are
@@ -849,7 +850,7 @@ class basic_json_view
         return !navigation::editable() || m_doc->edits == nullptr;
     }
 
-    /// the member of this object with @a key (the last one if the key occurs more than once), or nullptr
+    /// the member of this object with @a key (the first one if the key occurs more than once), or nullptr
     NLOHMANN_VIEW_ALWAYS_INLINE const node* find_key(string_view_t key) const
     {
         return find_key(key, std::integral_constant<bool, is_editable> {});
@@ -978,6 +979,14 @@ class basic_json_view
     }
 
     // --- get_to() dispatch ---
+
+    /// reuse the destination string's storage
+    template<typename Traits, typename Alloc>
+    void get_to_impl(std::basic_string<char, Traits, Alloc>& v, std::integral_constant<int, 2> /*direct*/) const
+    {
+        const string_view_t s = get_string();
+        v.assign(s.data(), s.size());
+    }
 
     template<typename T>
     void get_to_impl(T& v, std::integral_constant<int, 2> /*direct*/) const
@@ -1193,7 +1202,7 @@ class basic_json_document
         // (the decoded strings of a loaded image stay in the image)
         const bool arena_in_use = d.base[1] == d.arena.data();
         const bool shrink_arena = d.arena.capacity() > d.arena.size();
-        std::vector<char> arena(shrink_arena && arena_in_use ? d.arena : std::vector<char>());
+        decltype(d.arena) arena(shrink_arena && arena_in_use ? d.arena : decltype(d.arena)());
         // (edits link to the nodes of the index, which then stays in place)
         const bool shrink_nodes = d.nodes != d.inline_nodes && d.node_count != d.node_capacity && d.edits == nullptr;
         const bool into_header = d.node_count <= d.inline_capacity;
@@ -1435,11 +1444,16 @@ class basic_json_document
         return detail::view::editor<BasicJsonType, view_type>(*m_data);
     }
 
-    /// an index into @a array (out_of_range.401 if negative)
+    /// an index into @a array (out_of_range.401 if negative or too wide for size_t)
     template<typename I>
     static std::size_t index(const view_type& array, I idx)
     {
-        return index(array, idx, std::is_signed<I> {});
+        const auto result = index(array, idx, std::is_signed<I> {});
+        if (static_cast<I>(result) != idx)
+        {
+            detail::view::throw_array_index_out_of_range(detail::view::site_of(array), idx);
+        }
+        return result;
     }
 
     template<typename I>
@@ -1531,6 +1545,10 @@ class basic_json_document
     /// sentinel: src[size] is readable and 0 (std::string, C strings)
     void build(const char* src, std::size_t size, on_error allow_exceptions, bool comments, bool trailing_commas, bool owned, bool sentinel)
     {
+        // precondition of read(): a borrowed input is not held by this document,
+        // which releases what it holds below (checked in debug builds only, as
+        // it would cost every read() of a small message a few percent)
+        NLOHMANN_VIEW_ASSERT(owned || !m_data || !m_data->holds(src, size));
         ensure_data(src, size);
         document_data& d = *m_data;
         if (!owned)
@@ -1620,6 +1638,10 @@ class basic_json_document
     template<typename T>
     void read_kind(const T& s, on_error ae, bool c, bool tc, std::integral_constant<input_kind, input_kind::copy_range> /*unused*/)
     {
+        // (the precondition of read() as for a borrowed input, although only an
+        // input in the owned text breaks a copy: the same call borrows, for
+        // example a std::string_view in C++17, and must not depend on that)
+        NLOHMANN_VIEW_ASSERT(!m_data || !m_data->holds(reinterpret_cast<const char*>(s.data()), static_cast<std::size_t>(s.size()))); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         build_copy(s, ae, c, tc);
     }
 
@@ -1638,7 +1660,22 @@ class basic_json_document
     template<typename T>
     void read_kind(T&& input, on_error ae, bool c, bool tc, std::integral_constant<input_kind, input_kind::adapter> /*unused*/)
     {
+        NLOHMANN_VIEW_ASSERT(!held(input)); // (see the copy_range overload)
         build_copy(std::forward<T>(input), ae, c, tc);
+    }
+
+    /// whether an input read through the input adapter is held by this document:
+    /// string_view_t before C++17 (a string handed out by a view), for the
+    /// debug check of read(); other inputs of this kind do not point into it
+    bool held(const detail::view::string_ref& s) const noexcept
+    {
+        return m_data && m_data->holds(s.data(), s.size());
+    }
+
+    template<typename T>
+    bool held(const T& /*input*/) const noexcept
+    {
+        return false;
     }
 
     template<typename IteratorType>

@@ -31,6 +31,7 @@ using nlohmann::ordered_json;
 #include "make_test_data_available.hpp"
 #include "test_utils.hpp"
 #include "sax_countdown.hpp"
+#include "allocation_counter.hpp"
 #include "sax_event_loggers.hpp"
 using utils::SaxCountdown;
 using utils::SaxEventLogger;
@@ -1277,6 +1278,25 @@ TEST_CASE("BJData")
                     CHECK(j.dump() == "3.141592653589793");
                 }
 
+                SECTION("long floating-point number")
+                {
+                    // the SAX parser receives the number text as it is in the
+                    // input, also when it is longer than the part of a token
+                    // that error messages show
+                    const std::vector<std::size_t> lengths = {8192, 8193, 10000};
+                    for (const auto length : lengths)
+                    {
+                        CAPTURE(length)
+                        const std::string number = "1." + std::string(length - 2, '3');
+                        std::vector<std::uint8_t> vec = {'H', 'I', static_cast<std::uint8_t>(length & 0xFF), static_cast<std::uint8_t>(length >> 8)};
+                        vec.insert(vec.end(), number.begin(), number.end());
+                        SaxEventLogger logger;
+                        CHECK(json::sax_parse(vec, &logger, json::input_format_t::bjdata));
+                        CHECK(logger.events == std::vector<std::string>({"number_float(" + number + ")"}));
+                        CHECK(json::from_bjdata(vec).is_number_float());
+                    }
+                }
+
                 SECTION("errors")
                 {
                     // error while parsing length
@@ -1315,6 +1335,31 @@ TEST_CASE("BJData")
                         const auto j = json::from_bjdata(valid);
                         CHECK(j.is_number_unsigned());
                         CHECK(j == json(1));
+                    }
+
+                    // The payload is parsed by the JSON lexer, which skips a byte order mark at the start of its input.
+                    SECTION("byte order mark in high-precision number")
+                    {
+                        for (const auto& vec : std::vector<std::vector<uint8_t>>
+                    {
+                        {'H', 'i', 4, 0xEF, 0xBB, 0xBF, '1'},
+                        {'H', 'i', 3, 0xEF, 0xBB, 0xBF},
+                        {'H', 'i', 2, 0xEF, '1'}
+                    })
+                        {
+                            CAPTURE(vec)
+                            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vec), "[json.exception.parse_error.115] parse error at byte 4: syntax error while parsing BJData high-precision number: invalid number text; last byte: 0xEF", json::parse_error);
+                            CHECK(json::from_bjdata(vec, true, false).is_discarded());
+                            CHECK(json::from_bjdata(vec, false, false).is_discarded());
+                        }
+
+                        std::vector<uint8_t> const nested = {'[', 'H', 'i', 4, 0xEF, 0xBB, 0xBF, '1', ']'};
+                        CHECK_THROWS_WITH_AS(_ = json::from_bjdata(nested), "[json.exception.parse_error.115] parse error at byte 5: syntax error while parsing BJData high-precision number: invalid number text; last byte: 0xEF", json::parse_error);
+                        CHECK(json::from_bjdata(nested, true, false).is_discarded());
+
+                        // whitespace around the number is still ignored
+                        std::vector<uint8_t> const padded = {'H', 'i', 3, ' ', '1', ' '};
+                        CHECK(json::from_bjdata(padded) == json(1));
                     }
 
                     std::vector<uint8_t> const vec_overflow = {'H', 'i', 5, '1', 'e', '4', '0', '0'};
@@ -3742,12 +3787,128 @@ TEST_CASE("BJData")
             CHECK(json::from_bjdata(vST2, true, false).is_discarded());
 
             std::vector<uint8_t> const vO = {'{', '#', '[', 'i', 2, 'i', 1, ']', 'i', 1, 'a', 'i', 1, 'i', 1, 'b', 'i', 2};
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vO), "[json.exception.parse_error.112] parse error at byte 8: syntax error while parsing BJData size: ndarray requires both type and size", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vO), "[json.exception.parse_error.112] parse error at byte 3: syntax error while parsing BJData object: BJData object does not support ND-array size in optimized format", json::parse_error&);
             CHECK(json::from_bjdata(vO, true, false).is_discarded());
 
             std::vector<uint8_t> const vO2 = {'{', '$', 'i', '#', '[', 'i', 2, 'i', 1, ']', 'i', 1, 'a', 1, 'i', 1, 'b', 2};
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vO2), "[json.exception.parse_error.112] parse error at byte 10: syntax error while parsing BJData object: BJData object does not support ND-array size in optimized format", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vO2), "[json.exception.parse_error.112] parse error at byte 5: syntax error while parsing BJData object: BJData object does not support ND-array size in optimized format", json::parse_error&);
             CHECK(json::from_bjdata(vO2, true, false).is_discarded());
+
+            // objects with 1D, 1xN, zero-sized, or empty ND-array dimension vectors must also be rejected
+            for (const std::vector<uint8_t>& v_obj_typed : std::vector<std::vector<uint8_t>>
+        {
+            {'{', '$', 'i', '#', '[', 'i', 2, ']', 'i', 1, 'a', 1, 'i', 1, 'b', 2},
+            {'{', '$', 'i', '#', '[', 'i', 1, 'i', 2, ']', 'i', 1, 'a', 1, 'i', 1, 'b', 2},
+            {'{', '$', 'i', '#', '[', 'i', 0, 'i', 2, ']'},
+            {'{', '$', 'i', '#', '[', ']'}
+        })
+            {
+                CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v_obj_typed), "[json.exception.parse_error.112] parse error at byte 5: syntax error while parsing BJData object: BJData object does not support ND-array size in optimized format", json::parse_error&);
+                CHECK(json::from_bjdata(v_obj_typed, true, false).is_discarded());
+            }
+
+            for (const std::vector<uint8_t>& v_obj_untyped : std::vector<std::vector<uint8_t>>
+        {
+            {'{', '#', '[', 'i', 2, ']', 'i', 1, 'a', 'i', 1, 'i', 1, 'b', 'i', 2},
+            {'{', '#', '[', 'i', 1, 'i', 2, ']', 'i', 1, 'a', 'i', 1, 'i', 1, 'b', 'i', 2},
+            {'{', '#', '[', 'i', 0, 'i', 2, ']'},
+            {'{', '#', '[', ']'}
+        })
+            {
+                CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v_obj_untyped), "[json.exception.parse_error.112] parse error at byte 3: syntax error while parsing BJData object: BJData object does not support ND-array size in optimized format", json::parse_error&);
+                CHECK(json::from_bjdata(v_obj_untyped, true, false).is_discarded());
+            }
+
+            // rejecting invalid ND-array dimensions must not emit partial SAX events first
+            struct sax_event_counter : json::json_sax_t
+            {
+                int value_events = 0;
+                int errors = 0;
+                bool null() override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool boolean(bool /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool number_integer(json::number_integer_t /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool number_unsigned(json::number_unsigned_t /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool number_float(json::number_float_t /*val*/, const json::string_t& /*s*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool string(json::string_t& /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool binary(json::binary_t& /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool start_object(std::size_t /*elements*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool key(json::string_t& /*val*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool end_object() override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool start_array(std::size_t /*elements*/) override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool end_array() override
+                {
+                    ++value_events;
+                    return true;
+                }
+                bool parse_error(std::size_t /*position*/, const std::string& /*last_token*/, const json::exception& /*ex*/) override
+                {
+                    ++errors;
+                    return false;
+                }
+            };
+            for (const std::vector<uint8_t>& v_bad : std::vector<std::vector<uint8_t>>
+        {
+            {'[', '#', '[', 'i', 2, 'i', 2, ']'},
+            // the product of the dimensions overflows
+            {'[', '$', 'U', '#', '[', 'M', 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 'i', 2, ']'},
+            vO,
+            vO2,
+            // objects with a 1D and an empty dimension vector
+            {'{', '#', '[', 'i', 2, ']', 'i', 1, 'a', 'i', 1, 'i', 1, 'b', 'i', 2},
+            {'{', '$', 'i', '#', '[', 'i', 2, ']', 'i', 1, 'a', 1, 'i', 1, 'b', 2},
+            {'{', '#', '[', ']'},
+            {'{', '$', 'i', '#', '[', ']'}
+        })
+            {
+                sax_event_counter counter;
+                CHECK_FALSE(json::sax_parse(v_bad, &counter, json::input_format_t::bjdata));
+                CHECK(counter.value_events == 0);
+                CHECK(counter.errors == 1);
+            }
         }
     }
 
@@ -4027,6 +4188,60 @@ TEST_CASE("issue #5405 - array reserve for definite-length BJData arrays")
 
         SaxCountdown scp(1000000); // large enough to never trigger an abort
         CHECK(json::sax_parse(packed, &scp, json::input_format_t::bjdata));
+    }
+}
+
+TEST_CASE("BJData - open arrays reserve only what the input has backed")
+{
+    // an array that announces its size gets storage for (up to 16384 of) its
+    // elements when it opens; the arrays that are open at the same time must
+    // not hold more than the input read so far can back
+    SECTION("nested headers that announce 16384 elements and are never completed")
+    {
+        // 200 levels would hold 200 * 16384 * sizeof(json),
+        // if each of them reserved what it announces
+        const auto input = utils::repeated({'[', '#', 'I', 0x00, 0x40}, 200);
+
+        utils::counts() = utils::allocation_counts{};
+        const auto j = utils::counted_json::from_bjdata(input, true, false);
+        CHECK(j.is_discarded());
+        CAPTURE(utils::counts().peak)
+        // the credit is 65,536 values; the base peaks at more than 3 million
+        CHECK(utils::counts().peak < sizeof(utils::counted_json) * 128 * 1024);
+    }
+
+    SECTION("a completed array is still reserved in one allocation")
+    {
+        json array = json::array();
+        for (int i = 0; i < 10000; ++i)
+        {
+            array.push_back(i % 100);
+        }
+
+        // an array without a size is not reserved, so only these two
+        {
+            const auto packed = json::to_bjdata(array, true);
+
+            utils::counts() = utils::allocation_counts{};
+            const auto j = utils::counted_json::from_bjdata(packed);
+            CHECK(j.size() == 10000);
+            // the array and its storage; growing the storage as the elements
+            // arrive would take more than a dozen allocations
+            CAPTURE(utils::counts().allocations)
+            CHECK(utils::counts().allocations <= 4);
+        }
+
+        {
+            const auto packed = json::to_bjdata(array, true, true);
+
+            utils::counts() = utils::allocation_counts{};
+            const auto j = utils::counted_json::from_bjdata(packed);
+            CHECK(j.size() == 10000);
+            // the array and its storage; growing the storage as the elements
+            // arrive would take more than a dozen allocations
+            CAPTURE(utils::counts().allocations)
+            CHECK(utils::counts().allocations <= 4);
+        }
     }
 }
 

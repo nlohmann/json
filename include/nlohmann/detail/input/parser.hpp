@@ -59,6 +59,15 @@ struct sax_ignores_number_text : std::false_type {};
 template<typename BasicJsonType, typename InputAdapterType, bool Collect, typename LexerType>
 struct sax_ignores_number_text<json_sax_dom_parser<BasicJsonType, InputAdapterType, Collect, LexerType>> : std::true_type {};
 
+/// whether a SAX handler has string_chars() and key_chars(), which take the
+/// characters of a string without escapes as they are in the input, so that
+/// contiguous_parser need not collect them in a string first
+template<typename SAX>
+struct sax_takes_string_chars : std::false_type {};
+
+template<typename BasicJsonType, typename InputAdapterType, bool Collect, typename LexerType>
+struct sax_takes_string_chars<json_sax_dom_parser<BasicJsonType, InputAdapterType, Collect, LexerType>> : std::true_type {};
+
 template<typename BasicJsonType, typename InputAdapterType>
 struct sax_ignores_number_text<json_sax_dom_callback_parser<BasicJsonType, InputAdapterType>> : std::true_type {};
 
@@ -171,6 +180,21 @@ class parser
     bool sax_parse(SAX* sax, const bool strict = true)
     {
         return sax_parse_impl<true>(sax, strict);
+    }
+
+    /*!
+    @brief SAX interface for a handler that never recovers from an error, so
+           that no code for recovering is generated; the input is parsed in
+           strict mode
+    @param[in] sax  the SAX parser
+    @return whether the input was parsed without errors and no SAX event
+            returned false
+    */
+    template<typename SAX>
+    JSON_HEDLEY_NON_NULL(2)
+    bool sax_parse_until_error(SAX* sax)
+    {
+        return sax_parse_impl<false>(sax, true);
     }
 
   private:
@@ -937,7 +961,9 @@ class parser
         }
 
         // the token string of the next error begins here
-        m_lexer.restart_token_string();
+        m_lexer.restart_token_string(last_token == token_type::value_unsigned
+                                     || last_token == token_type::value_integer
+                                     || last_token == token_type::value_float);
         return true;
     }
 

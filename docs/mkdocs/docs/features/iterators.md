@@ -7,7 +7,8 @@ A `basic_json` value is a container and allows access via iterators. Depending o
 As for other containers, [`begin()`](../api/basic_json/begin.md) returns an iterator to the first value and
 [`end()`](../api/basic_json/end.md) returns an iterator to the value following the last value. The latter iterator is a
 placeholder and cannot be dereferenced. In case of null values, empty arrays, or empty objects, `begin()` will return
-`end()`.
+`end()`. Likewise, `rbegin()` will return `rend()`. Accessing a null value through an iterator with `*` or `->` throws
+[`invalid_iterator.214`](../home/exceptions.md#jsonexceptioninvalid_iterator214).
 
 <div class="nj-fig-wrap" markdown>
 --8<-- "images/range-begin-end.svg"

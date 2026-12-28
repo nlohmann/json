@@ -849,28 +849,31 @@ TEST_CASE("regression tests 1")
                 file << str;
             }
 
-            std::ifstream stream("test.json", std::ifstream::in);
-            json val;
-
-            size_t i = 0;
-            while (stream.peek() != EOF)
+            // close the stream before removing the file: Windows cannot remove an open file
             {
-                CAPTURE(i)
-                CHECK_NOTHROW(stream >> val);
+                std::ifstream stream("test.json", std::ifstream::in);
+                json val;
 
-                CHECK(i < 2);
-
-                if (i == 0)
+                size_t i = 0;
+                while (stream.peek() != EOF)
                 {
-                    CHECK(val == json({{"one", 1}, {"two", 2}}));
-                }
+                    CAPTURE(i)
+                    CHECK_NOTHROW(stream >> val);
 
-                if (i == 1)
-                {
-                    CHECK(val == json({{"three", 3}}));
-                }
+                    CHECK(i < 2);
 
-                ++i;
+                    if (i == 0)
+                    {
+                        CHECK(val == json({{"one", 1}, {"two", 2}}));
+                    }
+
+                    if (i == 1)
+                    {
+                        CHECK(val == json({{"three", 3}}));
+                    }
+
+                    ++i;
+                }
             }
 
             static_cast<void>(std::remove("test.json"));
@@ -1554,8 +1557,10 @@ TEST_CASE("regression tests 1")
         SECTION("a missing member of an object")
         {
             my_json j = make();
-#ifdef JSON_NO_THREAD_LOCAL
-            // (set by the user, or by the library for clang with MinGW)
+#if defined(JSON_NO_THREAD_LOCAL) || JSON_RECURSION_DEPTH_LIMIT < 2
+            // (set by the user, or by the library for clang with MinGW; or fewer than two
+            // levels are copied by the object type itself, as for a recursion depth limit
+            // of 0 or 1: the objects below the outermost one are the second level)
             // the objects below the outermost one are not copied by their
             // object_t here, but member by member, which keeps their
             // timestamps correct: "c" is not mistaken for "b" and is inserted

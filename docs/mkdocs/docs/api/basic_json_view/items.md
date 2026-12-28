@@ -7,9 +7,12 @@
 Returns a range of items — (key, value) pairs — for use in range-based for loops. An item's `#!cpp key()` is a
 `#!cpp string_view_t` (for an array element, its index converted to a string, as for
 [`BasicJsonType::items()`](../basic_json/items.md)), and its `#!cpp value()` is a `basic_json_view` of the element.
+For a primitive value, the key is empty; a null view yields no items, as for `BasicJsonType::items()`.
 
 The returned type is not part of the public API and may change between versions; use a range-based for loop (see the
 example), or `#!cpp decltype(v.items())` if you need to name it.
+
+In C++20, the returned range models `#!cpp std::ranges::forward_range`.
 
 ```cpp
 for (const auto& item : v.items())
@@ -27,9 +30,10 @@ for (const auto [key, value] : v.items())
 }
 ```
 
-Note the `#!cpp const auto` (by value), not `#!cpp const auto&`: unlike `BasicJsonType::items()`, whose elements are
-references into an existing object, a view's `item` is produced on the fly for each step of the iteration, so there
-is nothing for a reference to bind to.
+Taking `item` by value (`#!cpp const auto`) is recommended: unlike `BasicJsonType::items()`, whose elements are
+references into an existing object, a view's `item` is produced on the fly for each step of the iteration and is
+cheap to copy. A `#!cpp const auto&` (as in the first snippet) also works, as it binds to that temporary, but a
+non-const `#!cpp auto&` does not compile.
 
 ## Return value
 

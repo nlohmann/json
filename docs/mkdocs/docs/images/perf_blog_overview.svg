@@ -1,0 +1,97 @@
+<svg class="nj-fig nj-charts nj-charts--blog" viewBox="0 0 560 604" role="img" aria-labelledby="nj-blog-overview nj-blog-overview-d" xmlns="http://www.w3.org/2000/svg">
+<title id="nj-blog-overview">Speedup of 3.13.0 over 3.12.0 per workload, Apple M1 Max, Apple clang</title>
+<desc id="nj-blog-overview-d">Horizontal bars of the speedup, more is better. twitter.json 3.7x; citm_catalog.json 5.2x; canada.json 4.0x; canada.json, indented 7.5x; citm, ordered_json 8.4x; twitter, std::ifstream 2.4x; citm, FILE* 15x; citm, accept() 14x; dump() twitter 7.0x; dump() canada 3.0x; dump(4) citm 4.8x; to_cbor() twitter 4.4x; twitter, memory 3.5x; twitter, FILE* 9.1x; diff() canada 10x; iterate canada 1.96x; copy + destroy citm 1.11x; == citm 1.01x.</desc>
+<text class="nj-charts-panel" x="8" y="20">Parsing</text>
+<text class="nj-charts-panel" x="8" y="244">Writing</text>
+<text class="nj-charts-panel" x="8" y="372">Reading C&#8203;BOR</text>
+<text class="nj-charts-panel" x="8" y="452">Values</text>
+<line class="nj-charts-grid" x1="210.625" y1="8" x2="210.625" y2="560"/>
+<text class="nj-charts-tick" x="210.625" y="576">1&#215;</text>
+<line class="nj-charts-grid" x1="231.25" y1="8" x2="231.25" y2="560"/>
+<text class="nj-charts-tick" x="231.25" y="576">2&#215;</text>
+<line class="nj-charts-grid" x1="251.875" y1="8" x2="251.875" y2="560"/>
+<text class="nj-charts-tick" x="251.875" y="576">3&#215;</text>
+<line class="nj-charts-grid" x1="272.5" y1="8" x2="272.5" y2="560"/>
+<text class="nj-charts-tick" x="272.5" y="576">4&#215;</text>
+<line class="nj-charts-grid" x1="293.125" y1="8" x2="293.125" y2="560"/>
+<text class="nj-charts-tick" x="293.125" y="576">5&#215;</text>
+<line class="nj-charts-grid" x1="313.75" y1="8" x2="313.75" y2="560"/>
+<text class="nj-charts-tick" x="313.75" y="576">6&#215;</text>
+<line class="nj-charts-grid" x1="334.375" y1="8" x2="334.375" y2="560"/>
+<text class="nj-charts-tick" x="334.375" y="576">7&#215;</text>
+<line class="nj-charts-grid" x1="355" y1="8" x2="355" y2="560"/>
+<text class="nj-charts-tick" x="355" y="576">8&#215;</text>
+<line class="nj-charts-grid" x1="375.625" y1="8" x2="375.625" y2="560"/>
+<text class="nj-charts-tick" x="375.625" y="576">9&#215;</text>
+<line class="nj-charts-grid" x1="396.25" y1="8" x2="396.25" y2="560"/>
+<text class="nj-charts-tick" x="396.25" y="576">10&#215;</text>
+<line class="nj-charts-grid" x1="416.875" y1="8" x2="416.875" y2="560"/>
+<text class="nj-charts-tick" x="416.875" y="576">11&#215;</text>
+<line class="nj-charts-grid" x1="437.5" y1="8" x2="437.5" y2="560"/>
+<text class="nj-charts-tick" x="437.5" y="576">12&#215;</text>
+<line class="nj-charts-grid" x1="458.125" y1="8" x2="458.125" y2="560"/>
+<text class="nj-charts-tick" x="458.125" y="576">13&#215;</text>
+<line class="nj-charts-grid" x1="478.75" y1="8" x2="478.75" y2="560"/>
+<text class="nj-charts-tick" x="478.75" y="576">14&#215;</text>
+<line class="nj-charts-grid" x1="499.375" y1="8" x2="499.375" y2="560"/>
+<text class="nj-charts-tick" x="499.375" y="576">15&#215;</text>
+<line class="nj-charts-grid" x1="520" y1="8" x2="520" y2="560"/>
+<text class="nj-charts-tick" x="520" y="576">16&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="42" text-anchor="end">twitter.json</text>
+<path class="nj-charts-c1" d="M190 30 H263.137 Q267.137 30 267.137 34 V41 Q267.137 45 263.137 45 H190 Z"><title>twitter.json: 3.7&#215;</title></path>
+<text class="nj-charts-val" x="272.137" y="42">3.7&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="66" text-anchor="end">citm_catalog.json</text>
+<path class="nj-charts-c1" d="M190 54 H292.425 Q296.425 54 296.425 58 V65 Q296.425 69 292.425 69 H190 Z"><title>citm_catalog.json: 5.2&#215;</title></path>
+<text class="nj-charts-val" x="301.425" y="66">5.2&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="90" text-anchor="end">canada.json</text>
+<path class="nj-charts-c1" d="M190 78 H269.531 Q273.531 78 273.531 82 V89 Q273.531 93 269.531 93 H190 Z"><title>canada.json: 4.0&#215;</title></path>
+<text class="nj-charts-val" x="278.531" y="90">4.0&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="114" text-anchor="end">canada.json, indented</text>
+<path class="nj-charts-c1" d="M190 102 H339.863 Q343.863 102 343.863 106 V113 Q343.863 117 339.863 117 H190 Z"><title>canada.json, indented: 7.5&#215;</title></path>
+<text class="nj-charts-val" x="348.863" y="114">7.5&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="138" text-anchor="end">citm, ordered_json</text>
+<path class="nj-charts-c1" d="M190 126 H359.25 Q363.25 126 363.25 130 V137 Q363.25 141 359.25 141 H190 Z"><title>citm, ordered_json: 8.4&#215;</title></path>
+<text class="nj-charts-val" x="368.25" y="138">8.4&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="162" text-anchor="end">twitter, std::ifstream</text>
+<path class="nj-charts-c1" d="M190 150 H236.325 Q240.325 150 240.325 154 V161 Q240.325 165 236.325 165 H190 Z"><title>twitter, std::ifstream: 2.4&#215;</title></path>
+<text class="nj-charts-val" x="245.325" y="162">2.4&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="186" text-anchor="end">citm, FILE*</text>
+<path class="nj-charts-c1" d="M190 174 H490.425 Q494.425 174 494.425 178 V185 Q494.425 189 490.425 189 H190 Z"><title>citm, FILE*: 15&#215;</title></path>
+<text class="nj-charts-val" x="499.425" y="186">15&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="210" text-anchor="end">citm, accept()</text>
+<path class="nj-charts-c1" d="M190 198 H466.5 Q470.5 198 470.5 202 V209 Q470.5 213 466.5 213 H190 Z"><title>citm, accept(): 14&#215;</title></path>
+<text class="nj-charts-val" x="475.5" y="210">14&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="266" text-anchor="end">dump() twitter</text>
+<path class="nj-charts-c1" d="M190 254 H331.2 Q335.2 254 335.2 258 V265 Q335.2 269 331.2 269 H190 Z"><title>dump() twitter: 7.0&#215;</title></path>
+<text class="nj-charts-val" x="340.2" y="266">7.0&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="290" text-anchor="end">dump() canada</text>
+<path class="nj-charts-c1" d="M190 278 H248.494 Q252.494 278 252.494 282 V289 Q252.494 293 248.494 293 H190 Z"><title>dump() canada: 3.0&#215;</title></path>
+<text class="nj-charts-val" x="257.494" y="290">3.0&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="314" text-anchor="end">dump(4) citm</text>
+<path class="nj-charts-c1" d="M190 302 H285.206 Q289.206 302 289.206 306 V313 Q289.206 317 285.206 317 H190 Z"><title>dump(4) citm: 4.8&#215;</title></path>
+<text class="nj-charts-val" x="294.206" y="314">4.8&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="338" text-anchor="end">to_cbor() twitter</text>
+<path class="nj-charts-c1" d="M190 326 H277.575 Q281.575 326 281.575 330 V337 Q281.575 341 277.575 341 H190 Z"><title>to_cbor() twitter: 4.4&#215;</title></path>
+<text class="nj-charts-val" x="286.575" y="338">4.4&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="394" text-anchor="end">twitter, memory</text>
+<path class="nj-charts-c1" d="M190 382 H258.6 Q262.6 382 262.6 386 V393 Q262.6 397 258.6 397 H190 Z"><title>twitter, memory: 3.5&#215;</title></path>
+<text class="nj-charts-val" x="267.6" y="394">3.5&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="418" text-anchor="end">twitter, FILE*</text>
+<path class="nj-charts-c1" d="M190 406 H374.1 Q378.1 406 378.1 410 V417 Q378.1 421 374.1 421 H190 Z"><title>twitter, FILE*: 9.1&#215;</title></path>
+<text class="nj-charts-val" x="383.1" y="418">9.1&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="474" text-anchor="end">diff() canada</text>
+<path class="nj-charts-c1" d="M190 462 H398.85 Q402.85 462 402.85 466 V473 Q402.85 477 398.85 477 H190 Z"><title>diff() canada: 10&#215;</title></path>
+<text class="nj-charts-val" x="407.85" y="474">10&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="498" text-anchor="end">iterate canada</text>
+<path class="nj-charts-c1" d="M190 486 H226.425 Q230.425 486 230.425 490 V497 Q230.425 501 226.425 501 H190 Z"><title>iterate canada: 1.96&#215;</title></path>
+<text class="nj-charts-val" x="235.425" y="498">1.96&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="522" text-anchor="end">copy + destroy citm</text>
+<path class="nj-charts-c1" d="M190 510 H208.894 Q212.894 510 212.894 514 V521 Q212.894 525 208.894 525 H190 Z"><title>copy + destroy citm: 1.11&#215;</title></path>
+<text class="nj-charts-val" x="217.894" y="522">1.11&#215;</text>
+<text class="nj-charts-rowlabel nj-charts-tick--r" x="182" y="546" text-anchor="end">== citm</text>
+<path class="nj-charts-c1" d="M190 534 H206.831 Q210.831 534 210.831 538 V545 Q210.831 549 206.831 549 H190 Z"><title>== citm: 1.01&#215;</title></path>
+<text class="nj-charts-val" x="215.831" y="546">1.01&#215;</text>
+<line class="nj-charts-ref" x1="210.625" y1="8" x2="210.625" y2="560"/>
+<line class="nj-charts-zero" x1="190" y1="8" x2="190" y2="560"/>
+<text class="nj-charts-tick" x="355" y="594">speedup over 3.12.0 (3.12.0 = 1&#215;), more is better</text>
+</svg>

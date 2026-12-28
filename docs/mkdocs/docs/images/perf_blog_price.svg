@@ -1,0 +1,104 @@
+<svg class="nj-fig nj-charts nj-charts--blog" viewBox="0 0 600 618" role="img" aria-labelledby="nj-blog-price nj-blog-price-d" xmlns="http://www.w3.org/2000/svg">
+<title id="nj-blog-price">Compile time of two programs with 3.13.0, alone, with a precompiled header and as a module, compared with 3.12.0</title>
+<desc id="nj-blog-price-d">Horizontal bars of the change in compile time against 3.12.0, less is better. Apple clang 21, -O0 (debug), count_numbers, 3.13.0: +40%; Apple clang 21, -O0 (debug), count_numbers, 3.13.0, precompiled header: -27%; Apple clang 21, -O0 (debug), count_numbers, 3.13.0, module: -5%; Apple clang 21, -O0 (debug), server_config, 3.13.0: +36%; Apple clang 21, -O0 (debug), server_config, 3.13.0, precompiled header: -21%; Apple clang 21, -O0 (debug), server_config, 3.13.0, module: +1%; Apple clang 21, -O2, count_numbers, 3.13.0: +50%; Apple clang 21, -O2, count_numbers, 3.13.0, precompiled header: +4%; Apple clang 21, -O2, count_numbers, 3.13.0, module: +18%; Apple clang 21, -O2, server_config, 3.13.0: +44%; Apple clang 21, -O2, server_config, 3.13.0, precompiled header: +11%; Apple clang 21, -O2, server_config, 3.13.0, module: +27%; G&#8203;CC 16, -O0 (debug), count_numbers, 3.13.0: +72%; G&#8203;CC 16, -O0 (debug), count_numbers, 3.13.0, precompiled header: +8%; G&#8203;CC 16, -O0 (debug), count_numbers, 3.13.0, module: +10%; G&#8203;CC 16, -O0 (debug), server_config, 3.13.0: +52%; G&#8203;CC 16, -O0 (debug), server_config, 3.13.0, precompiled header: +11%; G&#8203;CC 16, -O0 (debug), server_config, 3.13.0, module: +13%; G&#8203;CC 16, -O2, count_numbers, 3.13.0: +62%; G&#8203;CC 16, -O2, count_numbers, 3.13.0, precompiled header: +26%; G&#8203;CC 16, -O2, count_numbers, 3.13.0, module: +24%; G&#8203;CC 16, -O2, server_config, 3.13.0: +55%; G&#8203;CC 16, -O2, server_config, 3.13.0, precompiled header: +29%; G&#8203;CC 16, -O2, server_config, 3.13.0, module: +33%.</desc>
+<rect class="nj-charts-c2" x="8" y="6" width="12" height="12" rx="3"/>
+<text class="nj-charts-leg" x="26" y="16.5">3.13.0</text>
+<rect class="nj-charts-c1" x="97.2" y="6" width="12" height="12" rx="3"/>
+<text class="nj-charts-leg" x="115.2" y="16.5">3.13.0, precompiled header</text>
+<rect class="nj-charts-c3" x="350.4" y="6" width="12" height="12" rx="3"/>
+<text class="nj-charts-leg" x="368.4" y="16.5">3.13.0, module</text>
+<text class="nj-charts-tick" x="296.429" y="46">as fast as 3.12.0</text>
+<text class="nj-charts-panel" x="8" y="68">Apple clang 21, -O0 (debug)</text>
+<line class="nj-charts-grid" x1="179.286" y1="74" x2="179.286" y2="170"/>
+<line class="nj-charts-grid" x1="237.857" y1="74" x2="237.857" y2="170"/>
+<line class="nj-charts-grid" x1="355" y1="74" x2="355" y2="170"/>
+<line class="nj-charts-grid" x1="413.571" y1="74" x2="413.571" y2="170"/>
+<line class="nj-charts-grid" x1="472.143" y1="74" x2="472.143" y2="170"/>
+<line class="nj-charts-grid" x1="530.714" y1="74" x2="530.714" y2="170"/>
+<text class="nj-charts-rowlabel nj-charts-code" x="142" y="101" text-anchor="end">count_numbers</text>
+<path class="nj-charts-c2" d="M296.429 78 H409.571 Q413.571 78 413.571 82 V85 Q413.571 89 409.571 89 H296.429 Z"><title>count_numbers, Apple clang 21, -O0 (debug), 3.13.0: 1,154 ms against 826 ms with 3.12.0 (+40%)</title></path>
+<text class="nj-charts-val" x="418.571" y="87.5">+40%</text>
+<path class="nj-charts-c1" d="M296.429 92 H221.357 Q217.357 92 217.357 96 V99 Q217.357 103 221.357 103 H296.429 Z"><title>count_numbers, Apple clang 21, -O0 (debug), 3.13.0, precompiled header: 603 ms against 826 ms with 3.12.0 (&#8722;27%)</title></path>
+<text class="nj-charts-val" x="212.357" y="101.5" text-anchor="end">&#8722;27%</text>
+<path class="nj-charts-c3" d="M296.429 106 H285.786 Q281.786 106 281.786 110 V113 Q281.786 117 285.786 117 H296.429 Z"><title>count_numbers, Apple clang 21, -O0 (debug), 3.13.0, module: 784 ms against 826 ms with 3.12.0 (&#8722;5%)</title></path>
+<text class="nj-charts-val" x="276.786" y="115.5" text-anchor="end">&#8722;5%</text>
+<text class="nj-charts-rowlabel nj-charts-code" x="142" y="150" text-anchor="end">server_config</text>
+<path class="nj-charts-c2" d="M296.429 127 H397.857 Q401.857 127 401.857 131 V134 Q401.857 138 397.857 138 H296.429 Z"><title>server_config, Apple clang 21, -O0 (debug), 3.13.0: 1,276 ms against 941 ms with 3.12.0 (+36%)</title></path>
+<text class="nj-charts-val" x="406.857" y="136.5">+36%</text>
+<path class="nj-charts-c1" d="M296.429 141 H238.929 Q234.929 141 234.929 145 V148 Q234.929 152 238.929 152 H296.429 Z"><title>server_config, Apple clang 21, -O0 (debug), 3.13.0, precompiled header: 740 ms against 941 ms with 3.12.0 (&#8722;21%)</title></path>
+<text class="nj-charts-val" x="229.929" y="150.5" text-anchor="end">&#8722;21%</text>
+<path class="nj-charts-c3" d="M296.429 155 H296.429 Q299.357 155 299.357 157.929 V163.071 Q299.357 166 296.429 166 H296.429 Z"><title>server_config, Apple clang 21, -O0 (debug), 3.13.0, module: 948 ms against 941 ms with 3.12.0 (+1%)</title></path>
+<text class="nj-charts-val" x="304.357" y="164.5">+1%</text>
+<text class="nj-charts-panel" x="8" y="198">Apple clang 21, -O2</text>
+<line class="nj-charts-grid" x1="179.286" y1="204" x2="179.286" y2="300"/>
+<line class="nj-charts-grid" x1="237.857" y1="204" x2="237.857" y2="300"/>
+<line class="nj-charts-grid" x1="355" y1="204" x2="355" y2="300"/>
+<line class="nj-charts-grid" x1="413.571" y1="204" x2="413.571" y2="300"/>
+<line class="nj-charts-grid" x1="472.143" y1="204" x2="472.143" y2="300"/>
+<line class="nj-charts-grid" x1="530.714" y1="204" x2="530.714" y2="300"/>
+<text class="nj-charts-rowlabel nj-charts-code" x="142" y="231" text-anchor="end">count_numbers</text>
+<path class="nj-charts-c2" d="M296.429 208 H438.857 Q442.857 208 442.857 212 V215 Q442.857 219 438.857 219 H296.429 Z"><title>count_numbers, Apple clang 21, -O2, 3.13.0: 1,853 ms against 1,236 ms with 3.12.0 (+50%)</title></path>
+<text class="nj-charts-val" x="447.857" y="217.5">+50%</text>
+<path class="nj-charts-c1" d="M296.429 222 H304.143 Q308.143 222 308.143 226 V229 Q308.143 233 304.143 233 H296.429 Z"><title>count_numbers, Apple clang 21, -O2, 3.13.0, precompiled header: 1,289 ms against 1,236 ms with 3.12.0 (+4%)</title></path>
+<text class="nj-charts-val" x="313.143" y="231.5">+4%</text>
+<path class="nj-charts-c3" d="M296.429 236 H345.143 Q349.143 236 349.143 240 V243 Q349.143 247 345.143 247 H296.429 Z"><title>count_numbers, Apple clang 21, -O2, 3.13.0, module: 1,454 ms against 1,236 ms with 3.12.0 (+18%)</title></path>
+<text class="nj-charts-val" x="354.143" y="245.5">+18%</text>
+<text class="nj-charts-rowlabel nj-charts-code" x="142" y="280" text-anchor="end">server_config</text>
+<path class="nj-charts-c2" d="M296.429 257 H421.286 Q425.286 257 425.286 261 V264 Q425.286 268 421.286 268 H296.429 Z"><title>server_config, Apple clang 21, -O2, 3.13.0: 2,184 ms against 1,516 ms with 3.12.0 (+44%)</title></path>
+<text class="nj-charts-val" x="430.286" y="266.5">+44%</text>
+<path class="nj-charts-c1" d="M296.429 271 H324.643 Q328.643 271 328.643 275 V278 Q328.643 282 324.643 282 H296.429 Z"><title>server_config, Apple clang 21, -O2, 3.13.0, precompiled header: 1,690 ms against 1,516 ms with 3.12.0 (+11%)</title></path>
+<text class="nj-charts-val" x="333.643" y="280.5">+11%</text>
+<path class="nj-charts-c3" d="M296.429 285 H371.5 Q375.5 285 375.5 289 V292 Q375.5 296 371.5 296 H296.429 Z"><title>server_config, Apple clang 21, -O2, 3.13.0, module: 1,920 ms against 1,516 ms with 3.12.0 (+27%)</title></path>
+<text class="nj-charts-val" x="380.5" y="294.5">+27%</text>
+<text class="nj-charts-panel" x="8" y="328">G&#8203;CC 16, -O0 (debug)</text>
+<line class="nj-charts-grid" x1="179.286" y1="334" x2="179.286" y2="430"/>
+<line class="nj-charts-grid" x1="237.857" y1="334" x2="237.857" y2="430"/>
+<line class="nj-charts-grid" x1="355" y1="334" x2="355" y2="430"/>
+<line class="nj-charts-grid" x1="413.571" y1="334" x2="413.571" y2="430"/>
+<line class="nj-charts-grid" x1="472.143" y1="334" x2="472.143" y2="430"/>
+<line class="nj-charts-grid" x1="530.714" y1="334" x2="530.714" y2="430"/>
+<text class="nj-charts-rowlabel nj-charts-code" x="142" y="361" text-anchor="end">count_numbers</text>
+<path class="nj-charts-c2" d="M296.429 338 H503.286 Q507.286 338 507.286 342 V345 Q507.286 349 503.286 349 H296.429 Z"><title>count_numbers, G&#8203;CC 16, -O0 (debug), 3.13.0: 2,200 ms against 1,278 ms with 3.12.0 (+72%)</title></path>
+<text class="nj-charts-val" x="512.286" y="347.5">+72%</text>
+<path class="nj-charts-c1" d="M296.429 352 H315.857 Q319.857 352 319.857 356 V359 Q319.857 363 315.857 363 H296.429 Z"><title>count_numbers, G&#8203;CC 16, -O0 (debug), 3.13.0, precompiled header: 1,386 ms against 1,278 ms with 3.12.0 (+8%)</title></path>
+<text class="nj-charts-val" x="324.857" y="361.5">+8%</text>
+<path class="nj-charts-c3" d="M296.429 366 H321.714 Q325.714 366 325.714 370 V373 Q325.714 377 321.714 377 H296.429 Z"><title>count_numbers, G&#8203;CC 16, -O0 (debug), 3.13.0, module: 1,402 ms against 1,278 ms with 3.12.0 (+10%)</title></path>
+<text class="nj-charts-val" x="330.714" y="375.5">+10%</text>
+<text class="nj-charts-rowlabel nj-charts-code" x="142" y="410" text-anchor="end">server_config</text>
+<path class="nj-charts-c2" d="M296.429 387 H444.714 Q448.714 387 448.714 391 V394 Q448.714 398 444.714 398 H296.429 Z"><title>server_config, G&#8203;CC 16, -O0 (debug), 3.13.0: 2,518 ms against 1,655 ms with 3.12.0 (+52%)</title></path>
+<text class="nj-charts-val" x="453.714" y="396.5">+52%</text>
+<path class="nj-charts-c1" d="M296.429 401 H324.643 Q328.643 401 328.643 405 V408 Q328.643 412 324.643 412 H296.429 Z"><title>server_config, G&#8203;CC 16, -O0 (debug), 3.13.0, precompiled header: 1,832 ms against 1,655 ms with 3.12.0 (+11%)</title></path>
+<text class="nj-charts-val" x="333.643" y="410.5">+11%</text>
+<path class="nj-charts-c3" d="M296.429 415 H330.5 Q334.5 415 334.5 419 V422 Q334.5 426 330.5 426 H296.429 Z"><title>server_config, G&#8203;CC 16, -O0 (debug), 3.13.0, module: 1,878 ms against 1,655 ms with 3.12.0 (+13%)</title></path>
+<text class="nj-charts-val" x="339.5" y="424.5">+13%</text>
+<text class="nj-charts-panel" x="8" y="458">G&#8203;CC 16, -O2</text>
+<line class="nj-charts-grid" x1="179.286" y1="464" x2="179.286" y2="560"/>
+<line class="nj-charts-grid" x1="237.857" y1="464" x2="237.857" y2="560"/>
+<line class="nj-charts-grid" x1="355" y1="464" x2="355" y2="560"/>
+<line class="nj-charts-grid" x1="413.571" y1="464" x2="413.571" y2="560"/>
+<line class="nj-charts-grid" x1="472.143" y1="464" x2="472.143" y2="560"/>
+<line class="nj-charts-grid" x1="530.714" y1="464" x2="530.714" y2="560"/>
+<text class="nj-charts-rowlabel nj-charts-code" x="142" y="491" text-anchor="end">count_numbers</text>
+<path class="nj-charts-c2" d="M296.429 468 H474 Q478 468 478 472 V475 Q478 479 474 479 H296.429 Z"><title>count_numbers, G&#8203;CC 16, -O2, 3.13.0: 3,419 ms against 2,108 ms with 3.12.0 (+62%)</title></path>
+<text class="nj-charts-val" x="483" y="477.5">+62%</text>
+<path class="nj-charts-c1" d="M296.429 482 H368.571 Q372.571 482 372.571 486 V489 Q372.571 493 368.571 493 H296.429 Z"><title>count_numbers, G&#8203;CC 16, -O2, 3.13.0, precompiled header: 2,654 ms against 2,108 ms with 3.12.0 (+26%)</title></path>
+<text class="nj-charts-val" x="377.571" y="491.5">+26%</text>
+<path class="nj-charts-c3" d="M296.429 496 H362.714 Q366.714 496 366.714 500 V503 Q366.714 507 362.714 507 H296.429 Z"><title>count_numbers, G&#8203;CC 16, -O2, 3.13.0, module: 2,620 ms against 2,108 ms with 3.12.0 (+24%)</title></path>
+<text class="nj-charts-val" x="371.714" y="505.5">+24%</text>
+<text class="nj-charts-rowlabel nj-charts-code" x="142" y="540" text-anchor="end">server_config</text>
+<path class="nj-charts-c2" d="M296.429 517 H453.5 Q457.5 517 457.5 521 V524 Q457.5 528 453.5 528 H296.429 Z"><title>server_config, G&#8203;CC 16, -O2, 3.13.0: 4,302 ms against 2,775 ms with 3.12.0 (+55%)</title></path>
+<text class="nj-charts-val" x="462.5" y="526.5">+55%</text>
+<path class="nj-charts-c1" d="M296.429 531 H377.357 Q381.357 531 381.357 535 V538 Q381.357 542 377.357 542 H296.429 Z"><title>server_config, G&#8203;CC 16, -O2, 3.13.0, precompiled header: 3,583 ms against 2,775 ms with 3.12.0 (+29%)</title></path>
+<text class="nj-charts-val" x="386.357" y="540.5">+29%</text>
+<path class="nj-charts-c3" d="M296.429 545 H389.071 Q393.071 545 393.071 549 V552 Q393.071 556 389.071 556 H296.429 Z"><title>server_config, G&#8203;CC 16, -O2, 3.13.0, module: 3,677 ms against 2,775 ms with 3.12.0 (+33%)</title></path>
+<text class="nj-charts-val" x="398.071" y="554.5">+33%</text>
+<line class="nj-charts-ref" x1="296.429" y1="52" x2="296.429" y2="574"/>
+<text class="nj-charts-tick" x="179.286" y="590">&#8722;40%</text>
+<text class="nj-charts-tick" x="237.857" y="590">&#8722;20%</text>
+<text class="nj-charts-tick" x="296.429" y="590">0</text>
+<text class="nj-charts-tick" x="355" y="590">+20%</text>
+<text class="nj-charts-tick" x="413.571" y="590">+40%</text>
+<text class="nj-charts-tick" x="472.143" y="590">+60%</text>
+<text class="nj-charts-tick" x="530.714" y="590">+80%</text>
+<text class="nj-charts-tick" x="355" y="608">compile time compared with 3.12.0, less is better</text>
+</svg>

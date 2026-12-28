@@ -47,7 +47,7 @@ No-throw guarantee: this function never throws exceptions.
 
     If the source text repeats a key, this resolves to the *first* member with it, not to the last one that
     [`materialize()`](materialize.md) and `parse()` keep. See the [Notes on duplicate keys](operator[].md#notes) of
-    `operator[]` and [Duplicate keys](../../features/json_view.md#duplicate-keys) for the reasons and for how to get
+    `operator[]` and [Duplicate keys](../../features/json_view/differences.md#duplicate-keys) for the reasons and for how to get
     the last value.
 
 Overload 1 always returns `#!cpp false` when the value is not an object — including a [discarded](is_discarded.md)
@@ -62,10 +62,9 @@ view.
 
 !!! info "Overload 2 never throws"
 
-    Unlike [`BasicJsonType::contains(const json_pointer&)`](../basic_json/contains.md), which can throw for certain
-    malformed pointers (for instance an empty array-index reference token), overload 2 never throws: a missing key,
-    an out-of-range or malformed array index, a `#!cpp "-"` index, or a reference token used on a primitive all
-    simply make it return `#!cpp false`.
+    Like [`BasicJsonType::contains(const json_pointer&)`](../basic_json/contains.md), overload 2 never throws: a
+    missing key, an out-of-range or malformed array index, a `#!cpp "-"` index, or a reference token used on a
+    primitive all simply make it return `#!cpp false`.
 
 ## Examples
 

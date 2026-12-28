@@ -104,6 +104,8 @@ nav:
           - 'v2.0.0': home/releases/v2.0.0.md
           - 'v1.1.0': home/releases/v1.1.0.md
           - 'v1.0.0': home/releases/v1.0.0.md
+      - Blog:
+          - 'How 3.13.0 got faster': home/blog/how_3_13_0_got_faster.md
       - home/design_goals.md
       - home/architecture.md
       - home/customers.md
@@ -145,6 +147,7 @@ nav:
           - features/parsing/index.md
           - features/parsing/error_recovery.md
           - features/parsing/json_lines.md
+          - features/parsing/json_variants.md
           - features/parsing/large_and_partial_input.md
           - features/parsing/parse_exceptions.md
           - features/parsing/parser_callbacks.md
@@ -159,7 +162,14 @@ nav:
           - features/types/index.md
           - features/types/number_handling.md
           - features/types/template_parameters.md
-      - features/json_view.md
+      - Zero-copy views:
+          - features/json_view/index.md
+          - features/json_view/lifetime.md
+          - features/json_view/differences.md
+          - features/json_view/reading.md
+          - features/json_view/generic_code.md
+          - features/json_view/editing.md
+          - features/json_view/images.md
   - Integration:
       - integration/index.md
       - integration/migration_guide.md
@@ -446,10 +456,12 @@ nav:
           - 'JSON_NO_SIMD': api/macros/json_no_simd.md
           - 'JSON_NO_THREAD_LOCAL': api/macros/json_no_thread_local.md
           - 'JSON_PRECISE_STREAM_POSITION': api/macros/json_precise_stream_position.md
+          - 'JSON_RECURSION_DEPTH_LIMIT': api/macros/json_recursion_depth_limit.md
           - 'JSON_SKIP_LIBRARY_VERSION_CHECK': api/macros/json_skip_library_version_check.md
           - 'JSON_SKIP_UNSUPPORTED_COMPILER_CHECK': api/macros/json_skip_unsupported_compiler_check.md
           - 'JSON_STRICT_BINARY_UTF8': api/macros/json_strict_binary_utf8.md
           - 'JSON_STRICT_NUL_HANDLING': api/macros/json_strict_nul_handling.md
+          - 'JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE': api/macros/json_ubjson_valueless_elements_per_byte.md
           - 'JSON_USE_GLOBAL_UDLS': api/macros/json_use_global_udls.md
           - 'JSON_USE_IMPLICIT_CONVERSIONS': api/macros/json_use_implicit_conversions.md
           - 'JSON_USE_LEGACY_DISCARDED_VALUE_COMPARISON': api/macros/json_use_legacy_discarded_value_comparison.md
@@ -611,6 +623,7 @@ plugins:
         Home:
           - index.md
           - home/*.md
+          - home/blog/*.md
         Features:
           - features/*.md
           - features/binary_formats/*.md

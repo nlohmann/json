@@ -104,7 +104,8 @@ index beyond 0 already filled with the null values before the index.
    Also throws what 1. throws for `value`.
 3. Throws `type_error.305` if `array` is not an array — the same message `operator[]` throws for a numeric argument
    on such a value. Throws [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) if `idx` is
-   negative, or if `#!cpp idx >= array.size()`. Also throws what 1. throws for `value`.
+   negative, cannot be represented as `#!cpp std::size_t`, or if `#!cpp idx >= array.size()`. Also throws what 1.
+   throws for `value`.
 4. Throws what [`at`](../basic_json_view/at.md) throws (overload 3) for resolving `ptr`'s parent, except that a
    missing object member or an array index equal to the array's size at the very last reference token is not an
    error there (it becomes a new member or an appended element) instead of
@@ -135,8 +136,12 @@ document") if `target`/`object`/`array` is a [discarded](../basic_json_view/is_d
    [`root()`](root.md), and then switches to links) — see [Notes](#notes). Once the parent has links, `target` is
    replaced in constant time: setting every element of a large array one after the other is linear overall. To avoid
    the lookup altogether, use 3. (or 2. for an object), which know the parent.
-2. Linear in the number of members of `object`, to find an existing member with `key`, plus the complexity of 1. for
-   `value`.
+2. Linear in the number of members of `object`, to find an existing member with `key` and check for later duplicates,
+   plus the complexity of 1. for `value`. Objects with 128 or more members get a hash index of their keys while
+   parsing (see [`at`](../basic_json_view/at.md#complexity)): while `object` still uses its parsed layout, looking up
+   `key` takes constant time on average, so a missing `key` is found in constant time on average and an existing `key`
+   scans only the members after the first match for duplicates (note that appending a member switches `object` to links,
+   see [Notes](#notes)).
 3. Constant, plus the complexity of 1. for `value`.
 4. Linear in the number of reference tokens of `ptr` and, for each token, in the number of members of the object at
    that level or the index into the array (as [`at`](../basic_json_view/at.md)), plus the complexity of 2. or 3. for
@@ -164,7 +169,9 @@ general.
 The same switch happens, for the same reason, when overload 1. replaces a multi-node array/object value with a
 scalar: the *parent's* element sequence is what has to switch to links, not `target` itself, because the parent
 originally stepped over `target`'s whole subtree by its node count, which no longer applies once `target` is a
-one-node scalar.
+one-node scalar. This also holds when `target` is no longer part of the document (an edit erased or replaced it, or
+a value that contains it): if the container that `target` was in still uses its parsed layout, it switches to links
+(otherwise nothing steps over `target` any more), and only the dropped values change.
 
 ## Examples
 
@@ -195,7 +202,7 @@ one-node scalar.
 - [`basic_json_view::dump`](../basic_json_view/dump.md) - serialize the document, keeping an untouched number's
   spelling with `#!cpp number_format::source`
 - [Edits](index.md#edits) - what an edit guarantees, for every overload
-- [Editing a document](../../features/json_view.md#editing-a-document) - why editable documents keep the source
+- [Editing a document](../../features/json_view/editing.md) - why editable documents keep the source
   text's order and number spelling
 
 ## Version history

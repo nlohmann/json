@@ -46,6 +46,17 @@ using json_view_test::has_duplicate_keys;
 
 #ifdef JSON_HAS_CPP_17
     #include <string_view>
+    #if defined(__has_include)
+        #if __has_include(<memory_resource>)
+            #include <memory_resource>
+        #endif
+    #endif
+#endif
+
+#if defined(JSON_HAS_CPP_20) && defined(__has_include)
+    #if __has_include(<ranges>)
+        #include <ranges>
+    #endif
 #endif
 
 namespace
@@ -535,6 +546,33 @@ TEST_CASE("json_view")
             CHECK_THROWS_AS(from_null = json_document::parse(static_cast<std::FILE*>(nullptr)), json::parse_error&);
         }
 
+        // a regular file is read in one block, from its position to its end
+        std::FILE* tail_file = std::tmpfile(); // NOLINT(cppcoreguidelines-owning-memory)
+        if (tail_file != nullptr)
+        {
+            const std::string prefix = "garbage ";
+            CHECK(std::fwrite(prefix.data(), 1, prefix.size(), tail_file) == prefix.size());
+            CHECK(std::fwrite(text.data(), 1, text.size(), tail_file) == text.size());
+            CHECK(std::fseek(tail_file, static_cast<long>(prefix.size()), SEEK_SET) == 0);
+#if defined(_WIN32) || defined(__unix__) || defined(__APPLE__)
+            CHECK(nlohmann::detail::view::file_rest(tail_file) == text.size());
+#endif
+            const json_document from_tail = json_document::parse(tail_file);
+            CHECK(from_tail.source() == text);
+            CHECK(from_tail.root().materialize() == json::parse(text));
+            CHECK(nlohmann::detail::view::file_rest(tail_file) == 0);
+            CHECK(std::fclose(tail_file) == 0); // NOLINT(cppcoreguidelines-owning-memory)
+        }
+
+        // a stream is read from its position to its end as well, in one block
+        // when its buffer knows how much is left
+        std::istringstream tail_stream("garbage " + text);
+        tail_stream.seekg(8);
+        const json_document from_tail_stream = json_document::parse(tail_stream);
+        CHECK(from_tail_stream.source() == text);
+        CHECK(from_tail_stream.root().materialize() == json::parse(text));
+        CHECK(tail_stream.eof());
+
         // a stream without a buffer is an empty input
         std::istream no_buffer(nullptr);
         CHECK(json_document::parse(no_buffer, false).is_discarded());
@@ -921,6 +959,32 @@ void check_access(const ordered_json_view& v, const ordered_json& j)
     }
 }
 } // namespace
+
+TEST_CASE("json_view primitive item keys (#6194)")
+{
+    for (const char* text :
+            {"42", "-1", "1.5", "true", "false", "\"hello\"", "null", "[]", "{}", "[1,2]", "{\"a\":1}"
+            })
+    {
+        CAPTURE(text)
+        const auto d = json_document::parse(text);
+        const auto j = json::parse(text);
+        auto expected = j.items().begin();
+        std::size_t count = 0;
+        for (const auto item : d.root().items())
+        {
+            CHECK(item.key() == expected.key());
+            CHECK(item.value().materialize() == expected.value());
+            ++expected;
+            ++count;
+        }
+        CHECK(count == j.size());
+        CHECK(expected == j.items().end());
+    }
+    auto d = nlohmann::json_editable_document::parse("null");
+    d.set(d.root(), 42);
+    CHECK((*d.root().items().begin()).key().empty());
+}
 
 TEST_CASE("json_view element access and iteration")
 {
@@ -1445,6 +1509,27 @@ void from_json(const json& j, defaults& d)
 }
 } // namespace
 
+TEST_CASE("json_view mutable C-string defaults (#6196)")
+{
+    char buffer[] = "fallback"; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    // Keep the pointee mutable to exercise the char* default overload.
+    char* const fallback = buffer; // NOLINT(misc-const-correctness)
+    const auto d = json_document::parse(R"({"x":"value","n":42})");
+    const auto v = d.root();
+    CHECK(v.value("x", fallback) == "value");
+    CHECK(v.value("missing", fallback) == "fallback");
+    CHECK(v.value(json::json_pointer("/x"), fallback) == "value");
+    CHECK(v.value(json::json_pointer("/missing"), fallback) == "fallback");
+    CHECK(v.value("x", buffer) == "value");
+    CHECK(v.value("missing", static_cast<const char*>(fallback)) == "fallback");
+#if !defined(JSON_NOEXCEPTION)
+    CHECK_THROWS_WITH_AS(v.value("n", fallback),
+                         json_view_test::message("type_error.302", "/n", 17, 19, "type must be string, but is number").c_str(), json::type_error&);
+    CHECK_THROWS_WITH_AS(v.value(json::json_pointer("/n"), fallback),
+                         json_view_test::message("type_error.302", "/n", 17, 19, "type must be string, but is number").c_str(), json::type_error&);
+#endif
+}
+
 TEST_CASE("json_view values")
 {
     SECTION("generated documents")
@@ -1676,6 +1761,71 @@ void check_boolean_get_parity()
 }
 } // namespace
 
+TEST_CASE("json_view cv-qualified conversions (#6193)")
+{
+    const auto number = json_document::parse("42");
+    const auto boolean = json_document::parse("true");
+    CHECK(boolean.root().get<const bool>());
+    CHECK(number.root().get<const int>() == 42);
+    CHECK(number.root().get<volatile int>() == 42);
+    CHECK(number.root().get<const json_view>().get<int>() == 42);
+#if !defined(JSON_NOEXCEPTION)
+    const auto number_error = json_view_test::exception_of_call([&] { number.root().get<bool>(); });
+    const auto boolean_error = json_view_test::exception_of_call([&] { boolean.root().get<json::number_integer_t>(); });
+    CHECK_THROWS_WITH_AS(number.root().get<const bool>(),
+                         number_error.c_str(), json::type_error&);
+    CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_integer_t>(),
+                         boolean_error.c_str(), json::type_error&);
+    CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_unsigned_t>(),
+                         boolean_error.c_str(), json::type_error&);
+    CHECK_THROWS_WITH_AS(boolean.root().get<const json::number_float_t>(),
+                         boolean_error.c_str(), json::type_error&);
+#endif
+    const auto text = json_document::parse("\"a string longer than small string storage\"");
+    const auto view = text.root().get<const json_view::string_view_t>();
+    CHECK(view.data() == text.root().get_string().data());
+    CHECK(view == text.root().get_string());
+    CHECK(text.root().get<const std::string>() == std::string(view.data(), view.size()));
+}
+
+TEST_CASE("json_view get_to() of a string (#6027)")
+{
+    std::string target(1024, 'x');
+    const std::vector<std::string> values =
+    {
+        "", "short", std::string(512, 'a'), "line\nwith\t\"escapes\"",
+        std::string("embedded\0null", 13), "\xc3\xa9\xf0\x9f\x98\x80",
+        std::string(2048, 'b')
+    };
+    for (const auto& expected : values)
+    {
+        const auto document = json_document::parse(json(expected).dump());
+        CHECK(&document.root().get_to(target) == &target);
+        CHECK(target == expected);
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    const auto document = json_document::parse(R"({"x":false})");
+    target = "unchanged";
+    CHECK_THROWS_WITH_AS(document.root()["x"].get_to(target),
+                         json_view_test::message("type_error.302", "/x", 5, 10, "type must be string, but is boolean").c_str(), json::type_error&);
+    CHECK(target == "unchanged");
+#endif
+
+#if defined(__cpp_lib_memory_resource)
+    SECTION("polymorphic allocator")
+    {
+        const std::string expected(512, 'p');
+        const auto pmr_document = json_document::parse(json(expected).dump());
+        std::pmr::string pmr_target(1024, 'x');
+        const auto* storage = pmr_target.data();
+        CHECK(&pmr_document.root().get_to(pmr_target) == &pmr_target);
+        CHECK(pmr_target == expected.c_str());
+        CHECK(pmr_target.data() == storage);
+    }
+#endif
+}
+
 TEST_CASE("json_view get<T>() of a boolean (#5988)")
 {
     check_boolean_get_parity<bool>();
@@ -1711,6 +1861,33 @@ TEST_CASE("json_view get<T>() of a boolean (#5988)")
         CHECK_THROWS_AS(static_cast<void>(o.root().value("b", 0.0)), json::type_error&);
         CHECK(o.root().value("b", 0) == 1);
     }
+#endif
+}
+
+TEST_CASE("json_view items iterator construction (#6195)")
+{
+    using items_type = decltype(std::declval<json_view>().items());
+    using iterator = decltype(std::declval<items_type>().begin());
+    iterator first;
+    iterator second;
+    CHECK(first == second);
+    const auto d = json_document::parse("[1,2,3]");
+    const auto items = d.root().items();
+    first = items.begin();
+    second = first;
+    ++first;
+    CHECK((*second).key() == "0");
+    CHECK((*first).key() == "1");
+    CHECK(first != second);
+#if defined(__cpp_lib_ranges) && __cpp_lib_ranges >= 201911L
+    static_assert(std::ranges::forward_range<items_type>, "items() must be a forward range");
+    CHECK(std::ranges::distance(items) == 3);
+    std::vector<int> values;
+    std::ranges::transform(items, std::back_inserter(values), [](const json_view::item & item)
+    {
+        return item.value().get<int>();
+    });
+    CHECK(std::ranges::equal(values, std::array<int, 3> {{1, 2, 3}}));
 #endif
 }
 
@@ -1789,6 +1966,78 @@ TEST_CASE("json_view JSON pointers")
             });
             CHECK(v.contains(p) == (contains_error.empty() && j.contains(p)));
             CHECK(exception_of([&] { static_cast<void>(v.value(p, 5)); }) == exception_of([&] { static_cast<void>(j.value(p, 5)); }));
+        }
+    }
+#endif
+}
+
+TEST_CASE("json_view nested C arrays (#6197)")
+{
+    const json_document d = json_document::parse("[[[1,2],[3,4]],[[5,6],[7,8]],[[9,10]]]");
+    int values[2][2][2] = {}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    d.root().get_to(values);
+    int expected = 0;
+    for (const auto& plane : values)
+    {
+        for (const auto& row : plane)
+        {
+            for (const int value : row)
+            {
+                CHECK(value == ++expected);
+            }
+        }
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    struct conversion_case
+    {
+        const char* text;
+        const char* path;
+        std::size_t start;
+        std::size_t end;
+        const char* message;
+        bool out_of_range;
+        std::array<int, 4> expected;
+    };
+    const std::array<conversion_case, 8> cases =
+    {
+        {
+            {"[]", "", 0, 2, "array index 0 is out of range", true, {{-1, -1, -1, -1}}},
+            {"[[1,2]]", "", 0, 7, "array index 1 is out of range", true, {{1, 2, -1, -1}}},
+            {"[[1],[2,3]]", "/0", 1, 4, "array index 1 is out of range", true, {{1, -1, -1, -1}}},
+            {"[[1,2],[]]", "/1", 7, 9, "array index 0 is out of range", true, {{1, 2, -1, -1}}},
+            {"42", "", 0, 2, "cannot use at() with number", false, {{-1, -1, -1, -1}}},
+            {"{}", "", 0, 2, "cannot use at() with object", false, {{-1, -1, -1, -1}}},
+            {"[1]", "/0", 1, 2, "cannot use at() with number", false, {{-1, -1, -1, -1}}},
+            {"[[1,2],false]", "/1", 7, 12, "cannot use at() with boolean", false, {{1, 2, -1, -1}}},
+        }
+    };
+    for (const auto& c : cases)
+    {
+        CAPTURE(c.text)
+        const json j = json::parse(c.text);
+        const json_document doc = json_document::parse(c.text);
+        int dom[2][2] = {{-1, -1}, {-1, -1}}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+        int view[2][2] = {{-1, -1}, {-1, -1}}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+        const std::string error = json_view_test::message(c.out_of_range ? "out_of_range.401" : "type_error.304",
+                                  c.path, c.start, c.end, c.message);
+        if (c.out_of_range)
+        {
+            CHECK_THROWS_WITH_AS(j.get_to(dom), error.c_str(), json::out_of_range&);
+            CHECK_THROWS_WITH_AS(doc.root().get_to(view), error.c_str(), json::out_of_range&);
+        }
+        else
+        {
+            CHECK_THROWS_WITH_AS(j.get_to(dom), error.c_str(), json::type_error&);
+            CHECK_THROWS_WITH_AS(doc.root().get_to(view), error.c_str(), json::type_error&);
+        }
+        for (std::size_t row = 0; row < 2; ++row)
+        {
+            for (std::size_t col = 0; col < 2; ++col)
+            {
+                CHECK(dom[row][col] == c.expected[(row * 2) + col]);
+                CHECK(view[row][col] == c.expected[(row * 2) + col]);
+            }
         }
     }
 #endif

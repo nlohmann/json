@@ -176,7 +176,7 @@ See [full documentation of `JSON_NO_IO`](../api/macros/json_no_io.md).
 
 ## `JSON_NO_SIMD`
 
-When defined, the library uses only portable code instead of vector instructions (SSE2, SSSE3, NEON) for scanning
+When defined, the library uses only portable code instead of vector instructions (SSE2, SSSE3, AVX2, NEON) for scanning
 strings and writing floating-point numbers. Results are the same either way. It is not defined by default.
 
 See [full documentation of `JSON_NO_SIMD`](../api/macros/json_no_simd.md).
@@ -197,6 +197,16 @@ also consuming the character that terminates a number. The default value is `0`,
 this is planned to become the default in version 4.0.0.
 
 See [full documentation of `JSON_PRECISE_STREAM_POSITION`](../api/macros/json_precise_stream_position.md).
+
+## `JSON_RECURSION_DEPTH_LIMIT`
+
+Sets the number of nesting levels that the operations walking a value (copying, comparing, serializing, hashing,
+merging, diffing, converting, destroying, and the binary writers) recurse into on the call stack before they continue
+with an explicit stack on the heap. The default is `128`; allowed are the integers from `0` to `254`. Lower it for
+threads with small stacks, raise it to trade stack for speed. Results are the same for every setting; the value must be
+the same in all translation units of a program.
+
+See [full documentation of `JSON_RECURSION_DEPTH_LIMIT`](../api/macros/json_recursion_depth_limit.md).
 
 ## `JSON_SKIP_LIBRARY_VERSION_CHECK`
 
@@ -250,6 +260,16 @@ See [full documentation of `JSON_THROW_USER(exception)`](../api/macros/json_thro
 This macro overrides `#!cpp try` calls inside the library.
 
 See [full documentation of `JSON_TRY_USER`](../api/macros/json_throw_user.md).
+
+## `JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE`
+
+Sets how many elements of optimized UBJSON arrays of `Z` (null), `T` (true), and `F` (false) a reader accepts for
+every byte of input it has read, on top of a base of 1,048,576 elements. These arrays have no payload, so a few bytes
+can announce a million values. The value must be a positive integer; the default is `4`, and a value of 131,072 or
+more switches the limit of the whole input off. The limit of 1,048,576 elements for a single array always applies. The
+macro is not part of the [ABI tag](namespace.md): use the same value in every translation unit.
+
+See [full documentation of `JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE`](../api/macros/json_ubjson_valueless_elements_per_byte.md).
 
 ## `JSON_USE_IMPLICIT_CONVERSIONS`
 

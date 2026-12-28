@@ -58,7 +58,8 @@ class Amalgamation(object):
         for search_dir in search_dirs:
             search_path = os.path.join(search_dir, file_path)
             if os.path.isfile(self.actual_path(search_path)):
-                return search_path
+                # normalize the path so that it matches included_files on Windows, too
+                return os.path.normpath(search_path)
         return None
 
     def __init__(self, args):
@@ -275,7 +276,7 @@ class TranslationUnit(object):
         self.amalgamation = amalgamation
         self.is_root = is_root
 
-        self.amalgamation.included_files.append(self.file_path)
+        self.amalgamation.included_files.append(os.path.normpath(self.file_path))
 
         actual_path = self.amalgamation.actual_path(file_path)
         if not os.path.isfile(actual_path):
