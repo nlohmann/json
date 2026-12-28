@@ -3,13 +3,16 @@
 ```cpp
 // (1)
 static std::vector<std::uint8_t> to_cbor(const basic_json& j,
-                                          const error_handler_t error_handler = error_handler_t::keep);
+                                          const error_handler_t error_handler = error_handler_t::keep,
+                                          const cbor_serialization_t serialization = cbor_serialization_t::standard);
 
 // (2)
 static void to_cbor(const basic_json& j, detail::output_adapter<std::uint8_t> o,
-                     const error_handler_t error_handler = error_handler_t::keep);
+                     const error_handler_t error_handler = error_handler_t::keep,
+                     const cbor_serialization_t serialization = cbor_serialization_t::standard);
 static void to_cbor(const basic_json& j, detail::output_adapter<char> o,
-                     const error_handler_t error_handler = error_handler_t::keep);
+                     const error_handler_t error_handler = error_handler_t::keep,
+                     const cbor_serialization_t serialization = cbor_serialization_t::standard);
 ```
 
 Serializes a given JSON value `j` to a byte vector using the CBOR (Concise Binary Object Representation) serialization
@@ -34,6 +37,12 @@ The exact mapping and its limitations are described on a [dedicated page](../../
     The default, `keep`, writes the ill-formed bytes to the output as is, as every version of `to_cbor` did before
     this parameter was added; `strict` throws; `replace`/`ignore` sanitize it the same way [`dump`](dump.md) would.
     If [`JSON_STRICT_BINARY_UTF8`](../macros/json_strict_binary_utf8.md) is enabled, the default is `strict` instead.
+    With `serialization` set to `deterministic`, `keep` is treated as `strict`, and `replace` and `ignore` throw.
+
+`serialization` (in)
+:   how to serialize `j`; see [`cbor_serialization_t`](cbor_serialization_t.md). The default, `standard`, writes the
+    same bytes as before this parameter was added; `deterministic` writes the deterministic encoding of
+    [RFC 8949, Section 4.2.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2.1).
 
 ## Return value
 
@@ -52,7 +61,13 @@ the output adapter are not taken back.
   `"integer number 18446744073709551616 cannot be represented by CBOR as it does not fit [-2^64, 2^64-1]"`
 - Throws [type_error.316](../../home/exceptions.md#jsonexceptiontype_error316) if a string or object key in `j` is
   not valid UTF-8 and `error_handler` is `strict` (the default only if
-  [`JSON_STRICT_BINARY_UTF8`](../macros/json_strict_binary_utf8.md) is enabled)
+  [`JSON_STRICT_BINARY_UTF8`](../macros/json_strict_binary_utf8.md) is enabled), or `keep` and `serialization` is
+  `deterministic`
+- Throws [other_error.503](../../home/exceptions.md#jsonexceptionother_error503) if `serialization` is
+  `deterministic` and `error_handler` is `replace` or `ignore`
+- Throws [other_error.504](../../home/exceptions.md#jsonexceptionother_error504) if `serialization` is
+  `deterministic` and an object in `j` has two keys with the same encoding, which is only possible with a custom
+  object or key type
 - Throws [type_error.321](../../home/exceptions.md#jsonexceptiontype_error321) if `j` or a value nested in it is
   discarded; example: `"cannot serialize discarded value to CBOR"`
 
@@ -79,6 +94,7 @@ Linear in the size of the JSON value `j`.
 ## See also
 
 - [CBOR](../../features/binary_formats/cbor.md) - the format, its byte layout and how values are mapped
+- [`cbor_serialization_t`](cbor_serialization_t.md) - how to serialize CBOR, including deterministically
 - [Binary formats](../../features/binary_formats/index.md) - overview and comparison of the supported binary formats
 - [Binary values](../../features/binary_values.md) - how binary values and subtypes are handled
 - [`from_cbor`](from_cbor.md) - create a JSON value from an input in CBOR format
@@ -99,3 +115,4 @@ Linear in the size of the JSON value `j`.
   array or object was silently skipped, producing invalid CBOR.
 - Throws `out_of_range.407` for integers that do not fit 64 bits since version 3.13.0; previously, integers of a
   number type wider than 64 bits were silently truncated.
+- Added `serialization` parameter in version 3.13.0.

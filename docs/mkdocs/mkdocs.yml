@@ -193,6 +193,7 @@ nav:
           - 'bjdata_version_t': api/basic_json/bjdata_version_t.md
           - 'boolean_t': api/basic_json/boolean_t.md
           - 'cbegin': api/basic_json/cbegin.md
+          - 'cbor_serialization_t': api/basic_json/cbor_serialization_t.md
           - 'cbor_tag_handler_t': api/basic_json/cbor_tag_handler_t.md
           - 'cend': api/basic_json/cend.md
           - 'clear': api/basic_json/clear.md

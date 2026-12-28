@@ -488,6 +488,26 @@ void test_cbor()
         CHECK(encoded == nlohmann::json::to_cbor(expected));
         CHECK(nlohmann::json::from_cbor(encoded) == expected);
     }
+
+    SECTION("deterministic")
+    {
+        // keys sorted by their encodings, whether or not the key type
+        // converts to string_t (the other key types are written as basic_json)
+        using key_t = typename J::object_t::key_type;
+        const auto keep = nlohmann::json::error_handler_t::keep;
+        const auto deterministic = nlohmann::json::cbor_serialization_t::deterministic;
+
+        const J shallow = custom_key_test::make_shallow<J>();
+        CHECK(J::to_cbor(shallow, keep, deterministic)
+              == nlohmann::json::to_cbor(custom_key_test::make_shallow<nlohmann::json>(), keep, deterministic));
+
+        // {"b": 1, "aa": 2} is written with "b" first
+        typename J::object_t object;
+        object.emplace(key_t("b"), J(1));
+        object.emplace(key_t("aa"), J(2));
+        CHECK(J::to_cbor(J(std::move(object)), keep, deterministic)
+              == std::vector<std::uint8_t>({0xA2, 0x61, 0x62, 0x01, 0x62, 0x61, 0x61, 0x02}));
+    }
 }
 
 // MessagePack
