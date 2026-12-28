@@ -554,9 +554,8 @@ struct is_constructible_object_type_impl <
           std::is_copy_assignable<ConstructibleObjectType>::value) &&
          (is_constructible<typename ConstructibleObjectType::key_type,
           typename object_t::key_type>::value &&
-          std::is_same <
-          typename object_t::mapped_type,
-          typename ConstructibleObjectType::mapped_type >::value)) ||
+          // get() converts to any basic_json specialization, not only to that of object_t
+          is_basic_json<typename ConstructibleObjectType::mapped_type>::value)) ||
         (has_from_json<BasicJsonType,
          typename ConstructibleObjectType::mapped_type>::value ||
          has_non_default_from_json <
