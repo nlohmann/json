@@ -976,6 +976,13 @@ class basic_json_view
         return v;
     }
 
+    /// tuples, pairs, and arrays without a default constructor
+    template<typename T, detail::enable_if_t<detail::view::is_made_from_view<T, BasicJsonType, basic_json_view>::value, int> = 0>
+    T get_impl(detail::view::value_tag<T> /*unused*/, detail::priority_tag<1> /*unused*/) const
+    {
+        return BasicJsonType::template json_serializer<T, void>::from_json(*this);
+    }
+
     /// everything else through the BasicJsonType value (from_json included)
     template<typename T>
     T get_impl(detail::view::value_tag<T> /*unused*/, detail::priority_tag<0> /*unused*/) const

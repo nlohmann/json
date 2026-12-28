@@ -50,8 +50,13 @@ T&)` of [arbitrary type conversions](../../features/arbitrary_types.md), is not 
     keeps it: for `#!cpp {"x":1,"x":2}`, `#!cpp get<point>()` reads `#!cpp x == 1`. See
     [Duplicate keys](../../features/json_view/differences.md#duplicate-keys).
 
-Every other `T` — user types whose `from_json()` is written for `BasicJsonType` only, types without a default
-constructor, `#!cpp std::tuple`s holding references, ... — is converted by `#!cpp materialize().get<T>()`: the subtree is built into a real `BasicJsonType`
+A `#!cpp std::tuple`, `#!cpp std::pair`, or `#!cpp std::array` without a default constructor (because one of its elements
+has none) is read element by element as well, each converted with `#!cpp get<U>()`. A `#!cpp std::tuple` holding references
+does not compile, because the references would point into a temporary value; use [`get_to()`](get_to.md) with
+`#!cpp std::tie()` to assign to existing variables.
+
+Every other `T` — user types whose `from_json()` is written for `BasicJsonType` only, other types without a default
+constructor, ... — is converted by `#!cpp materialize().get<T>()`: the subtree is built into a real `BasicJsonType`
 value first (as [`BasicJsonType::parse()`](../basic_json/parse.md) would), and converted from there exactly as
 [`BasicJsonType::get<T>()`](../basic_json/get.md) would convert it.
 
