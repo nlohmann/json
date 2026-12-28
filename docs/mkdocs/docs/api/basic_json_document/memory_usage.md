@@ -5,11 +5,14 @@ std::size_t memory_usage() const noexcept;
 ```
 
 Returns the number of bytes held by the document: the node index, the decoded-string buffer (for strings that
-contain escapes), and, for an owned document, its copy of the source text.
+contain escapes), the hash indexes of large objects, the memory used by edits, and, for an owned document, its copy of
+the source text or the [image](load.md).
 
 ## Return value
 
-The number of bytes the document holds, `0` for a [discarded](is_discarded.md) document.
+The number of bytes the document holds, `0` for a default-constructed or moved-from document. After a failed parse, the
+document is [discarded](is_discarded.md), but keeps its memory for the next call of [`read()`](read.md), so the
+result is not `0`.
 
 ## Exception safety
 

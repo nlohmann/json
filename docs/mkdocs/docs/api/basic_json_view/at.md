@@ -66,7 +66,10 @@ Strong guarantee: there are no changes to the view or the document it refers to.
     - Throws [`out_of_range.403`](../../home/exceptions.md#jsonexceptionout_of_range403) if a reference token names
       an object member that does not exist.
     - Throws [`out_of_range.404`](../../home/exceptions.md#jsonexceptionout_of_range404) if `ptr` cannot be resolved
-      because a reference token is used on a primitive value.
+      because a reference token is used on a primitive value or a [discarded](is_discarded.md) view, or because an array
+      index in `ptr` is empty, begins with a digit but is not a number (such as `1x`), or does not fit into 64 bits.
+    - Throws [`out_of_range.410`](../../home/exceptions.md#jsonexceptionout_of_range410) if an array index in `ptr`
+      fits into 64 bits, but exceeds the range of `size_type`.
 
 As for `BasicJsonType`, with [`JSON_DIAGNOSTICS`](../macros/json_diagnostics.md) these exceptions name the JSON
 Pointer path of the value within the document, and with

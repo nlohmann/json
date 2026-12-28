@@ -66,14 +66,15 @@ has `erase`; calling it on a read-only `basic_json_document` fails to compile (`
    [`parse_error.106`](../../home/exceptions.md#jsonexceptionparse_error106) (a leading `#!cpp '0'`),
    [`parse_error.109`](../../home/exceptions.md#jsonexceptionparse_error109) (not a number),
    [`out_of_range.410`](../../home/exceptions.md#jsonexceptionout_of_range410) (too large for `size_type`), or
-   [`out_of_range.404`](../../home/exceptions.md#jsonexceptionout_of_range404) (an empty token, or the token
-   `#!cpp "-"`, which never names an existing element); otherwise (an
-   object, or a primitive value the pointer's parent resolves to) throws what 1. throws.
+   [`out_of_range.404`](../../home/exceptions.md#jsonexceptionout_of_range404) (an empty token, a token like
+   `1x`, an index that does not fit into 64 bits, or the token `#!cpp "-"`, which never names an existing element);
+   otherwise (an object, or a primitive value the pointer's parent resolves to) throws what 1. throws.
 
 Overloads 1. and 2. also throw [`invalid_iterator.202`](../../home/exceptions.md#jsonexceptioninvalid_iterator202)
 ("view does not belong to this document") if `object`/`array` is a [discarded](../basic_json_view/is_discarded.md)
-view or a view of a *different* document. Overload 3. never throws `invalid_iterator.202`: it takes no view, and it
-always starts from this document's own [`root()`](root.md).
+view or a view of a *different* document. Overload 3. takes no view and always starts from this document's own
+[`root()`](root.md). If the document itself is [discarded](is_discarded.md), it throws `invalid_iterator.202` if `ptr`
+has one reference token, and `out_of_range.404` if it has more.
 
 ## Complexity
 

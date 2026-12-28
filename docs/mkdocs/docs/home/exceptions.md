@@ -489,6 +489,8 @@ The iterators passed to constructor `basic_json(InputIT first, InputIT last)` ar
 
 In the [erase](../api/basic_json/erase.md) or [insert](../api/basic_json/insert.md) function, the passed iterator `pos` does not belong to the JSON value for which the function was called. It hence does not define a valid position for the deletion/insertion.
 
+The functions that edit a [`basic_json_document`](../api/basic_json_document/index.md) throw this exception if the passed view is discarded or belongs to a different document, or if the document itself is discarded.
+
 !!! failure "Example messages"
 
     ```
@@ -496,6 +498,9 @@ In the [erase](../api/basic_json/erase.md) or [insert](../api/basic_json/insert.
     ```
     ```
     [json.exception.invalid_iterator.202] iterators first and last must point to objects
+    ```
+    ```
+    [json.exception.invalid_iterator.202] view does not belong to this document
     ```
 
 ### json.exception.invalid_iterator.203
@@ -1206,7 +1211,8 @@ MessagePack's ext type and BSON's binary subtype are each stored in a single byt
 [`basic_json_document::parse()`](../api/basic_json_document/parse.md) and the other parsing functions of
 [`basic_json_document`](../api/basic_json_document/index.md) index a value's position in the source text in 32 bits,
 so they do not support an input of 4294967280 bytes (4 GiB minus 16 bytes) or more. The same 32-bit limit applies to an **editable** document's own
-storage: [`set`](../api/basic_json_document/set.md) and [`push_back`](../api/basic_json_document/push_back.md) throw
+storage: [`set`](../api/basic_json_document/set.md), [`push_back`](../api/basic_json_document/push_back.md), and
+[`insert`](../api/basic_json_document/insert.md) throw
 this exception once the strings and number tokens written by edits reach 4 GiB in total, or once more than
 4294967295 arrays/objects have had an element set or appended to them. The same limit applies to an
 [image](../features/json_view/images.md): [`save()`](../api/basic_json_document/save.md) throws it if the node

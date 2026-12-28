@@ -11,6 +11,9 @@ Returns the number of entries in the document's flat index.
 The number of index entries: one per value (of any type, at any nesting depth) plus one per object key. `0` for a
 [discarded](is_discarded.md) document.
 
+Edits do not change the result: it is the number of entries created by parsing or [loading](load.md) the document.
+Values that an edit removed are still counted, and values that an edit added are not.
+
 ## Exception safety
 
 No-throw guarantee: this function never throws exceptions.

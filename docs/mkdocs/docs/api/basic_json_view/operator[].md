@@ -67,7 +67,10 @@ Strong guarantee: there are no changes to the view or the document it refers to.
     - [`out_of_range.402`](../../home/exceptions.md#jsonexceptionout_of_range402) if a reference token is `#!cpp "-"`
       at an array.
     - [`out_of_range.404`](../../home/exceptions.md#jsonexceptionout_of_range404) if a reference token cannot be
-      resolved because it is used on a primitive value.
+      resolved because it is used on a primitive value, or because an array index in `ptr` is empty, begins with a
+      digit but is not a number (such as `1x`), or does not fit into 64 bits.
+    - [`out_of_range.410`](../../home/exceptions.md#jsonexceptionout_of_range410) if an array index in `ptr` fits into
+      64 bits, but exceeds the range of `size_type`.
     - [`parse_error.106`](../../home/exceptions.md#jsonexceptionparse_error106) if an array index in `ptr` begins
       with `#!cpp '0'`.
     - [`parse_error.109`](../../home/exceptions.md#jsonexceptionparse_error109) if an array index in `ptr` is not a

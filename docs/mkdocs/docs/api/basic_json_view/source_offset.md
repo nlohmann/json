@@ -17,7 +17,8 @@ materializing anything.
   `source()` left to point at.
 - `#!cpp static_cast<std::size_t>(-1)` in an [editable document](../json_editable_document.md) for a value written
   by an edit ([`set`](../basic_json_document/set.md), [`push_back`](../basic_json_document/push_back.md),
-  [`insert`](../basic_json_document/insert.md)), and for an array or object whose elements an edit added or removed.
+  [`insert`](../basic_json_document/insert.md)), and for an array or object to which an edit added an element, from
+  which it removed one, or in which it replaced a nonempty array or object with a scalar.
   The values an edit did not touch keep their offsets.
 
 ## Exception safety

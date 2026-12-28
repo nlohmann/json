@@ -33,6 +33,11 @@ document. [`parse()`](parse.md) is implemented in terms of this function, applie
 :   whether trailing commas in arrays or objects should be ignored and treated like whitespace (`#!cpp true`) or
     yield a parse error (`#!cpp false`); (optional, `#!cpp false` by default)
 
+## Exception safety
+
+Basic guarantee: if an exception is thrown, the document is [discarded](is_discarded.md). Its previous value is lost,
+but the document can be used for another call of `read()`.
+
 ## Exceptions
 
 Same as [`parse`](parse.md#exceptions).
