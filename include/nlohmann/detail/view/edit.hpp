@@ -889,6 +889,8 @@ class editor
             ++r;
             if (n->is_structured())
             {
+                // false positive: cbegin() and cend() return initialized iterators
+                // @infer-ignore PULSE_UNINITIALIZED_VALUE
                 open.push_back(frame{n->cbegin(), n->cend(), n->is_object()});
             }
             for (;;)
@@ -930,6 +932,8 @@ class editor
                 node* const self = out++;
                 *self = plain_node(static_cast<node_kind>(n->type()));
                 self->len = static_cast<std::uint32_t>(n->size());
+                // false positive: cbegin() and cend() return initialized iterators
+                // @infer-ignore PULSE_UNINITIALIZED_VALUE
                 open.push_back(frame{n->cbegin(), n->cend(), n->is_object(), self});
             }
             else
