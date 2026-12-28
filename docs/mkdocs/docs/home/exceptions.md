@@ -140,7 +140,7 @@ Exceptions have ids 1xx.
 
 This error indicates a syntax error while deserializing a JSON text. The error message describes that an unexpected token (character) was encountered, and the member `byte` indicates the error position.
 
-The message ends with the last read token (`last read: '...'`), with control characters written as `<U+XXXX>`. A token of more than 8192 bytes is shown by its first and its last 4096 bytes, separated by `...`; each part is shortened by up to three bytes so that it does not end or begin within a UTF-8 character.
+If the input at the error position is not a valid token, the message also shows the text that was last read (`last read: '...'`), possibly followed by the expected token. This text ends at the error position. It begins with the most recent string or number, or at the beginning of the input if there is none, so it can contain more than the invalid token: for the input `[true, x`, it is `[true, x`. Control characters are written as `<U+XXXX>`. A text of more than 8192 bytes is shown by its first and its last 4096 bytes, separated by `...`; each part is shortened by up to three bytes so that it does not end or begin within a UTF-8 character.
 
 !!! failure "Example message"
 

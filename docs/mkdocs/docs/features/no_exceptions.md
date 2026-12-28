@@ -36,6 +36,11 @@ code compiled with `-fno-exceptions`.
 
 None of the calls in this example throws, so it also compiles and runs with `-fno-exceptions`.
 
+!!! warning "Null pointers"
+
+    A null `FILE*` or `char*` pointer, or a stream without a stream buffer, is not covered by the table: all of these
+    functions throw a `parse_error.101` for it, or abort without exceptions. Check for null before parsing.
+
 The discarded value carries no message. If you need the position or the reason, use the SAX interface; see
 [Parsing and exceptions](parsing/parse_exceptions.md).
 
@@ -50,7 +55,7 @@ The access functions are not equally safe. Only some of them never throw:
 | `#!cpp j.is_string()`, ...          | the `is_*` functions test the type; never throw                               |
 | `#!cpp j.get_ptr<const std::string*>()` | returns `#!cpp nullptr` for a different type; never throws                |
 | `#!cpp j.at("k")`                   | throws `out_of_range.403` for a missing key                                   |
-| `#!cpp j.get<int>()`                | throws `type_error.302` for a value that is not a number                      |
+| `#!cpp j.get<int>()`                | throws `type_error.302` for a value that is neither a number nor a boolean    |
 | `#!cpp j.value("k", 0)`             | returns the default for a missing key, but **throws `type_error.302` if `k` exists with another type** |
 | `#!cpp j["k"]` (non-const)          | inserts `null` for a missing key                                              |
 | `#!cpp j["k"]` (const)              | undefined behavior for a missing key                                          |

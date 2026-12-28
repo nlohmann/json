@@ -47,6 +47,18 @@ void erase(const size_type idx);
     [`string_t`](string_t.md) using  [`object_comparator_t`](object_comparator_t.md).
     This can also be a string view (C++17).
 
+## Iterator invalidation
+
+What is invalidated depends on the type of the JSON value, not on the overload:
+
+- **array**: all iterators and references at or after the first erased element, including the [`end()`](end.md)
+  iterator.
+- **object**: only the iterators and references to the erased elements, if `ObjectType` is the default `std::map`.
+- **object of [`ordered_json`](../ordered_json.md)**: as for an array, all iterators and references at or after the
+  first erased element, including the [`end()`](end.md) iterator. The remaining elements move up, so a reference to a
+  later element may refer to a different element afterward.
+- **primitive value**: all iterators, because the value becomes `#!json null`.
+
 ## Parameters
 
 `pos` (in)
@@ -123,14 +135,6 @@ Strong exception safety: if an exception occurs, the original value stays intact
 3. `log(size()) + count(key)`
 4. `log(size()) + count(key)`
 5. Linear in distance between `idx` and the end of the container.
-
-## Notes
-
-1. Invalidates iterators and references at or after the point of the `erase`, including the `end()` iterator.
-2. (none)
-3. References and iterators to the erased elements are invalidated. Other references and iterators are not affected.
-4. See 3.
-5. (none)
 
 ## Examples
 

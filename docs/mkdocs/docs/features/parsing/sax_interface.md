@@ -58,7 +58,7 @@ bool end_array();
 // called when an object key is parsed; value is passed and can be safely moved away
 bool key(string_t& val);
 
-// called when a parse error occurs; byte position, the last token, and an exception is passed
+// called when a parse error occurs; byte position, the last read text, and an exception is passed
 bool parse_error(std::size_t position, const std::string& last_token, const json::exception& ex);
 ```
 
