@@ -7277,11 +7277,11 @@ class editor
     {
         if (std::isnan(x))
         {
-            return float_token_node("nan", 3);
+            return float_token_node("nan");
         }
         if (std::isinf(x))
         {
-            return x > 0 ? float_token_node("inf", 3) : float_token_node("-inf", 4);
+            return x > 0 ? float_token_node("inf") : float_token_node("-inf");
         }
         return finite_float_node(x, std::integral_constant<bool, has_native_float_format<number_float_t>::value> {});
     }
@@ -7298,6 +7298,13 @@ class editor
     {
         const string_t text = BasicJsonType(x).dump();
         return float_token_node(text.data(), text.size());
+    }
+
+    /// a string literal, without its terminating null
+    template<std::size_t N>
+    node float_token_node(const char (&text)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        return float_token_node(text, N - 1);
     }
 
     node float_token_node(const char* text, std::size_t len)
@@ -9849,15 +9856,20 @@ class view_serializer
             }
             // a quote, a backslash, or a control character; one right after it
             // (as in "\r\n") needs no scan
+            const auto* escape = &ascii_escapes()[s[i]];
             do
             {
-                const auto& escape = ascii_escapes()[s[i]];
-                m_out.reserve(escape.size());
-                std::memcpy(m_out.cursor(), escape.data(), escape.size());
-                m_out.set_cursor(m_out.cursor() + escape[7]);
+                m_out.reserve(escape->size());
+                std::memcpy(m_out.cursor(), escape->data(), escape->size());
+                m_out.set_cursor(m_out.cursor() + (*escape)[7]);
                 ++i;
+                if (i >= n.len || s[i] >= 0x60)
+                {
+                    break;
+                }
+                escape = &ascii_escapes()[s[i]];
             }
-            while (i < n.len && s[i] < 0x60 && ascii_escapes()[s[i]][7] != 1);
+            while ((*escape)[7] != 1);
         }
         m_out.put('"');
     }
