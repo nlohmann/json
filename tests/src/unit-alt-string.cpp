@@ -334,6 +334,12 @@ TEST_CASE("alternative string type")
         CHECK_FALSE("I'm Batman" != doc["Who are you?"]);
         CHECK_FALSE(doc["Who are you?"]  != "I'm Batman");
 
+        CHECK(doc == doc);
+        alt_json other;
+        other["Who are you?"] = "I'm Bruce Wayne";
+        CHECK(doc != other);
+        CHECK(alt_json::array({"I'm Batman"}) != alt_json::array({"I'm Bruce Wayne"}));
+
         CHECK("I'm Bruce Wayne" != doc["Who are you?"]);
         CHECK(doc["Who are you?"]  != "I'm Bruce Wayne");
         CHECK_FALSE("I'm Bruce Wayne" == doc["Who are you?"]);
