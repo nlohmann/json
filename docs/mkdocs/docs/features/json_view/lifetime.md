@@ -47,15 +47,29 @@ first.
 
 The same holds for what a view hands out without copying: a string from
 [`get_string()`](../../api/basic_json_view/get_string.md), a token from
-[`number_token()`](../../api/basic_json_view/number_token.md), and [`string_view` members](reading.md#string_view-members)
-of decoded structs are valid only as long as the document and, if it borrows, its source text.
+[`number_token()`](../../api/basic_json_view/number_token.md), and every `#!cpp std::string_view` or view inside the
+result of [`get<T>()`](../../api/basic_json_view/get.md) are valid only as long as the document and, if it borrows, its
+source text. This is easy to miss, because `#!cpp get<T>()` returns `T` by value. What counts is whether `T` contains a
+`#!cpp std::string_view` or a view, be it as an element, a map key, a mapped value, or a
+[member of a struct](reading.md#string_view-members):
 
-This includes [`read()`](../../api/basic_json_document/read.md): it releases the document's text, decoded strings, and
-edits before it parses its input, so the input must not be a `string_view` obtained from the document itself: its
-[`source()`](../../api/basic_json_document/source.md), a string from `get_string()`, a token from `number_token()`, or a
-key from an iterator (those of a borrowed text that the caller owns, read unchanged, are not affected). To re-parse a
-string that the document holds, for example JSON embedded in a string value, copy the string into a `#!cpp std::string`
-first and pass the copy; see [`read()`](../../api/basic_json_document/read.md#notes) for the exact list.
+```cpp
+std::map<std::string_view, int> load(const std::string& text)
+{
+    const json_document doc = json_document::parse_copy(text);   // owns its text
+    return doc.root().get<std::map<std::string_view, int>>();    // wrong: the keys dangle, doc is destroyed here
+}
+```
+
+With `#!cpp std::map<std::string, int>`, the keys are copies, and the function is correct.
+
+Calling [`read()`](../../api/basic_json_document/read.md) on the document also ends their validity: it releases the
+document's text, decoded strings, and edits before it parses its input, so the input must not be a `string_view`
+obtained from the document itself: its [`source()`](../../api/basic_json_document/source.md), a string from
+`get_string()`, a token from `number_token()`, or a key from an iterator (those of a borrowed text that the caller owns,
+read unchanged, are not affected). To re-parse a string that the document holds, for example JSON embedded in a string
+value, copy the string into a `#!cpp std::string` first and pass the copy; see
+[`read()`](../../api/basic_json_document/read.md#notes) for the exact list.
 
 ??? example "Example: borrowed and owned documents, and when views become invalid"
 
