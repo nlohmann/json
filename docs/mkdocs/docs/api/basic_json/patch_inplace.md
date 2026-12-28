@@ -58,8 +58,13 @@ patch.
 
 ## Complexity
 
-Linear in the size of the JSON value and the length of the JSON patch. As usually the patch affects only a fraction of
-the JSON value, the complexity can usually be neglected.
+Without "copy" operations, each operation takes at most time linear in the combined size of the JSON value and the JSON
+patch, up to a logarithmic factor. In the worst case, the total time is therefore proportional to the product of that
+size and the number of operations, for instance when inserting many elements at the front of a large array. As usually
+the patch affects only a fraction of the JSON value, the complexity can usually be neglected.
+
+Each "copy" operation can double the size of the JSON value, so time and memory can grow exponentially with the number
+of "copy" operations (see [Parsing untrusted input](../../features/parsing/untrusted_input.md#json-patches)).
 
 ## Notes
 
@@ -81,6 +86,9 @@ That makes it faster for large documents by avoiding the copy.
 Duplicate member names inside an operation object are resolved by the parser before the patch is applied (the last one
 is kept, see [`object_t`](object_t.md#behavior)), so `#!json {"op": "add", "op": "remove", "path": "/a"}` is a
 `remove` operation.
+
+The "test" operation compares objects regardless of member order, as required by
+[RFC 6902, Section 4.6](https://tools.ietf.org/html/rfc6902#section-4.6).
 
 The JSON patch may be the JSON value itself (`#!cpp j.patch_inplace(j)`): the operations are then read from a copy of
 the patch made before the first operation is applied, so the result is the same as that of

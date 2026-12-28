@@ -60,13 +60,21 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
 
 ## Complexity
 
-Linear in the size of the JSON value and the length of the JSON patch. As usually the patch affects only a fraction of
-the JSON value, the complexity can usually be neglected.
+Without "copy" operations, each operation takes at most time linear in the combined size of the JSON value and the JSON
+patch, up to a logarithmic factor. In the worst case, the total time is therefore proportional to the product of that
+size and the number of operations, for instance when inserting many elements at the front of a large array. As usually
+the patch affects only a fraction of the JSON value, the complexity can usually be neglected.
+
+Each "copy" operation can double the size of the JSON value, so time and memory can grow exponentially with the number
+of "copy" operations (see [Parsing untrusted input](../../features/parsing/untrusted_input.md#json-patches)).
 
 ## Notes
 
 The application of a patch is atomic: Either all operations succeed and the patched document is returned or an exception
 is thrown. In any case, the original value is not changed: the patch is applied to a copy of the value.
+
+The "test" operation compares objects regardless of member order, as required by
+[RFC 6902, Section 4.6](https://tools.ietf.org/html/rfc6902#section-4.6).
 
 Duplicate member names inside an operation object are resolved by the parser before the patch is applied (the last one
 is kept, see [`object_t`](object_t.md#behavior)), so `#!json {"op": "add", "op": "remove", "path": "/a"}` is a

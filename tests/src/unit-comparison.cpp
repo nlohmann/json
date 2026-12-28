@@ -1317,8 +1317,8 @@ TEST_CASE("comparison of scalars (inline fast path)")
 
 TEST_CASE("equality of strings and object keys of each length")
 {
-    // lengths 0-3, 4-7, 8-32 and more than 32 use different code
-    for (std::size_t n = 0; n <= 40; ++n)
+    // keys of lengths 0-3, 4-7, 8-128 and more than 128 use different code
+    for (std::size_t n = 0; n <= 140; ++n)
     {
         CAPTURE(n)
         const std::string s(n, 'a');

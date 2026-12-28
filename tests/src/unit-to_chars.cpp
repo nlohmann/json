@@ -679,9 +679,9 @@ void check_shortest(double v)
     std::copy(significand_digits.begin(), significand_digits.end(), reference.begin());
     const char* const reference_end = nlohmann::detail::dtoa_impl::format_buffer(reference.data(), static_cast<int>(significand_digits.size()), exponent, -4, 15);
     CHECK(text == std::string(reference.data(), static_cast<std::size_t>(reference_end - reference.data())));
-    // and write_positive() is what to_chars() calls
+    // and write_magnitude() is what to_chars() calls
     std::array<char, 64> positive{};
-    const char* const positive_end = nlohmann::detail::dtoa_impl::write_positive(positive.data(), positive.data() + positive.size(), v);
+    const char* const positive_end = nlohmann::detail::dtoa_impl::write_magnitude(positive.data(), positive.data() + positive.size(), v);
     CHECK(text == std::string(positive.data(), static_cast<std::size_t>(positive_end - positive.data())));
     const auto de = digits_and_exponent(text);
     const std::string& digits = de.first;
@@ -932,17 +932,25 @@ TEST_CASE("choice of the conversion")
         std::array<char, 64> buf{};
         const char* const last = buf.data() + buf.size();
 
-        char* end = nlohmann::detail::dtoa_impl::write_positive(buf.data(), last, value);
+        char* end = nlohmann::detail::dtoa_impl::write_magnitude(buf.data(), last, value);
         CHECK(std::string(buf.data(), end) == "5.31652058774973e+16");
         end = nlohmann::detail::dtoa_impl::write_positive_grisu2(buf.data(), last, value);
+        CHECK(std::string(buf.data(), end) == "5.3165205877497296e+16");
+        // the sign is not part of the magnitude
+        end = nlohmann::detail::dtoa_impl::write_magnitude(buf.data(), last, -value);
+        CHECK(std::string(buf.data(), end) == "5.31652058774973e+16");
+        // nor of what a format without Zmij hands to Grisu2
+        end = nlohmann::detail::dtoa_impl::write_magnitude(buf.data(), last, -value, std::integral_constant<int, 0> {});
         CHECK(std::string(buf.data(), end) == "5.3165205877497296e+16");
 
         // 134218208.0f is one of the floats for which Grisu2 does not find the shortest digits
         constexpr float f = 134218208.0f;
-        end = nlohmann::detail::dtoa_impl::write_positive(buf.data(), last, f);
+        end = nlohmann::detail::dtoa_impl::write_magnitude(buf.data(), last, f);
         CHECK(std::string(buf.data(), end) == "1.342182e+08");
         end = nlohmann::detail::dtoa_impl::write_positive_grisu2(buf.data(), last, f);
         CHECK(std::string(buf.data(), end) == "1.3421821e+08");
+        end = nlohmann::detail::dtoa_impl::write_magnitude(buf.data(), last, -f);
+        CHECK(std::string(buf.data(), end) == "1.342182e+08");
     }
 
     SECTION("long double with the format of a double: Zmij")
