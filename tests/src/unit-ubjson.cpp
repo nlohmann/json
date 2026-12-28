@@ -3755,7 +3755,7 @@ TEST_CASE("UBJSON and BJData arrays without a type from contiguous and non-conti
             })
     {
         const bool bjdata = format == json::input_format_t::bjdata;
-        const auto read = [bjdata](const std::vector<std::uint8_t>& input, const bool allow_exceptions)
+        const auto read_value = [bjdata](const std::vector<std::uint8_t>& input, const bool allow_exceptions)
         {
             return bjdata ? json::from_bjdata(input, true, allow_exceptions) : json::from_ubjson(input, true, allow_exceptions);
         };
@@ -3772,7 +3772,7 @@ TEST_CASE("UBJSON and BJData arrays without a type from contiguous and non-conti
             bool same = accepted == json::sax_parse(bytewise.begin(), bytewise.end(), &from_bytewise, format)
                         && from_contiguous.events == from_bytewise.events;
             // (compared as text: a value with a NaN is not equal to itself)
-            const json value = read(input, false);
+            const json value = read_value(input, false);
             const json expected = read_bytewise(bytewise, false);
             same = same && value.type() == expected.type()
                    && value.dump(-1, ' ', false, json::error_handler_t::replace) == expected.dump(-1, ' ', false, json::error_handler_t::replace);
@@ -3781,7 +3781,7 @@ TEST_CASE("UBJSON and BJData arrays without a type from contiguous and non-conti
             std::string expected_error;
             try
             {
-                const json unused = read(input, true);
+                const json unused = read_value(input, true);
             }
             catch (const json::exception& e)
             {
@@ -3852,7 +3852,7 @@ TEST_CASE("UBJSON and BJData arrays without a type from contiguous and non-conti
                     // (a no-op is not allowed everywhere; that is up to the reader)
                     if (!noops)
                     {
-                        const json value = read(input, false);
+                        const json value = read_value(input, false);
                         CHECK(value.is_array() == (bjdata || !unsigned_types));
                         CHECK((!value.is_array() || value.size() == count));
                     }
