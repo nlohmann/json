@@ -647,15 +647,20 @@ class view_serializer
             }
             // a quote, a backslash, or a control character; one right after it
             // (as in "\r\n") needs no scan
+            const auto* escape = &ascii_escapes()[s[i]];
             do
             {
-                const auto& escape = ascii_escapes()[s[i]];
-                m_out.reserve(escape.size());
-                std::memcpy(m_out.cursor(), escape.data(), escape.size());
-                m_out.set_cursor(m_out.cursor() + escape[7]);
+                m_out.reserve(escape->size());
+                std::memcpy(m_out.cursor(), escape->data(), escape->size());
+                m_out.set_cursor(m_out.cursor() + (*escape)[7]);
                 ++i;
+                if (i >= n.len || s[i] >= 0x60)
+                {
+                    break;
+                }
+                escape = &ascii_escapes()[s[i]];
             }
-            while (i < n.len && s[i] < 0x60 && ascii_escapes()[s[i]][7] != 1);
+            while ((*escape)[7] != 1);
         }
         m_out.put('"');
     }
