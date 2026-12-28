@@ -1691,6 +1691,39 @@ auto input_adapter(T (&array)[N]) -> decltype(input_adapter(array, array + N)) /
     return input_adapter(array, array + N);
 }
 
+// Whether input_adapter() throws for an input because there is nothing to read
+// from: a null pointer, or a stream without a stream buffer. The adapter is
+// created before the parser, so functions with an allow_exceptions parameter
+// need to check this first.
+template < typename T, enable_if_t < std::is_pointer<T>::value, int > = 0 >
+bool is_null_input(const T& input) noexcept
+{
+    return input == nullptr;
+}
+
+inline bool is_null_input(std::nullptr_t /*unused*/) noexcept
+{
+    return true;
+}
+
+#ifndef JSON_NO_IO
+template < typename T, enable_if_t < std::is_base_of<std::istream, T>::value, int > = 0 >
+bool is_null_input(const T& input) noexcept
+{
+    // use the base class: derived streams hide rdbuf() to return their own buffer
+    const std::istream& stream = input;
+    return stream.rdbuf() == nullptr;
+}
+
+template < typename T, enable_if_t < !std::is_pointer<T>::value && !std::is_base_of<std::istream, T>::value, int > = 0 >
+#else
+template < typename T, enable_if_t < !std::is_pointer<T>::value, int > = 0 >
+#endif  // JSON_NO_IO
+bool is_null_input(const T& /*unused*/) noexcept
+{
+    return false;
+}
+
 // This class only handles inputs that construct a contiguous_bytes_input_adapter
 // (e.g. span_input_adapter). It's required so that expressions like {ptr, len}
 // can be implicitly cast to the correct adapter.

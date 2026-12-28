@@ -11265,6 +11265,39 @@ auto input_adapter(T (&array)[N]) -> decltype(input_adapter(array, array + N)) /
     return input_adapter(array, array + N);
 }
 
+// Whether input_adapter() throws for an input because there is nothing to read
+// from: a null pointer, or a stream without a stream buffer. The adapter is
+// created before the parser, so functions with an allow_exceptions parameter
+// need to check this first.
+template < typename T, enable_if_t < std::is_pointer<T>::value, int > = 0 >
+bool is_null_input(const T& input) noexcept
+{
+    return input == nullptr;
+}
+
+inline bool is_null_input(std::nullptr_t /*unused*/) noexcept
+{
+    return true;
+}
+
+#ifndef JSON_NO_IO
+template < typename T, enable_if_t < std::is_base_of<std::istream, T>::value, int > = 0 >
+bool is_null_input(const T& input) noexcept
+{
+    // use the base class: derived streams hide rdbuf() to return their own buffer
+    const std::istream& stream = input;
+    return stream.rdbuf() == nullptr;
+}
+
+template < typename T, enable_if_t < !std::is_pointer<T>::value && !std::is_base_of<std::istream, T>::value, int > = 0 >
+#else
+template < typename T, enable_if_t < !std::is_pointer<T>::value, int > = 0 >
+#endif  // JSON_NO_IO
+bool is_null_input(const T& /*unused*/) noexcept
+{
+    return false;
+}
+
 // This class only handles inputs that construct a contiguous_bytes_input_adapter
 // (e.g. span_input_adapter). It's required so that expressions like {ptr, len}
 // can be implicitly cast to the correct adapter.
@@ -47891,6 +47924,11 @@ public:
                             const bool ignore_comments = false,
                             const bool ignore_trailing_commas = false)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return parse_impl(detail::input_adapter(std::forward<InputType>(i)), std::move(cb), allow_exceptions, ignore_comments, ignore_trailing_commas);
     }
 
@@ -48367,6 +48405,11 @@ public:
                                 const cbor_tag_handler_t tag_handler = cbor_tag_handler_t::error,
                                 const error_handler_t error_handler = error_handler_t::keep)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::cbor, strict, allow_exceptions, error_handler, tag_handler);
     }
 
@@ -48422,6 +48465,11 @@ public:
                                    const bool allow_exceptions = true,
                                    const error_handler_t error_handler = error_handler_t::keep)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::msgpack, strict, allow_exceptions, error_handler);
     }
 
@@ -48474,6 +48522,11 @@ public:
                                   const bool allow_exceptions = true,
                                   const error_handler_t error_handler = error_handler_t::keep)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::ubjson, strict, allow_exceptions, error_handler);
     }
 
@@ -48526,6 +48579,11 @@ public:
                                   const bool allow_exceptions = true,
                                   const error_handler_t error_handler = error_handler_t::keep)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::bjdata, strict, allow_exceptions, error_handler);
     }
 
@@ -48564,6 +48622,11 @@ public:
                                 const bool strict = true,
                                 const bool allow_exceptions = true)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::bon8, strict, allow_exceptions);
     }
 
@@ -48602,6 +48665,11 @@ public:
                                 const bool allow_exceptions = true,
                                 const error_handler_t error_handler = error_handler_t::keep)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::bson, strict, allow_exceptions, error_handler);
     }
 

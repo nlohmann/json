@@ -69,6 +69,8 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
 
 ## Exceptions
 
+- Throws [`parse_error.101`](../../home/exceptions.md#jsonexceptionparse_error101) in case of a null `FILE*` or `char*`
+  pointer, or an `std::istream` without a stream buffer
 - Throws [parse_error.110](../../home/exceptions.md#jsonexceptionparse_error110) if the given input ends prematurely,
   if the end of the file was not reached when `strict` was set to true, or if a string at the end of the value is not
   terminated by 0xFF although a byte follows it (also when `strict` is false: the byte that ends the string is
