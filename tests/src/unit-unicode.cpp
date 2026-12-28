@@ -13,7 +13,9 @@ using nlohmann::json;
 
 #include <algorithm>
 #include <fstream>
+#include <random>
 #include <string>
+#include <vector>
 #include "make_test_data_available.hpp"
 #include "test_utils.hpp"
 
@@ -264,39 +266,50 @@ TEST_CASE("Unicode")
 
                 CHECK_THROWS_WITH_AS(_ = json::parse("\"\\uD800\\uE000\""), "[json.exception.parse_error.101] parse error at line 1, column 13: syntax error while parsing value - invalid string: surrogate U+D800..U+DBFF must be followed by U+DC00..U+DFFF; last read: '\"\\uD800\\uE000'", json::parse_error&);
             }
-        }
 
-#if 0 // NOLINT(readability-avoid-unconditional-preprocessor-if)
-        SECTION("incorrect sequences")
-        {
             SECTION("high surrogate without low surrogate")
             {
                 // D800..DBFF are high surrogates and must be followed by low
                 // surrogates DC00..DFFF; here, nothing follows
+                json _;
                 for (std::size_t cp = 0xD800u; cp <= 0xDBFFu; ++cp)
                 {
-                    std::string json_text = "\"" + codepoint_to_unicode(cp) + "\"";
+                    const std::string json_text = "\"" + codepoint_to_unicode(cp) + "\"";
                     CAPTURE(json_text)
-                    CHECK_THROWS_AS(json::parse(json_text), json::parse_error&);
+                    CHECK_THROWS_AS(_ = json::parse(json_text), json::parse_error&);
                 }
             }
 
             SECTION("high surrogate with wrong low surrogate")
             {
                 // D800..DBFF are high surrogates and must be followed by low
-                // surrogates DC00..DFFF; here a different sequence follows
+                // surrogates DC00..DFFF; here a different code unit follows.
+                // All pairs would be 1024 * 64512 parses, so every high
+                // surrogate is paired with the boundaries of the ranges around
+                // DC00..DFFF, and one high surrogate with every code unit
+                // (with accept(), which does not throw and is much faster)
+                const auto escaped_pair = [&](std::size_t cp1, std::size_t cp2)
+                {
+                    return "\"" + codepoint_to_unicode(cp1) + codepoint_to_unicode(cp2) + "\"";
+                };
+                const std::vector<std::size_t> boundaries = {0x0000u, 0x0041u, 0xD7FFu, 0xD800u, 0xDBFFu, 0xE000u, 0xFFFFu};
+                json _;
                 for (std::size_t cp1 = 0xD800u; cp1 <= 0xDBFFu; ++cp1)
                 {
-                    for (std::size_t cp2 = 0x0000u; cp2 <= 0xFFFFu; ++cp2)
+                    for (const std::size_t cp2 : boundaries)
                     {
-                        if (0xDC00u <= cp2 && cp2 <= 0xDFFFu)
-                        {
-                            continue;
-                        }
-
-                        std::string json_text = "\"" + codepoint_to_unicode(cp1) + codepoint_to_unicode(cp2) + "\"";
+                        const std::string json_text = escaped_pair(cp1, cp2);
                         CAPTURE(json_text)
-                        CHECK_THROWS_AS(json::parse(json_text), json::parse_error&);
+                        CHECK_THROWS_AS(_ = json::parse(json_text), json::parse_error&);
+                    }
+                }
+                for (std::size_t cp2 = 0x0000u; cp2 <= 0xFFFFu; ++cp2)
+                {
+                    if (cp2 < 0xDC00u || cp2 > 0xDFFFu)
+                    {
+                        const std::string json_text = escaped_pair(0xDA00u, cp2);
+                        CAPTURE(json_text)
+                        CHECK_FALSE(json::accept(json_text));
                     }
                 }
             }
@@ -305,16 +318,15 @@ TEST_CASE("Unicode")
             {
                 // low surrogates DC00..DFFF must follow high surrogates; here,
                 // they occur alone
+                json _;
                 for (std::size_t cp = 0xDC00u; cp <= 0xDFFFu; ++cp)
                 {
-                    std::string json_text = "\"" + codepoint_to_unicode(cp) + "\"";
+                    const std::string json_text = "\"" + codepoint_to_unicode(cp) + "\"";
                     CAPTURE(json_text)
-                    CHECK_THROWS_AS(json::parse(json_text), json::parse_error&);
+                    CHECK_THROWS_AS(_ = json::parse(json_text), json::parse_error&);
                 }
             }
-
         }
-#endif
     }
 
     SECTION("read all unicode characters")
@@ -1631,3 +1643,40 @@ TEST_CASE("Unicode RFC 3629")
 }
 
 DOCTEST_CLANG_SUPPRESS_WARNING_POP
+
+TEST_CASE("UTF-8 check of whole strings")
+{
+    // valid_utf8_string() decides short strings with a word test and long ones
+    // 16 bytes at a time where a vector check is available; it must agree with
+    // the byte-wise check for every mix of ASCII, sequences of each length,
+    // ill-formed and truncated sequences, at every length and offset
+    const char* const pieces[] = // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        "a", "\x7F", "\xC3\xA9", "\xE2\x82\xAC", "\xE0\xA0\x80", "\xEF\xBF\xBF", "\xF0\x9F\x98\x80", "\xF4\x8F\xBF\xBF",
+        "\x80", "\xC0\xAF", "\xC3", "\xE2\x82", "\xED\xA0\x80", "\xF0\x9F", "\xF4\x90\x80\x80", "\xFF"
+    };
+    // std::mt19937's sequence is fixed by the standard; no distribution is used
+    std::mt19937 rng(5); // NOLINT(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed)
+    std::size_t valid = 0;
+    for (int i = 0; i < 100000; ++i)
+    {
+        std::string s;
+        const std::size_t length = rng() % 100;
+        const auto ascii = static_cast<std::uint32_t>(rng() % 101);
+        while (s.size() < length)
+        {
+            // mostly well-formed pieces (the first eight), so that long valid
+            // strings are common
+            s += (rng() % 100 < ascii) ? std::string("x") : std::string(pieces[rng() % (rng() % 8 == 0 ? 16 : 8)]);
+        }
+        const auto* data = reinterpret_cast<const unsigned char*>(s.data());
+        const bool expected = nlohmann::detail::is_valid_utf8(s);
+        valid += expected ? 1 : 0;
+        CAPTURE(s)
+        CHECK(nlohmann::detail::valid_utf8_string(data, s.size()) == expected);
+        CHECK((nlohmann::detail::valid_utf8_prefix(data, s.size()) == s.size()) == expected);
+    }
+    // both outcomes are common enough to be tested
+    CHECK(valid > 20000);
+    CHECK(valid < 80000);
+}

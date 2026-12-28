@@ -23,6 +23,7 @@ using nlohmann::json;
 #include <cstdint>
 #include <sstream>
 #include <iomanip>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -246,6 +247,51 @@ TEST_CASE_TEMPLATE("serialization for extreme integer values", T, int32_t, uint3
         const json j = maximum;
         CHECK(j.dump() == std::to_string(maximum));
     }
+}
+
+TEST_CASE("integers of every digit count are written like std::to_string")
+{
+    // dump_integer() writes up to 16 digits in two groups of eight and 17 to
+    // 20 digits as one to four digits and two groups of eight
+    std::vector<std::uint64_t> values;
+    std::uint64_t power = 1;
+    for (int digits = 1; digits <= 20; ++digits)
+    {
+        values.push_back(power);                     // 1 followed by zeros
+        values.push_back(power + 1);
+        values.push_back((power * 2) - 1);
+        if (digits < 20)
+        {
+            values.push_back((power * 10) - 1);      // all 9s
+            values.push_back((power * 10) - power);  // 9 followed by zeros
+            power *= 10;
+        }
+    }
+    values.push_back((std::numeric_limits<std::uint64_t>::max)());
+    values.push_back(static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()));
+    values.push_back(static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()) + 1);
+    std::uint64_t state = 0x9E3779B97F4A7C15u;
+    for (int i = 0; i < 20000; ++i)
+    {
+        state = (state * 6364136223846793005u) + 1442695040888963407u;
+        values.push_back(state >> (state % 61));     // every bit length
+    }
+
+    for (const auto v : values)
+    {
+        CAPTURE(v)
+        CHECK(json(v).dump() == std::to_string(v));
+        if (v <= static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
+        {
+            const auto s = static_cast<std::int64_t>(v);
+            CHECK(json(s).dump() == std::to_string(s));
+            CHECK(json(-s).dump() == std::to_string(-s));
+        }
+    }
+    CHECK(json((std::numeric_limits<std::int64_t>::min)()).dump() == "-9223372036854775808");
+
+    // in a container, so the digits are followed by other output
+    CHECK(json::array({std::uint64_t{18446744073709551615u}, std::int64_t{-1234567890123456789}, 1}).dump() == "[18446744073709551615,-1234567890123456789,1]");
 }
 
 TEST_CASE("dump with binary values")
@@ -1417,6 +1463,67 @@ void check_dump_against_reference(const std::string& s, const bool with_strict =
 }
 } // namespace
 
+TEST_CASE("every ASCII character at every position of a short string is written like the reference")
+{
+    // dump_escaped() copies strings of up to 32 bytes of printable ASCII after
+    // a table lookup per byte, and hands everything else to the scanners; put
+    // each ASCII character and a 2-byte character at every position of
+    // strings of up to 40 bytes to cover both sides of that bound
+    for (std::size_t length = 1; length <= 40; ++length)
+    {
+        for (std::size_t pos = 0; pos < length; ++pos)
+        {
+            for (int c = 0; c < 0x80; ++c)
+            {
+                std::string s(length, 'a');
+                s[pos] = static_cast<char>(c);
+                check_dump_against_reference(s);
+            }
+            check_dump_against_reference(std::string(pos, 'a') + "\xC3\xA4" + std::string(length - pos - 1, 'a'));
+        }
+    }
+}
+
+TEST_CASE("strings of more than 32 bytes are copied 16 bytes at a time up to the first byte to escape or check")
+{
+    // dump() copies such a string in blocks of 16 bytes while they are
+    // printable ASCII, the last block overlapping the one before, and hands
+    // the first block that is not, and everything after it, to the scanners;
+    // put a character of each kind at every position of strings of 33 to 100
+    // bytes, so that it falls into every block and into the last one
+    const std::vector<std::string> odd = {"\"", "\\", "\n", "\x01", "\x7F", "\xC3\xA4", "\xF0\x9F\x98\x80", "\xFF", "\xC3"};
+    for (std::size_t length = 33; length <= 100; ++length)
+    {
+        check_dump_against_reference(std::string(length, 'a'));
+        for (std::size_t pos = 0; pos < length; ++pos)
+        {
+            for (const auto& c : odd)
+            {
+                // the strict error handler (with its message giving the
+                // index) at every third position only: throwing is slow
+                check_dump_against_reference(std::string(pos, 'a') + c + std::string(length - pos - 1, 'a'), pos % 3 == 0);
+            }
+        }
+    }
+
+    // the copy needs room for the whole string and its quotes in the write
+    // buffer; end the string before it at every position near the end of the
+    // buffer, so that the room is just enough, one byte short, or less
+    const std::array<char, 2> lasts = {{'a', '\n'}};
+    for (std::size_t before = 980; before <= 1024; ++before)
+    {
+        for (std::size_t length = 33; length <= 50; ++length)
+        {
+            for (const char last : lasts)
+            {
+                const std::string a(before, 'x');
+                const std::string b = std::string(length - 1, 'b') + last;
+                CHECK(json::array({a, b}).dump() == "[" + json(a).dump() + "," + json(b).dump() + "]");
+            }
+        }
+    }
+}
+
 TEST_CASE("invalid UTF-8 at every position is handled like the reference")
 {
     // ill-formed byte sequences; those that end in a truncated sequence are
@@ -1557,5 +1664,138 @@ TEST_CASE("invalid UTF-8 at every position is handled like the reference")
                 check_dump_against_reference(s + "\xF0\x9F\x98\x80", false);
             }
         }
+    }
+}
+
+TEST_CASE("short strings are written like the reference, as values and as keys")
+{
+    // strings of up to 16 characters (32 with vector instructions) that need no
+    // escaping are written as a whole (together with the quotes and, for a key,
+    // the colon); everything else, including a string that is merely short,
+    // takes the general path.
+    // Every length around the edges of the size classes of the fast path is
+    // combined with each kind of byte that must send a string to the general
+    // path, at each position, and compared with the reference for values and,
+    // via the value, for keys.
+    const std::vector<std::string> specials =
+    {
+        "\"", "\\", "\n", "\x1f", "\x7f", "\xc3\xa9", "\xe2\x82\xac", "\xf0\x9f\x98\x80", "\xff", "\x80", "\xc3"
+    };
+
+    for (std::size_t length = 0; length <= 36; ++length)
+    {
+        const std::string plain(length, 'k');
+        check_dump_against_reference(plain, false);
+
+        for (const auto& special : specials)
+        {
+            for (std::size_t pos = 0; pos <= length; ++pos)
+            {
+                std::string s = plain;
+                s.insert(pos, special);
+                check_dump_against_reference(s, false);
+
+                for (const bool ensure_ascii :
+                        {
+                            false, true
+                        })
+                {
+                    // a key and a value are written alike, in compact and
+                    // in pretty-printed form
+                    const json value = s;
+                    const json object = json::object({{s, 1}});
+                    for (const auto error_handler :
+                            {
+                                json::error_handler_t::replace, json::error_handler_t::keep
+                            })
+                    {
+                        const std::string quoted = value.dump(-1, ' ', ensure_ascii, error_handler);
+                        CHECK(object.dump(-1, ' ', ensure_ascii, error_handler) == "{" + quoted + ":1}");
+                        CHECK(object.dump(2, ' ', ensure_ascii, error_handler) == "{\n  " + quoted + ": 1\n}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("runs of multi-byte characters are escaped like the reference under ensure_ascii")
+{
+    // a run of well-formed multi-byte characters is escaped straight into the
+    // write buffer; it has to flush that mid-run, stop at an ASCII character or
+    // an ill-formed sequence and leave those to the general path, and pick up
+    // behind what the general path has pending
+    const std::vector<std::string> characters =
+    {
+        "\xc2\x80", "\xdf\xbf", "\xe0\xa0\x80", "\xe2\x82\xac", "\xed\x9f\xbf", "\xef\xbf\xbf",
+        "\xf0\x90\x80\x80", "\xf0\x9f\x98\x80", "\xf4\x8f\xbf\xbf"
+    };
+    const std::vector<std::string> interruptions =
+    {
+        "", "a", "\n", "\"", "\x7f", "\xff", "\x80", "\xc3", "\xe2\x82", "\xf0\x9f\x98", "\xed\xa0\x80"
+    };
+
+    for (std::size_t shift = 0; shift <= 13; ++shift)
+    {
+        for (const auto& interruption : interruptions)
+        {
+            for (const std::size_t count :
+                    {
+                        std::size_t{1}, std::size_t{2}, std::size_t{85}, std::size_t{200}
+                    })
+            {
+                std::string s(shift, 'x');
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    s += characters[(i + shift) % characters.size()];
+                }
+                s += interruption;
+                s += characters[shift % characters.size()];
+                s += characters[(shift + 3) % characters.size()];
+                check_dump_against_reference(s, shift < 2);
+            }
+        }
+    }
+}
+
+TEST_CASE("dump() of outputs around the sizes where the result reserves capacity")
+{
+    // the result reserves 1 MiB from the first write of at least 512
+    // characters, and four times as much whenever that is not enough; the
+    // output must not depend on it
+    const std::size_t mib = 1048576;
+    for (const std::size_t length :
+            {
+                std::size_t{0}, std::size_t{1}, std::size_t{509}, std::size_t{510}, std::size_t{511}, std::size_t{512},
+                std::size_t{513}, std::size_t{1023}, std::size_t{1024}, mib - 3, mib - 2, mib - 1, mib, mib + 1,
+                (4 * mib) - 2, (4 * mib) + 1
+            })
+    {
+        CAPTURE(length)
+        const std::string s(length, 'x');
+        const json j = s;
+        CHECK(j.dump() == "\"" + s + "\"");
+    }
+
+    // many writes of the serializer's buffer, compact and indented
+    for (const std::size_t count :
+            {
+                std::size_t{0}, std::size_t{1}, std::size_t{100}, std::size_t{200000}
+            })
+    {
+        CAPTURE(count)
+        json j = json::array();
+        std::string compact = "[";
+        std::string indented = "[";
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            j.push_back(i);
+            compact += (i == 0 ? "" : ",") + std::to_string(i);
+            indented += (i == 0 ? "\n " : ",\n ") + std::to_string(i);
+        }
+        compact += "]";
+        indented += count == 0 ? "]" : "\n]";
+        CHECK(j.dump() == compact);
+        CHECK(j.dump(1) == indented);
     }
 }

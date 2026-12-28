@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <functional> // hash
+#include <iterator> // random_access_iterator_tag
 #include <limits> // numeric_limits
 #include <map> // map, multimap
 #include <string> // char_traits
@@ -198,6 +200,21 @@ using actual_object_comparator_t = typename actual_object_comparator<BasicJsonTy
 template<typename T>
 using detect_key_comp = decltype(std::declval<const T&>().key_comp());
 
+// whether ObjectType appends a member with a KeyType key without checking
+// whether the key is new (e.g., ordered_map::emplace_new_key)
+template<typename ObjectType, typename KeyType>
+using detect_emplace_new_key = decltype(std::declval<ObjectType&>().emplace_new_key(
+        std::declval<const KeyType&>(), std::declval<typename ObjectType::mapped_type>()));
+
+// whether std::hash can hash a KeyType
+//
+// note VS 2015 static-asserts on std::hash of a type it cannot hash instead of
+// reporting a substitution failure, so only name this behind a check that keeps
+// other key types away from it on that compiler (see detect_indexable_keys and
+// detect_hashable_object_key)
+template<typename KeyType>
+using detect_std_hash = decltype(std::hash<KeyType>()(std::declval<const KeyType&>()));
+
 // whether ObjectType can be constructed from a pair of Iterator together with
 // a copy of its own comparator, the way std::map can: it needs a nested
 // key_compare, a const key_comp() convertible to it, and a matching
@@ -313,6 +330,14 @@ struct char_traits<std::byte> : std::char_traits<char>
 // is_ functions //
 ///////////////////
 
+#ifdef __cpp_lib_logical_traits
+
+using std::conjunction;
+using std::disjunction;
+using std::negation;
+
+#else
+
 // https://en.cppreference.com/w/cpp/types/conjunction
 template<class...> struct conjunction : std::true_type { };
 template<class B> struct conjunction<B> : B { };
@@ -329,6 +354,49 @@ struct disjunction<B, Bn...>
 
 // https://en.cppreference.com/w/cpp/types/negation
 template<class B> struct negation : std::integral_constant < bool, !B::value > { };
+
+#endif
+
+///////////////////////
+// json_view helpers //
+///////////////////////
+
+template<typename T>
+using basic_json_type_t = typename T::basic_json_type;
+
+template<typename T>
+using materialize_function_t = decltype(std::declval<const T&>().materialize());
+
+// a basic_json_view of <nlohmann/json_view.hpp> (detected by its member type
+// basic_json_type, a basic_json, and materialize() returning that type, so that
+// json.hpp needs no declaration of the view)
+template<typename T, typename = void>
+struct is_json_view : std::false_type {};
+
+template<typename T>
+struct is_json_view<T, enable_if_t<is_basic_json<detected_t<basic_json_type_t, T>>::value>>
+    : std::is_same<detected_t<materialize_function_t, T>, basic_json_type_t<T>> {};
+
+// the types from_json() functions of the NLOHMANN_DEFINE_TYPE_* and
+// NLOHMANN_JSON_SERIALIZE_ENUM macros read from
+template<typename T>
+struct is_basic_json_or_view : disjunction<is_basic_json<T>, is_json_view<T>> {};
+
+// the basic_json type of a basic_json value or of a view
+template<typename T, typename = void>
+struct json_type_of
+{
+    using type = T;
+};
+
+template<typename T>
+struct json_type_of<T, enable_if_t<is_json_view<T>::value>>
+{
+    using type = typename T::basic_json_type;
+};
+
+template<typename T>
+using json_type_of_t = typename json_type_of<T>::type;
 
 // Reimplementation of is_constructible and is_default_constructible, due to them being broken for
 // std::pair and std::tuple until LWG 2367 fix (see https://cplusplus.github.io/LWG/lwg-defects.html#2367).
@@ -486,9 +554,8 @@ struct is_constructible_object_type_impl <
           std::is_copy_assignable<ConstructibleObjectType>::value) &&
          (is_constructible<typename ConstructibleObjectType::key_type,
           typename object_t::key_type>::value &&
-          std::is_same <
-          typename object_t::mapped_type,
-          typename ConstructibleObjectType::mapped_type >::value)) ||
+          // get() converts to any basic_json specialization, not only to that of object_t
+          is_basic_json<typename ConstructibleObjectType::mapped_type>::value)) ||
         (has_from_json<BasicJsonType,
          typename ConstructibleObjectType::mapped_type>::value ||
          has_non_default_from_json <
@@ -910,10 +977,46 @@ using detect_capacity = decltype(std::declval<const T&>().capacity());
 template<typename T>
 struct has_capacity : std::integral_constant<bool, is_detected<detect_capacity, T>::value> {};
 
-// a naive helper to check if a type is an ordered_map (exploits the fact that
-// ordered_map inherits capacity() from std::vector)
+template<typename T>
+using detect_at_key = decltype(std::declval<const T&>().at(std::declval<const typename T::key_type&>()));
+
+// whether the object type T enumerates its members sorted by key, so that the
+// order of two objects with the same keys follows from the keys alone. That
+// takes a comparator (key_comp(): std::map, boost::container::flat_map,
+// absl::btree_map) that is the same in every instance (an empty key_compare;
+// a stateful one may order two objects differently) and unique keys (at();
+// a std::multimap keeps equivalent keys in insertion order).
+// nlohmann::ordered_map has a key_compare, but no key_comp(). The traits only
+// look at declarations, as they are used while basic_json is incomplete.
+template<typename T>
+struct is_key_sorted_map
+    : conjunction<is_detected<detect_key_comp, T>,
+      std::is_empty<detected_t<detect_key_compare, T>>,
+      is_detected<detect_at_key, T>> {};
+
+template<typename T>
+using detect_object_iterator_category = typename iterator_traits<typename T::iterator>::iterator_category;
+
+// whether the object type T keeps its members in insertion order; a naive
+// helper that exploits the fact that ordered_map inherits capacity() and
+// random-access iterators from std::vector. A vector-backed map sorted by key
+// (boost::container::flat_map) has both as well, so the sorted ones are
+// excluded first. A hash map with capacity() (absl::flat_hash_map,
+// boost::unordered_flat_map) has no random-access iterators. An object type
+// that is neither enumerates its members in an unspecified order, and its
+// members are found by key with find(); that is also correct, only slower, for
+// an insertion-ordered type this helper misses.
 template <typename T>
-struct is_ordered_map : has_capacity<T> {};
+struct is_ordered_map
+    : conjunction<negation<is_key_sorted_map<T>>, has_capacity<T>,
+      std::is_base_of<std::random_access_iterator_tag, detected_t<detect_object_iterator_category, T>>> {};
+
+template<typename T>
+using detect_less = decltype(std::declval<const T&>() < std::declval<const T&>());
+
+// type trait to check if a type has operator<
+template<typename T>
+struct has_less : std::integral_constant<bool, is_detected<detect_less, T>::value> {};
 
 // whether T is a specialization of nlohmann::ordered_map, which only ever
 // appends members, so they can only move when its capacity changes
@@ -1060,8 +1163,12 @@ constexpr bool value_in_range_of(T val)
     return value_in_range_of_impl1<OfType, T>::test(val);
 }
 
-template<bool Value>
-using bool_constant = std::integral_constant<bool, Value>;
+#ifdef __cpp_lib_bool_constant
+    using std::bool_constant;
+#else
+    template<bool Value>
+    using bool_constant = std::integral_constant<bool, Value>;
+#endif
 
 // Stands in for number_unsigned_t in overload sets if it is the same type as
 // number_integer_t, so that the unsigned overloads do not collide with the

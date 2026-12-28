@@ -1,0 +1,379 @@
+<svg class="nj-fig nj-charts nj-charts--blog nj-charts--heat" viewBox="0 0 784 510" role="img" aria-labelledby="nj-blog-uc-x86-gcc nj-blog-uc-x86-gcc-d" xmlns="http://www.w3.org/2000/svg">
+<title id="nj-blog-uc-x86-gcc">Use cases: time of each library relative to the fastest, x86-64 with G&#8203;CC 16.2</title>
+<desc id="nj-blog-uc-x86-gcc-d">Table of relative times, libraries by use case. nlohmann/json json_document validate: 1.00; nlohmann/json json_document sum: 1.11; nlohmann/json json_document select: 1.00; nlohmann/json json_document edit: 1.00 (0.80 doing less, N); nlohmann/json json_document minify: 1.00 (0.82 doing less, N); nlohmann/json json_document write: 1.00 (0.71 doing less, N); simdjson validate: 1.41; simdjson sum: 1.00; simdjson select: 1.22 (0.48 doing less, P); simdjson edit: n/a; simdjson minify: 1.57 (0.12 doing less, P); simdjson write: 2.11; yyjson validate: 1.95; yyjson sum: 1.53; yyjson select: 1.64; yyjson edit: 1.68; yyjson minify: 1.47 (1.24 doing less, N); yyjson write: 1.25; sonic-cpp validate: no fully validating way (2.07 doing less, U); sonic-cpp sum: no fully validating way (1.55 doing less, U); sonic-cpp select: no fully validating way (1.77 doing less, U); sonic-cpp edit: no fully validating way (1.38 doing less, U); sonic-cpp minify: no fully validating way (1.58 doing less, U); sonic-cpp write: 1.45; sonic-rs (Rust) validate: 1.76; sonic-rs (Rust) sum: 1.35; sonic-rs (Rust) select: 1.52; sonic-rs (Rust) edit: 2.21; sonic-rs (Rust) minify: 1.90; sonic-rs (Rust) write: 2.05; Boost.J&#8203;SON validate: 2.05; Boost.J&#8203;SON sum: 1.67; Boost.J&#8203;SON select: 2.50; Boost.J&#8203;SON edit: 2.37; Boost.J&#8203;SON minify: 2.70; Boost.J&#8203;SON write: 2.28; nlohmann/json json validate: 1.45; nlohmann/json json sum: 1.28; nlohmann/json json select: 7.45; nlohmann/json json edit: 3.63; nlohmann/json json minify: 4.69; nlohmann/json json write: 2.09; simd-json (Rust) validate: 3.27; simd-json (Rust) sum: 2.36; simd-json (Rust) select: 3.21; simd-json (Rust) edit: 3.44; simd-json (Rust) minify: 3.97; simd-json (Rust) write: 2.59; Glaze validate: 2.21; Glaze sum: 4.53; Glaze select: 1.79 (0.69 doing less, P); Glaze edit: 5.06; Glaze minify: 5.42 (0.91 doing less, P); Glaze write: 2.19; serde_json (Rust) validate: 2.26 (1.89 doing less, U); serde_json (Rust) sum: 2.85; serde_json (Rust) select: 2.17 (1.98 doing less, U); serde_json (Rust) edit: 5.26; serde_json (Rust) minify: 5.61; serde_json (Rust) write: 2.69; RapidJSON validate: 3.34 (2.80 doing less, U); RapidJSON sum: 2.84 (2.41 doing less, U); RapidJSON select: 3.71 (3.52 doing less, U); RapidJSON edit: 3.17 (3.02 doing less, U); RapidJSON minify: 3.06 (2.31 doing less, U N); RapidJSON write: 3.44.</desc>
+<text class="nj-charts-tick" x="270" y="34">validate</text>
+<text class="nj-charts-tick" x="362" y="34">sum</text>
+<text class="nj-charts-tick" x="454" y="34">select</text>
+<text class="nj-charts-tick" x="546" y="34">edit</text>
+<text class="nj-charts-tick" x="638" y="34">minify</text>
+<text class="nj-charts-tick" x="730" y="34">write</text>
+<text class="nj-charts-rowlabel nj-charts-name-json" x="216" y="66" text-anchor="end">nlohmann/json json_document</text>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json_document · validate&#10;1.00× the time of the fastest library (fully validating)&#10;way: accept&#10;twitter.json: 163 µs&#10;citm_catalog.json: 312 µs&#10;canada.json: 663 µs&#10;jeopardy.json: 22,947 µs">
+<rect class="nj-heat-0" x="225" y="45" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="270" y="66" text-anchor="middle">1.00</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json_document · sum&#10;1.11× the time of the fastest library (fully validating)&#10;way: parse&#10;twitter.json: 212 µs&#10;citm_catalog.json: 532 µs&#10;canada.json: 1,880 µs&#10;jeopardy.json: 34,645 µs">
+<rect class="nj-heat-0" x="317" y="45" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="362" y="66" text-anchor="middle">1.11</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json_document · select&#10;1.00× the time of the fastest library (fully validating)&#10;twitter.json: 174 µs · structs (from_json)&#10;citm_catalog.json: 395 µs · parse&#10;canada.json: 689 µs · structs (from_json)&#10;jeopardy.json: 36,502 µs · parse">
+<rect class="nj-heat-0" x="409" y="45" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="454" y="66" text-anchor="middle">1.00</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json_document · edit&#10;1.00× the time of the fastest library (fully validating)&#10;way: editable&#10;twitter.json: 284 µs&#10;citm_catalog.json: 602 µs&#10;canada.json: 2,915 µs&#10;jeopardy.json: 92,746 µs">
+<rect class="nj-heat-0" x="501" y="45" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="523.5" y="66" text-anchor="middle">1.00</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json_document · edit, checking less&#10;0.80× the time of the fastest fully validating library&#10;twitter.json: 283 µs · editable (source numbers) (validates fully)&#10;citm_catalog.json: 602 µs · editable (validates fully)&#10;canada.json: 1,200 µs · editable (source numbers) (validates fully)&#10;jeopardy.json: 92,587 µs · editable (source numbers) (validates fully)&#10;copies each number&#x27;s text instead of formatting it (number_format::source)">
+<rect class="nj-heat-0" x="547" y="45" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="568.5" y="60" text-anchor="middle">0.80</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="568.5" y="73" text-anchor="middle">N</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json_document · minify&#10;1.00× the time of the fastest library (fully validating)&#10;way: parse + dump&#10;twitter.json: 254 µs&#10;citm_catalog.json: 548 µs&#10;canada.json: 2,761 µs&#10;jeopardy.json: 64,556 µs">
+<rect class="nj-heat-0" x="593" y="45" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="615.5" y="66" text-anchor="middle">1.00</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json_document · minify, checking less&#10;0.82× the time of the fastest fully validating library&#10;twitter.json: 254 µs · parse + dump (validates fully)&#10;citm_catalog.json: 546 µs · parse + dump (source numbers) (validates fully)&#10;canada.json: 1,267 µs · parse + dump (source numbers) (validates fully)&#10;jeopardy.json: 64,336 µs · parse + dump (source numbers) (validates fully)&#10;copies each number&#x27;s text instead of formatting it (number_format::source)">
+<rect class="nj-heat-0" x="639" y="45" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="660.5" y="60" text-anchor="middle">0.82</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="660.5" y="73" text-anchor="middle">N</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json_document · write&#10;1.00× the time of the fastest library (fully validating)&#10;way: dump&#10;twitter.json: 80.8 µs&#10;citm_catalog.json: 154 µs&#10;canada.json: 2,056 µs&#10;jeopardy.json: 33,315 µs">
+<rect class="nj-heat-0" x="685" y="45" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="707.5" y="66" text-anchor="middle">1.00</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json_document · write, checking less&#10;0.71× the time of the fastest fully validating library&#10;way: dump (source numbers)&#10;twitter.json: 78.5 µs (validates fully)&#10;citm_catalog.json: 149 µs (validates fully)&#10;canada.json: 562 µs (validates fully)&#10;jeopardy.json: 33,214 µs (validates fully)&#10;copies each number&#x27;s text instead of formatting it (number_format::source)">
+<rect class="nj-heat-0" x="731" y="45" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="752.5" y="60" text-anchor="middle">0.71</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="752.5" y="73" text-anchor="middle">N</text>
+</g>
+<text class="nj-charts-rowlabel " x="216" y="102" text-anchor="end">simdjson</text>
+<g class="nj-heat-cell" tabindex="0" data-tip="simdjson · validate&#10;1.41× the time of the fastest library (fully validating)&#10;way: D&#8203;OM&#10;twitter.json: 123 µs&#10;citm_catalog.json: 318 µs&#10;canada.json: 1,623 µs&#10;jeopardy.json: 47,971 µs">
+<rect class="nj-heat-1" x="225" y="81" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="270" y="102" text-anchor="middle">1.41</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simdjson · sum&#10;1.00× the time of the fastest library (fully validating)&#10;way: On-Demand&#10;twitter.json: 159 µs&#10;citm_catalog.json: 409 µs&#10;canada.json: 1,846 µs&#10;jeopardy.json: 40,771 µs">
+<rect class="nj-heat-0" x="317" y="81" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="362" y="102" text-anchor="middle">1.00</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simdjson · select&#10;1.22× the time of the fastest library (fully validating)&#10;way: D&#8203;OM&#10;twitter.json: 130 µs&#10;citm_catalog.json: 325 µs&#10;canada.json: 1,624 µs&#10;jeopardy.json: 56,438 µs">
+<rect class="nj-heat-1" x="409" y="81" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="431.5" y="102" text-anchor="middle">1.22</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simdjson · select, checking less&#10;0.48× the time of the fastest fully validating library&#10;twitter.json: 72.2 µs · On-Demand&#10;citm_catalog.json: 229 µs · On-Demand (key selectors)&#10;canada.json: 280 µs · On-Demand&#10;jeopardy.json: 19,577 µs · On-Demand&#10;reads lazily: On-Demand reads only what you ask for and steps over the rest by matching brackets">
+<rect class="nj-heat-0" x="455" y="81" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="476.5" y="96" text-anchor="middle">0.48</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="476.5" y="109" text-anchor="middle">P</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simdjson · edit&#10;simdjson&#x27;s documents are read-only: it has no A&#8203;PI to change a value and write the result">
+<rect class="nj-heat-na" x="501" y="81" width="90" height="34" rx="3"/>
+<text class="nj-charts-tick" x="546" y="102">n/a</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simdjson · minify&#10;1.57× the time of the fastest library (fully validating)&#10;way: D&#8203;OM + to_string&#10;twitter.json: 317 µs&#10;citm_catalog.json: 654 µs&#10;canada.json: 5,275 µs&#10;jeopardy.json: 139,391 µs">
+<rect class="nj-heat-2" x="593" y="81" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="615.5" y="102" text-anchor="middle">1.57</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simdjson · minify, checking less&#10;0.12× the time of the fastest fully validating library&#10;way: minify&#10;twitter.json: 28.4 µs&#10;citm_catalog.json: 73.8 µs&#10;canada.json: 142 µs&#10;jeopardy.json: 18,488 µs&#10;simdjson::minify() only removes whitespace, without parsing the values">
+<rect class="nj-heat-0" x="639" y="81" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="660.5" y="96" text-anchor="middle">0.12</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="660.5" y="109" text-anchor="middle">P</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simdjson · write&#10;2.11× the time of the fastest library (fully validating)&#10;way: to_string&#10;twitter.json: 171 µs&#10;citm_catalog.json: 322 µs&#10;canada.json: 3,715 µs&#10;jeopardy.json: 82,494 µs">
+<rect class="nj-heat-2" x="685" y="81" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="730" y="102" text-anchor="middle">2.11</text>
+</g>
+<text class="nj-charts-rowlabel " x="216" y="138" text-anchor="end">yyjson</text>
+<g class="nj-heat-cell" tabindex="0" data-tip="yyjson · validate&#10;1.95× the time of the fastest library (fully validating)&#10;twitter.json: 201 µs · insitu (copy)&#10;citm_catalog.json: 571 µs · read&#10;canada.json: 1,474 µs · read (raw numbers)&#10;jeopardy.json: 65,726 µs · insitu (copy)&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-2" x="225" y="117" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="270" y="138" text-anchor="middle">1.95</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="yyjson · sum&#10;1.53× the time of the fastest library (fully validating)&#10;twitter.json: 242 µs · insitu (copy)&#10;citm_catalog.json: 678 µs · insitu (copy)&#10;canada.json: 2,269 µs · read&#10;jeopardy.json: 71,667 µs · insitu (copy)&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-2" x="317" y="117" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="362" y="138" text-anchor="middle">1.53</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="yyjson · select&#10;1.64× the time of the fastest library (fully validating)&#10;twitter.json: 202 µs · insitu (copy)&#10;citm_catalog.json: 574 µs · insitu (copy)&#10;canada.json: 1,487 µs · read (raw numbers)&#10;jeopardy.json: 71,477 µs · insitu (copy)&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-2" x="409" y="117" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="454" y="138" text-anchor="middle">1.64</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="yyjson · edit&#10;1.68× the time of the fastest library (fully validating)&#10;twitter.json: 475 µs · insitu (copy) + mut copy&#10;citm_catalog.json: 1,045 µs · insitu (copy) + mut copy&#10;canada.json: 4,382 µs · mut copy&#10;jeopardy.json: 170,392 µs · mut copy&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-2" x="501" y="117" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="546" y="138" text-anchor="middle">1.68</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="yyjson · minify&#10;1.47× the time of the fastest library (fully validating)&#10;twitter.json: 350 µs · read + write&#10;citm_catalog.json: 781 µs · insitu (copy) + write&#10;canada.json: 3,886 µs · insitu (copy) + write&#10;jeopardy.json: 107,934 µs · insitu (copy) + write&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-1" x="593" y="117" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="615.5" y="138" text-anchor="middle">1.47</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="yyjson · minify, checking less&#10;1.24× the time of the fastest fully validating library&#10;twitter.json: 350 µs · read + write (validates fully)&#10;citm_catalog.json: 781 µs · insitu (copy) + write (validates fully)&#10;canada.json: 2,002 µs · read (raw numbers) + write (validates fully)&#10;jeopardy.json: 107,934 µs · insitu (copy) + write (validates fully)&#10;copies each number&#x27;s text instead of formatting it (YYJSON_READ_NUMBER_AS_RAW)&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-1" x="639" y="117" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="660.5" y="132" text-anchor="middle">1.24</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="660.5" y="145" text-anchor="middle">N</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="yyjson · write&#10;1.25× the time of the fastest library (fully validating)&#10;way: write&#10;twitter.json: 131 µs&#10;citm_catalog.json: 199 µs&#10;canada.json: 2,022 µs&#10;jeopardy.json: 39,589 µs">
+<rect class="nj-heat-1" x="685" y="117" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="730" y="138" text-anchor="middle">1.25</text>
+</g>
+<text class="nj-charts-rowlabel " x="216" y="174" text-anchor="end">sonic-cpp</text>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-cpp · validate, checking less&#10;2.07× the time of the fastest fully validating library&#10;way: Document&#10;twitter.json: 250 µs&#10;citm_catalog.json: 608 µs&#10;canada.json: 1,905 µs&#10;jeopardy.json: 49,259 µs&#10;trusts U&#8203;TF-8: sonic-cpp 1.0.2 doesn&#x27;t check it">
+<rect class="nj-heat-2" x="225" y="153" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="270" y="168" text-anchor="middle">2.07</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="270" y="181" text-anchor="middle">U</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-cpp · sum, checking less&#10;1.55× the time of the fastest fully validating library&#10;way: Document&#10;twitter.json: 288 µs&#10;citm_catalog.json: 742 µs&#10;canada.json: 2,259 µs&#10;jeopardy.json: 57,667 µs&#10;trusts U&#8203;TF-8: sonic-cpp 1.0.2 doesn&#x27;t check it">
+<rect class="nj-heat-2" x="317" y="153" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="362" y="168" text-anchor="middle">1.55</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="362" y="181" text-anchor="middle">U</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-cpp · select, checking less&#10;1.77× the time of the fastest fully validating library&#10;way: Document&#10;twitter.json: 254 µs&#10;citm_catalog.json: 616 µs&#10;canada.json: 1,899 µs&#10;jeopardy.json: 57,676 µs&#10;trusts U&#8203;TF-8: sonic-cpp 1.0.2 doesn&#x27;t check it">
+<rect class="nj-heat-2" x="409" y="153" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="454" y="168" text-anchor="middle">1.77</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="454" y="181" text-anchor="middle">U</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-cpp · edit, checking less&#10;1.38× the time of the fastest fully validating library&#10;way: Document&#10;twitter.json: 363 µs&#10;citm_catalog.json: 915 µs&#10;canada.json: 5,185 µs&#10;jeopardy.json: 97,416 µs&#10;trusts U&#8203;TF-8: sonic-cpp 1.0.2 doesn&#x27;t check it">
+<rect class="nj-heat-1" x="501" y="153" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="546" y="168" text-anchor="middle">1.38</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="546" y="181" text-anchor="middle">U</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-cpp · minify, checking less&#10;1.58× the time of the fastest fully validating library&#10;way: Document + Serialize&#10;twitter.json: 377 µs&#10;citm_catalog.json: 916 µs&#10;canada.json: 5,234 µs&#10;jeopardy.json: 86,261 µs&#10;trusts U&#8203;TF-8: sonic-cpp 1.0.2 doesn&#x27;t check it">
+<rect class="nj-heat-2" x="593" y="153" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="638" y="168" text-anchor="middle">1.58</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="638" y="181" text-anchor="middle">U</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-cpp · write&#10;1.45× the time of the fastest library (fully validating)&#10;way: Serialize&#10;twitter.json: 124 µs&#10;citm_catalog.json: 290 µs&#10;canada.json: 3,267 µs&#10;jeopardy.json: 31,746 µs">
+<rect class="nj-heat-1" x="685" y="153" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="730" y="174" text-anchor="middle">1.45</text>
+</g>
+<text class="nj-charts-rowlabel " x="216" y="210" text-anchor="end">sonic-rs (Rust)</text>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-rs (Rust) · validate&#10;1.76× the time of the fastest library (fully validating)&#10;twitter.json: 285 µs · Value&#10;citm_catalog.json: 593 µs · IgnoredAny&#10;canada.json: 1,263 µs · IgnoredAny&#10;jeopardy.json: 34,643 µs · IgnoredAny">
+<rect class="nj-heat-2" x="225" y="189" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="270" y="210" text-anchor="middle">1.76</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-rs (Rust) · sum&#10;1.35× the time of the fastest library (fully validating)&#10;way: visitor&#10;twitter.json: 303 µs&#10;citm_catalog.json: 621 µs&#10;canada.json: 2,675 µs&#10;jeopardy.json: 32,295 µs">
+<rect class="nj-heat-1" x="317" y="189" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="362" y="210" text-anchor="middle">1.35</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-rs (Rust) · select&#10;1.52× the time of the fastest library (fully validating)&#10;twitter.json: 295 µs · Value&#10;citm_catalog.json: 614 µs · structs&#10;canada.json: 1,263 µs · structs&#10;jeopardy.json: 40,564 µs · structs">
+<rect class="nj-heat-2" x="409" y="189" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="454" y="210" text-anchor="middle">1.52</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-rs (Rust) · edit&#10;2.21× the time of the fastest library (fully validating)&#10;way: Value&#10;twitter.json: 686 µs&#10;citm_catalog.json: 1,401 µs&#10;canada.json: 4,697 µs&#10;jeopardy.json: 245,456 µs">
+<rect class="nj-heat-2" x="501" y="189" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="546" y="210" text-anchor="middle">2.21</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-rs (Rust) · minify&#10;1.90× the time of the fastest library (fully validating)&#10;way: Value&#10;twitter.json: 522 µs&#10;citm_catalog.json: 1,175 µs&#10;canada.json: 4,640 µs&#10;jeopardy.json: 113,458 µs">
+<rect class="nj-heat-2" x="593" y="189" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="638" y="210" text-anchor="middle">1.90</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="sonic-rs (Rust) · write&#10;2.05× the time of the fastest library (fully validating)&#10;way: Value&#10;twitter.json: 228 µs&#10;citm_catalog.json: 526 µs&#10;canada.json: 2,460 µs&#10;jeopardy.json: 51,314 µs">
+<rect class="nj-heat-2" x="685" y="189" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="730" y="210" text-anchor="middle">2.05</text>
+</g>
+<text class="nj-charts-rowlabel " x="216" y="246" text-anchor="end">Boost.J&#8203;SON</text>
+<g class="nj-heat-cell" tabindex="0" data-tip="Boost.J&#8203;SON · validate&#10;2.05× the time of the fastest library (fully validating)&#10;way: S&#8203;AX (numbers: none)&#10;twitter.json: 453 µs&#10;citm_catalog.json: 673 µs&#10;canada.json: 1,102 µs&#10;jeopardy.json: 40,826 µs">
+<rect class="nj-heat-2" x="225" y="225" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="270" y="246" text-anchor="middle">2.05</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Boost.J&#8203;SON · sum&#10;1.67× the time of the fastest library (fully validating)&#10;way: S&#8203;AX&#10;twitter.json: 454 µs&#10;citm_catalog.json: 683 µs&#10;canada.json: 2,992 µs&#10;jeopardy.json: 40,898 µs">
+<rect class="nj-heat-2" x="317" y="225" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="362" y="246" text-anchor="middle">1.67</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Boost.J&#8203;SON · select&#10;2.50× the time of the fastest library (fully validating)&#10;twitter.json: 508 µs · parse_into structs&#10;citm_catalog.json: 725 µs · parse_into structs&#10;canada.json: 3,375 µs · parse&#10;jeopardy.json: 53,834 µs · parse_into structs">
+<rect class="nj-heat-2" x="409" y="225" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="454" y="246" text-anchor="middle">2.50</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Boost.J&#8203;SON · edit&#10;2.37× the time of the fastest library (fully validating)&#10;way: parse&#10;twitter.json: 966 µs&#10;citm_catalog.json: 1,251 µs&#10;canada.json: 6,572 µs&#10;jeopardy.json: 184,560 µs">
+<rect class="nj-heat-2" x="501" y="225" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="546" y="246" text-anchor="middle">2.37</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Boost.J&#8203;SON · minify&#10;2.70× the time of the fastest library (fully validating)&#10;way: parse + serialize&#10;twitter.json: 979 µs&#10;citm_catalog.json: 1,232 µs&#10;canada.json: 6,566 µs&#10;jeopardy.json: 166,601 µs">
+<rect class="nj-heat-3" x="593" y="225" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="638" y="246" text-anchor="middle">2.70</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Boost.J&#8203;SON · write&#10;2.28× the time of the fastest library (fully validating)&#10;way: serialize&#10;twitter.json: 242 µs&#10;citm_catalog.json: 416 µs&#10;canada.json: 3,182 µs&#10;jeopardy.json: 71,435 µs">
+<rect class="nj-heat-2" x="685" y="225" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="730" y="246" text-anchor="middle">2.28</text>
+</g>
+<text class="nj-charts-rowlabel nj-charts-name-json" x="216" y="282" text-anchor="end">nlohmann/json json</text>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json · validate&#10;1.45× the time of the fastest library (fully validating)&#10;way: accept&#10;twitter.json: 220 µs&#10;citm_catalog.json: 497 µs&#10;canada.json: 1,270 µs&#10;jeopardy.json: 24,370 µs">
+<rect class="nj-heat-1" x="225" y="261" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="270" y="282" text-anchor="middle">1.45</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json · sum&#10;1.28× the time of the fastest library (fully validating)&#10;way: sax&#10;twitter.json: 269 µs&#10;citm_catalog.json: 595 µs&#10;canada.json: 2,165 µs&#10;jeopardy.json: 38,198 µs">
+<rect class="nj-heat-1" x="317" y="261" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="362" y="282" text-anchor="middle">1.28</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json · select&#10;7.45× the time of the fastest library (fully validating)&#10;twitter.json: 1,726 µs · structs (from_json)&#10;citm_catalog.json: 2,654 µs · structs (from_json)&#10;canada.json: 4,948 µs · structs (from_json)&#10;jeopardy.json: 234,195 µs · parse">
+<rect class="nj-heat-4" x="409" y="261" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="454" y="282" text-anchor="middle">7.45</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json · edit&#10;3.63× the time of the fastest library (fully validating)&#10;way: ordered_json&#10;twitter.json: 1,311 µs&#10;citm_catalog.json: 2,480 µs&#10;canada.json: 7,062 µs&#10;jeopardy.json: 350,036 µs">
+<rect class="nj-heat-3" x="501" y="261" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="546" y="282" text-anchor="middle">3.63</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json · minify&#10;4.69× the time of the fastest library (fully validating)&#10;way: parse + dump&#10;twitter.json: 2,059 µs&#10;citm_catalog.json: 2,976 µs&#10;canada.json: 7,193 µs&#10;jeopardy.json: 272,648 µs">
+<rect class="nj-heat-3" x="593" y="261" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="638" y="282" text-anchor="middle">4.69</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="nlohmann/json json · write&#10;2.09× the time of the fastest library (fully validating)&#10;way: dump&#10;twitter.json: 277 µs&#10;citm_catalog.json: 358 µs&#10;canada.json: 2,240 µs&#10;jeopardy.json: 73,159 µs">
+<rect class="nj-heat-2" x="685" y="261" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="730" y="282" text-anchor="middle">2.09</text>
+</g>
+<text class="nj-charts-rowlabel " x="216" y="318" text-anchor="end">simd-json (Rust)</text>
+<g class="nj-heat-cell" tabindex="0" data-tip="simd-json (Rust) · validate&#10;3.27× the time of the fastest library (fully validating)&#10;way: tape (copy)&#10;twitter.json: 336 µs&#10;citm_catalog.json: 911 µs&#10;canada.json: 2,688 µs&#10;jeopardy.json: 107,850 µs&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-3" x="225" y="297" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="270" y="318" text-anchor="middle">3.27</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simd-json (Rust) · sum&#10;2.36× the time of the fastest library (fully validating)&#10;way: visitor (copy)&#10;twitter.json: 397 µs&#10;citm_catalog.json: 1,027 µs&#10;canada.json: 3,164 µs&#10;jeopardy.json: 117,681 µs&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-2" x="317" y="297" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="362" y="318" text-anchor="middle">2.36</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simd-json (Rust) · select&#10;3.21× the time of the fastest library (fully validating)&#10;way: structs (copy)&#10;twitter.json: 400 µs&#10;citm_catalog.json: 1,119 µs&#10;canada.json: 3,106 µs&#10;jeopardy.json: 132,452 µs&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-3" x="409" y="297" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="454" y="318" text-anchor="middle">3.21</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simd-json (Rust) · edit&#10;3.44× the time of the fastest library (fully validating)&#10;twitter.json: 1,220 µs · borrowed (copy)&#10;citm_catalog.json: 2,646 µs · borrowed (copy)&#10;canada.json: 9,021 µs · owned (copy)&#10;jeopardy.json: 223,389 µs · borrowed (copy)&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-3" x="501" y="297" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="546" y="318" text-anchor="middle">3.44</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simd-json (Rust) · minify&#10;3.97× the time of the fastest library (fully validating)&#10;way: borrowed (copy)&#10;twitter.json: 1,217 µs&#10;citm_catalog.json: 2,595 µs&#10;canada.json: 9,020 µs&#10;jeopardy.json: 215,386 µs&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-3" x="593" y="297" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="638" y="318" text-anchor="middle">3.97</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="simd-json (Rust) · write&#10;2.59× the time of the fastest library (fully validating)&#10;way: borrowed&#10;twitter.json: 393 µs&#10;citm_catalog.json: 523 µs&#10;canada.json: 3,159 µs&#10;jeopardy.json: 59,009 µs">
+<rect class="nj-heat-3" x="685" y="297" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="730" y="318" text-anchor="middle">2.59</text>
+</g>
+<text class="nj-charts-rowlabel " x="216" y="354" text-anchor="end">Glaze</text>
+<g class="nj-heat-cell" tabindex="0" data-tip="Glaze · validate&#10;2.21× the time of the fastest library (fully validating)&#10;way: validate_json&#10;twitter.json: 364 µs&#10;citm_catalog.json: 813 µs&#10;canada.json: 1,374 µs&#10;jeopardy.json: 45,568 µs">
+<rect class="nj-heat-2" x="225" y="333" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="270" y="354" text-anchor="middle">2.21</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Glaze · sum&#10;4.53× the time of the fastest library (fully validating)&#10;way: generic (double, strict)&#10;twitter.json: 1,333 µs&#10;citm_catalog.json: 2,220 µs&#10;canada.json: 5,293 µs&#10;jeopardy.json: 131,617 µs">
+<rect class="nj-heat-3" x="317" y="333" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="362" y="354" text-anchor="middle">4.53</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Glaze · select&#10;1.79× the time of the fastest library (fully validating)&#10;way: structs (validate_skipped)&#10;twitter.json: 328 µs&#10;citm_catalog.json: 845 µs&#10;canada.json: 1,372 µs&#10;jeopardy.json: 46,615 µs">
+<rect class="nj-heat-2" x="409" y="333" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="431.5" y="354" text-anchor="middle">1.79</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Glaze · select, checking less&#10;0.69× the time of the fastest fully validating library&#10;way: structs&#10;twitter.json: 207 µs&#10;citm_catalog.json: 214 µs&#10;canada.json: 263 µs&#10;jeopardy.json: 34,360 µs&#10;reads into structs and steps over fields it doesn&#x27;t know without checking them (validate_skipped checks them too)">
+<rect class="nj-heat-0" x="455" y="333" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="476.5" y="348" text-anchor="middle">0.69</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="476.5" y="361" text-anchor="middle">P</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Glaze · edit&#10;5.06× the time of the fastest library (fully validating)&#10;way: generic (strict)&#10;twitter.json: 2,019 µs&#10;citm_catalog.json: 3,572 µs&#10;canada.json: 11,990 µs&#10;jeopardy.json: 351,612 µs">
+<rect class="nj-heat-4" x="501" y="333" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="546" y="354" text-anchor="middle">5.06</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Glaze · minify&#10;5.42× the time of the fastest library (fully validating)&#10;way: generic (strict)&#10;twitter.json: 1,964 µs&#10;citm_catalog.json: 3,506 µs&#10;canada.json: 11,979 µs&#10;jeopardy.json: 258,721 µs">
+<rect class="nj-heat-4" x="593" y="333" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="615.5" y="354" text-anchor="middle">5.42</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Glaze · minify, checking less&#10;0.91× the time of the fastest fully validating library&#10;way: minify_json&#10;twitter.json: 265 µs&#10;citm_catalog.json: 754 µs&#10;canada.json: 1,645 µs&#10;jeopardy.json: 52,236 µs&#10;minify_json only removes whitespace, without parsing the values">
+<rect class="nj-heat-0" x="639" y="333" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="660.5" y="348" text-anchor="middle">0.91</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="660.5" y="361" text-anchor="middle">P</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="Glaze · write&#10;2.19× the time of the fastest library (fully validating)&#10;twitter.json: 265 µs · generic&#10;citm_catalog.json: 428 µs · generic&#10;canada.json: 2,403 µs · generic (strict)&#10;jeopardy.json: 72,007 µs · generic">
+<rect class="nj-heat-2" x="685" y="333" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="730" y="354" text-anchor="middle">2.19</text>
+</g>
+<text class="nj-charts-rowlabel " x="216" y="390" text-anchor="end">serde_json (Rust)</text>
+<g class="nj-heat-cell" tabindex="0" data-tip="serde_json (Rust) · validate&#10;2.26× the time of the fastest library (fully validating)&#10;way: from_utf8 + IgnoredAny&#10;twitter.json: 390 µs&#10;citm_catalog.json: 986 µs&#10;canada.json: 1,560 µs&#10;jeopardy.json: 33,730 µs">
+<rect class="nj-heat-2" x="225" y="369" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="247.5" y="390" text-anchor="middle">2.26</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="serde_json (Rust) · validate, checking less&#10;1.89× the time of the fastest fully validating library&#10;way: IgnoredAny&#10;twitter.json: 263 µs&#10;citm_catalog.json: 839 µs&#10;canada.json: 1,434 µs&#10;jeopardy.json: 31,073 µs&#10;trusts U&#8203;TF-8 in the strings it skips (from_slice); strings it reads are checked">
+<rect class="nj-heat-2" x="271" y="369" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="292.5" y="384" text-anchor="middle">1.89</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="292.5" y="397" text-anchor="middle">U</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="serde_json (Rust) · sum&#10;2.85× the time of the fastest library (fully validating)&#10;way: visitor&#10;twitter.json: 776 µs&#10;citm_catalog.json: 1,232 µs&#10;canada.json: 4,779 µs&#10;jeopardy.json: 70,724 µs">
+<rect class="nj-heat-3" x="317" y="369" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="362" y="390" text-anchor="middle">2.85</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="serde_json (Rust) · select&#10;2.17× the time of the fastest library (fully validating)&#10;way: from_utf8 + structs&#10;twitter.json: 433 µs&#10;citm_catalog.json: 1,058 µs&#10;canada.json: 1,562 µs&#10;jeopardy.json: 53,949 µs">
+<rect class="nj-heat-2" x="409" y="369" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="431.5" y="390" text-anchor="middle">2.17</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="serde_json (Rust) · select, checking less&#10;1.98× the time of the fastest fully validating library&#10;twitter.json: 368 µs · structs&#10;citm_catalog.json: 918 µs · structs&#10;canada.json: 1,444 µs · structs&#10;jeopardy.json: 53,949 µs · from_utf8 + structs (validates fully)&#10;trusts U&#8203;TF-8 in the strings it skips (from_slice); strings it reads are checked">
+<rect class="nj-heat-2" x="455" y="369" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="476.5" y="384" text-anchor="middle">1.98</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="476.5" y="397" text-anchor="middle">U</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="serde_json (Rust) · edit&#10;5.26× the time of the fastest library (fully validating)&#10;way: Value&#10;twitter.json: 2,456 µs&#10;citm_catalog.json: 3,588 µs&#10;canada.json: 10,300 µs&#10;jeopardy.json: 390,884 µs">
+<rect class="nj-heat-4" x="501" y="369" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="546" y="390" text-anchor="middle">5.26</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="serde_json (Rust) · minify&#10;5.61× the time of the fastest library (fully validating)&#10;way: Value&#10;twitter.json: 2,427 µs&#10;citm_catalog.json: 3,664 µs&#10;canada.json: 10,128 µs&#10;jeopardy.json: 272,783 µs">
+<rect class="nj-heat-4" x="593" y="369" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="638" y="390" text-anchor="middle">5.61</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="serde_json (Rust) · write&#10;2.69× the time of the fastest library (fully validating)&#10;way: Value&#10;twitter.json: 408 µs&#10;citm_catalog.json: 610 µs&#10;canada.json: 2,435 µs&#10;jeopardy.json: 73,915 µs">
+<rect class="nj-heat-3" x="685" y="369" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="730" y="390" text-anchor="middle">2.69</text>
+</g>
+<text class="nj-charts-rowlabel " x="216" y="426" text-anchor="end">RapidJSON</text>
+<g class="nj-heat-cell" tabindex="0" data-tip="RapidJSON · validate&#10;3.34× the time of the fastest library (fully validating)&#10;twitter.json: 733 µs · insitu (copy)&#10;citm_catalog.json: 834 µs · S&#8203;AX (string stream)&#10;canada.json: 2,115 µs · S&#8203;AX (string stream, default precision)&#10;jeopardy.json: 73,987 µs · S&#8203;AX (string stream, default precision)&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-3" x="225" y="405" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="247.5" y="426" text-anchor="middle">3.34</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="RapidJSON · validate, checking less&#10;2.80× the time of the fastest fully validating library&#10;twitter.json: 538 µs · S&#8203;AX (default precision) (no encoding check)&#10;citm_catalog.json: 670 µs · S&#8203;AX (default precision) (no encoding check)&#10;canada.json: 2,115 µs · S&#8203;AX (string stream, default precision) (validates fully)&#10;jeopardy.json: 62,416 µs · S&#8203;AX (string stream) (no encoding check)&#10;trusts U&#8203;TF-8: RapidJSON&#x27;s default (kParseValidateEncodingFlag checks it)">
+<rect class="nj-heat-3" x="271" y="405" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="292.5" y="420" text-anchor="middle">2.80</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="292.5" y="433" text-anchor="middle">U</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="RapidJSON · sum&#10;2.84× the time of the fastest library (fully validating)&#10;twitter.json: 763 µs · insitu (copy)&#10;citm_catalog.json: 868 µs · S&#8203;AX (string stream)&#10;canada.json: 6,142 µs · S&#8203;AX (string stream)&#10;jeopardy.json: 77,754 µs · S&#8203;AX (string stream)&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-3" x="317" y="405" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="339.5" y="426" text-anchor="middle">2.84</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="RapidJSON · sum, checking less&#10;2.41× the time of the fastest fully validating library&#10;twitter.json: 534 µs · S&#8203;AX (no encoding check)&#10;citm_catalog.json: 751 µs · S&#8203;AX (no encoding check)&#10;canada.json: 6,142 µs · S&#8203;AX (string stream) (validates fully)&#10;jeopardy.json: 67,048 µs · S&#8203;AX (string stream) (no encoding check)&#10;trusts U&#8203;TF-8: RapidJSON&#x27;s default (kParseValidateEncodingFlag checks it)">
+<rect class="nj-heat-2" x="363" y="405" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="384.5" y="420" text-anchor="middle">2.41</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="384.5" y="433" text-anchor="middle">U</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="RapidJSON · select&#10;3.71× the time of the fastest library (fully validating)&#10;twitter.json: 733 µs · insitu (copy)&#10;citm_catalog.json: 989 µs · Document (string stream)&#10;canada.json: 5,198 µs · Document (raw numbers)&#10;jeopardy.json: 86,590 µs · Document (string stream)&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-3" x="409" y="405" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="431.5" y="426" text-anchor="middle">3.71</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="RapidJSON · select, checking less&#10;3.52× the time of the fastest fully validating library&#10;twitter.json: 647 µs · Document (no encoding check)&#10;citm_catalog.json: 953 µs · Document (no encoding check)&#10;canada.json: 5,158 µs · Document (raw numbers) (no encoding check)&#10;jeopardy.json: 83,219 µs · Document (string stream) (no encoding check)&#10;trusts U&#8203;TF-8: RapidJSON&#x27;s default (kParseValidateEncodingFlag checks it)">
+<rect class="nj-heat-3" x="455" y="405" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="476.5" y="420" text-anchor="middle">3.52</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="476.5" y="433" text-anchor="middle">U</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="RapidJSON · edit&#10;3.17× the time of the fastest library (fully validating)&#10;twitter.json: 1,292 µs · insitu (copy)&#10;citm_catalog.json: 1,565 µs · insitu (copy)&#10;canada.json: 13,244 µs · Document (string stream)&#10;jeopardy.json: 175,163 µs · Document (string stream)&#10;(copy): parses in place, on a copy of the input that is part of the time">
+<rect class="nj-heat-3" x="501" y="405" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="523.5" y="426" text-anchor="middle">3.17</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="RapidJSON · edit, checking less&#10;3.02× the time of the fastest fully validating library&#10;twitter.json: 1,118 µs · Document (no encoding check)&#10;citm_catalog.json: 1,522 µs · Document (string stream) (no encoding check)&#10;canada.json: 13,193 µs · Document (string stream) (no encoding check)&#10;jeopardy.json: 172,131 µs · Document (string stream) (no encoding check)&#10;trusts U&#8203;TF-8: RapidJSON&#x27;s default (kParseValidateEncodingFlag checks it)">
+<rect class="nj-heat-3" x="547" y="405" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="568.5" y="420" text-anchor="middle">3.02</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="568.5" y="433" text-anchor="middle">U</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="RapidJSON · minify&#10;3.06× the time of the fastest library (fully validating)&#10;way: S&#8203;AX to Writer (string stream)&#10;twitter.json: 1,023 µs&#10;citm_catalog.json: 1,175 µs&#10;canada.json: 12,689 µs&#10;jeopardy.json: 143,316 µs">
+<rect class="nj-heat-3" x="593" y="405" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="615.5" y="426" text-anchor="middle">3.06</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="RapidJSON · minify, checking less&#10;2.31× the time of the fastest fully validating library&#10;twitter.json: 815 µs · S&#8203;AX to Writer (no encoding check)&#10;citm_catalog.json: 1,109 µs · S&#8203;AX to Writer (no encoding check)&#10;canada.json: 5,981 µs · S&#8203;AX to Writer (raw numbers) (validates fully)&#10;jeopardy.json: 131,232 µs · S&#8203;AX to Writer (string stream) (no encoding check)&#10;trusts U&#8203;TF-8: RapidJSON&#x27;s default (kParseValidateEncodingFlag checks it)&#10;copies each number&#x27;s text instead of formatting it (kParseNumbersAsStringsFlag)">
+<rect class="nj-heat-2" x="639" y="405" width="44" height="34" rx="3"/>
+<text class="nj-charts-cell" x="660.5" y="420" text-anchor="middle">2.31</text>
+<text class="nj-charts-cell nj-charts-cell--small" x="660.5" y="433" text-anchor="middle">U N</text>
+</g>
+<g class="nj-heat-cell" tabindex="0" data-tip="RapidJSON · write&#10;3.44× the time of the fastest library (fully validating)&#10;way: Writer&#10;twitter.json: 439 µs&#10;citm_catalog.json: 479 µs&#10;canada.json: 6,593 µs&#10;jeopardy.json: 85,816 µs">
+<rect class="nj-heat-3" x="685" y="405" width="90" height="34" rx="3"/>
+<text class="nj-charts-cell" x="730" y="426" text-anchor="middle">3.44</text>
+</g>
+<text class="nj-charts-tick nj-charts-tick--l" x="8" y="472">time relative to the fastest fully validating library, less is better</text>
+<g><rect class="nj-heat-0" x="8" y="482" width="76" height="20" rx="3"/>
+<text class="nj-charts-cell nj-charts-cell--small" x="46" y="496" text-anchor="middle">below 1.15</text></g>
+<g><rect class="nj-heat-1" x="88" y="482" width="76" height="20" rx="3"/>
+<text class="nj-charts-cell nj-charts-cell--small" x="126" y="496" text-anchor="middle">1.15 to 1.5</text></g>
+<g><rect class="nj-heat-2" x="168" y="482" width="76" height="20" rx="3"/>
+<text class="nj-charts-cell nj-charts-cell--small" x="206" y="496" text-anchor="middle">1.5 to 2.5</text></g>
+<g><rect class="nj-heat-3" x="248" y="482" width="76" height="20" rx="3"/>
+<text class="nj-charts-cell nj-charts-cell--small" x="286" y="496" text-anchor="middle">2.5 to 5</text></g>
+<g><rect class="nj-heat-4" x="328" y="482" width="76" height="20" rx="3"/>
+<text class="nj-charts-cell nj-charts-cell--small" x="366" y="496" text-anchor="middle">5 and more</text></g>
+<rect class="nj-heat-na" x="420" y="482" width="40" height="20" rx="3"/>
+<text class="nj-charts-tick" x="440" y="496">n/a</text>
+<text class="nj-charts-tick nj-charts-tick--l" x="468" y="496">no A&#8203;PI for it</text>
+</svg>

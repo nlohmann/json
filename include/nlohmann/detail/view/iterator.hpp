@@ -105,12 +105,15 @@ class view_iterator
     }
 
     /// the key of the current object member; throws invalid_iterator.207 for
-    /// other iterators, like basic_json's iterators
+    /// other iterators, like basic_json's iterators (but without the context
+    /// JSON_DIAGNOSTICS and JSON_DIAGNOSTIC_POSITIONS add: the iterator does not
+    /// know the value it iterates over, and keeping it would make iterators
+    /// larger, which keeps GCC from inlining recursive walks)
     string_view_t key() const
     {
         if (NLOHMANN_VIEW_UNLIKELY(m_value_offset == 0))
         {
-            throw_invalid_iterator(207, "cannot use key() for non-object iterators");
+            throw_invalid_iterator(exception_id::iterator_key_not_object, "cannot use key() for non-object iterators");
         }
         return string_view_t(m_doc->str(*m_pos), m_pos->len);
     }
@@ -135,7 +138,8 @@ class view_iterator
 /*!
 @brief a (key, value) item of basic_json_view::items()
 
-The key of an array element is its index, as for basic_json::items().
+The key of an array element is its index; a primitive's key is empty, as for
+basic_json::items().
 Supports structured bindings: for (const auto [key, value] : view.items())
 */
 template<typename View>
@@ -145,21 +149,28 @@ class view_item
     using string_view_t = typename View::string_view_t;
     using iterator = view_iterator<View>;
 
-    view_item(const iterator& it, std::size_t index)
+    view_item(const iterator& it, std::size_t index, bool array)
         : m_it(it)
-    {
-        if (!it.is_object_iterator())
-        {
-            m_index = std::to_string(index);
-        }
-    }
+        , m_position(index)
+        , m_is_array(array)
+    {}
 
-    /// the member key, or the element index for arrays
+    /// the member key, the element index for arrays (as text made on the
+    /// first call, so that iterating over the values pays nothing for it),
+    /// or an empty key for primitive values
     string_view_t key() const
     {
         if (m_it.is_object_iterator())
         {
             return m_it.key();
+        }
+        if (!m_is_array)
+        {
+            return {};
+        }
+        if (m_index.empty())
+        {
+            m_index = std::to_string(m_position);
         }
         return string_view_t(m_index.data(), m_index.size());
     }
@@ -183,7 +194,9 @@ class view_item
 
   private:
     iterator m_it;
-    std::string m_index{}; // NOLINT(readability-redundant-member-init)
+    std::size_t m_position; ///< the index of an array element
+    bool m_is_array; ///< whether the element belongs to an array
+    mutable std::string m_index{}; ///< the text of m_position, once key() was called // NOLINT(readability-redundant-member-init)
 };
 
 /// the range returned by basic_json_view::items()
@@ -202,13 +215,16 @@ class view_items
         using pointer = void;
         using reference = item;
 
-        explicit iterator(const view_iterator<View>& it) noexcept
+        iterator() noexcept = default;
+
+        explicit iterator(const view_iterator<View>& it, bool array) noexcept
             : m_it(it)
+            , m_is_array(array)
         {}
 
         item operator*() const
         {
-            return item(m_it, m_index);
+            return item(m_it, m_index, m_is_array);
         }
 
         iterator& operator++() noexcept
@@ -236,8 +252,10 @@ class view_items
         }
 
       private:
-        view_iterator<View> m_it;
+        // Explicit initialization is required by GCC's -Weffc++.
+        view_iterator<View> m_it{}; // NOLINT(readability-redundant-member-init)
         std::size_t m_index = 0;
+        bool m_is_array = false;
     };
 
     explicit view_items(const View& v) noexcept
@@ -246,12 +264,12 @@ class view_items
 
     iterator begin() const noexcept
     {
-        return iterator(m_view.begin());
+        return iterator(m_view.begin(), m_view.is_array());
     }
 
     iterator end() const noexcept
     {
-        return iterator(m_view.end());
+        return iterator(m_view.end(), m_view.is_array());
     }
 
   private:

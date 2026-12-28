@@ -3,7 +3,7 @@
 This page is a per-release reference of changes to the public API surface, derived by
 diffing the recorded snapshots under `tools/api_checker/history/` (see
 [tools/api_checker/README.md](https://github.com/nlohmann/json/blob/develop/tools/api_checker/README.md)).
-It complements, and does **not** replace, the [release notes](releases.md): the release notes
+It complements, and does **not** replace, the [release notes](releases/index.md): the release notes
 are a curated, prose summary of everything notable about a release; this page tracks the
 public API specifically, function by function, covering `v3.1.0` through `v3.12.0` (the range
 currently backfilled into `tools/api_checker/history/`).

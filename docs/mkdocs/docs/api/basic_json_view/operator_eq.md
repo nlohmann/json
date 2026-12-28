@@ -7,6 +7,10 @@ bool operator==(const basic_json_view& lhs, const basic_json_view& rhs);
 // (2)
 bool operator==(const basic_json_view& lhs, const BasicJsonType& rhs);
 bool operator==(const BasicJsonType& lhs, const basic_json_view& rhs);
+
+// (3)
+template<view_mode M>
+bool operator==(const basic_json_view& lhs, const basic_json_view<BasicJsonType, M>& rhs);
 ```
 
 1. Compares two views for equality: whether the values [`BasicJsonType::parse()`](../basic_json/parse.md) would
@@ -14,12 +18,16 @@ bool operator==(const BasicJsonType& lhs, const basic_json_view& rhs);
 2. Compares a view and a `BasicJsonType` value for equality, in either order: whether the value `parse()` would
    produce for the view and the other operand are equal, according to `BasicJsonType`'s
    [`operator==`](../basic_json/operator_eq.md).
+3. Like overload 1, for two views of the same `BasicJsonType` but of different [view modes](../view_mode.md), in
+   either order: a view of a read-only document (such as a [`json_view`](../json_view.md)) and a view of an editable
+   document (such as a [`json_editable_view`](../json_editable_view.md)). This overload only takes part in overload
+   resolution if `M` is not the mode of `lhs`.
 
-Neither overload builds a `BasicJsonType` value for a view to do the comparison (see [Notes](#notes) below). Numbers
+No overload builds a `BasicJsonType` value for a view to do the comparison (see [Notes](#notes) below). Numbers
 compare by value across their types (`#!cpp 1 == 1.0`), and an object compares by its members, with duplicate keys
-resolved exactly as `parse()` resolves them -- the last value, at the position of the first occurrence of the key.
+resolved exactly as `parse()` resolves them — the last value, at the position of the first occurrence of the key.
 This is not what [`operator[]`](operator[].md) and the other lookups return for a duplicate key: they find the *first*
-member (see [Duplicate keys](../../features/json_view.md#duplicate-keys)).
+member (see [Duplicate keys](../../features/json_view/differences.md#duplicate-keys)).
 
 ## Parameters
 
@@ -55,9 +63,11 @@ compared. Two arrays of different [`size()`](size.md) are rejected without visit
 ## Notes
 
 Only a single number, boolean, or `#!cpp null` value is ever materialized into a `BasicJsonType`, to reuse its
-`operator==` -- for numbers, so that values written differently in the source text but equal in value (e.g. an
+`operator==` — for numbers, so that values written differently in the source text but equal in value (e.g. an
 integer and a floating-point literal) still compare equal, following the same rules `BasicJsonType` does for special
-values such as `#!cpp NaN`. Constructing one of these scalars never allocates. Strings are compared directly, without
+values such as `#!cpp NaN`: a `#!cpp NaN` that an [edit](../basic_json_document/set.md) wrote is not equal to itself, so
+a view of it is not equal to itself either, nor is a view of an array or object that contains one, as for
+`BasicJsonType`. Constructing one of these scalars never allocates. Strings are compared directly, without
 allocating, either from the source text on both sides or, for overload 2, against `BasicJsonType`'s own string.
 Arrays and objects are never materialized at all; only their elements or members are visited, one pair at a time.
 
@@ -85,7 +95,7 @@ the way to get a `BasicJsonType` value that supports it.
 ??? example
 
     The example below checks whether a newly received configuration differs from the previous one, and whether a
-    received document matches what a test expects -- directly on views, without ever materializing a `BasicJsonType`
+    received document matches what a test expects — directly on views, without ever materializing a `BasicJsonType`
     value for either side.
 
     ```cpp
@@ -100,8 +110,8 @@ the way to get a `BasicJsonType` value that supports it.
 
 ## See also
 
-- [operator!=](operator_ne.md) - compare for inequality
-- [materialize](materialize.md) - build a `BasicJsonType` value, e.g. to keep comparing after the document is gone
+- [`operator!=`](operator_ne.md) - compare for inequality
+- [`materialize`](materialize.md) - build a `BasicJsonType` value, e.g. to keep comparing after the document is gone
 - [`BasicJsonType::operator==`](../basic_json/operator_eq.md) - the corresponding function of `basic_json`
 
 ## Version history

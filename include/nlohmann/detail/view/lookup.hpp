@@ -125,9 +125,15 @@ template<bool Editable>
 std::size_t count_members(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
 {
     using nav = navigation<Editable>;
-    std::size_t result = 0;
+    const node* const first = find_member<Editable>(d, object, key, n);
+    if (first == nullptr)
+    {
+        return 0;
+    }
+    // Even with the index, find_member returns the first occurrence.
+    std::size_t result = 1;
     const node* const end = nav::end(d, object);
-    for (const node* m = nav::first(d, object); m != end; m = document_data::after(m + 1))
+    for (const node* m = document_data::after(first + 1); m != end; m = document_data::after(m + 1))
     {
         if (d.key_equals(*m, key, n))
         {
@@ -166,6 +172,10 @@ const node* element_at(const document_data& d, const node* array, std::size_t id
     {
         return e + idx; // a growable block: one link per element
     }
+    if (array->next == array->len + 1u && (!nav::editable() || (array->flags & node_flags::moved) == 0))
+    {
+        return e + idx; // no element has a subtree: the elements are the nodes after the array
+    }
     for (std::size_t i = 0; i < idx; ++i)
     {
         e = document_data::after(e);
@@ -178,10 +188,13 @@ const node* element_at(const document_data& d, const node* array, std::size_t id
 template<bool Editable>
 const node* last_child(const document_data& d, const node* container) noexcept
 {
-    const std::size_t value_offset = container->kind == static_cast<std::uint8_t>(value_t::object) ? 1 : 0;
+    if (container->kind == node_kind::array)
+    {
+        return element_at<Editable>(d, container, container->len - 1u);
+    }
     const node* const end = navigation<Editable>::end(d, container);
     const node* last = navigation<Editable>::first(d, container);
-    for (const node* c = document_data::after(last + value_offset); c != end; c = document_data::after(c + value_offset))
+    for (const node* c = document_data::after(last + 1); c != end; c = document_data::after(c + 1))
     {
         last = c;
     }

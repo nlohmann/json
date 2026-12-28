@@ -1,0 +1,3202 @@
+{
+ "mac": {
+  "apache_builds": {
+   "nlohmann json_document": {
+    "us": 39.1,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 59.3,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 54.1,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 35.2,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 86.5,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 109.6,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 259.9,
+    "variant": "SAX (string stream)"
+   },
+   "serde_json": {
+    "us": 90.1,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 65.2,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 57.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "github_events": {
+   "nlohmann json_document": {
+    "us": 14.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 22.2,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 18.9,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 18.2,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 35.1,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 57.2,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 141.3,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 36.7,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 25.2,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 28.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "google_maps_api_compact_response": {
+   "nlohmann json_document": {
+    "us": 5.4,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 8.4,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 6.3,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 7.6,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 12.9,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 11.6,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 26.9,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 14.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 9.0,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 10.7,
+    "variant": "tape (copy)"
+   }
+  },
+  "google_maps_api_response": {
+   "nlohmann json_document": {
+    "us": 8.6,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 14.5,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 9.5,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 9.5,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 17.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 19.2,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 37.0,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 20.8,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 14.7,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 13.7,
+    "variant": "tape (copy)"
+   }
+  },
+  "gsoc-2018": {
+   "nlohmann json_document": {
+    "us": 450.5,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 586.2,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 940.1,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 851.9,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 1048.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 2790.7,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 7094.0,
+    "variant": "SAX (string stream)"
+   },
+   "serde_json": {
+    "us": 1069.8,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 785.3,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 1284.8,
+    "variant": "tape (copy)"
+   }
+  },
+  "instruments": {
+   "nlohmann json_document": {
+    "us": 73.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 121.2,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 78.2,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 83.2,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 137.8,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 158.5,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 367.4,
+    "variant": "SAX (string stream)"
+   },
+   "serde_json": {
+    "us": 165.1,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 129.0,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 113.7,
+    "variant": "tape (copy)"
+   }
+  },
+  "marine_ik": {
+   "nlohmann json_document": {
+    "us": 1346.5,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 2135.9,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 2362.7,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 2417.5,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 2281.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 2487.2,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 3661.1,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 2881.8,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 3006.3,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 3254.2,
+    "variant": "tape (copy)"
+   }
+  },
+  "mesh": {
+   "nlohmann json_document": {
+    "us": 350.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 630.4,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 566.6,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 629.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 522.3,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 586.6,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 800.0,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 619.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 791.5,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 755.5,
+    "variant": "tape (copy)"
+   }
+  },
+  "mesh.pretty": {
+   "nlohmann json_document": {
+    "us": 712.8,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 859.2,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 956.0,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 858.4,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 843.0,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 951.3,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 1430.3,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 1157.7,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 1200.5,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 1124.2,
+    "variant": "tape (copy)"
+   }
+  },
+  "numbers": {
+   "nlohmann json_document": {
+    "us": 62.9,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 78.0,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 103.5,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 116.9,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 89.8,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 88.7,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 134.4,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 115.2,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 142.5,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 134.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "random": {
+   "nlohmann json_document": {
+    "us": 210.8,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 396.8,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 317.4,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 258.2,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 446.3,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 603.2,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 1215.3,
+    "variant": "SAX (string stream)"
+   },
+   "serde_json": {
+    "us": 642.0,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 274.5,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 343.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "repeat": {
+   "nlohmann json_document": {
+    "us": 2.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 5.4,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 4.5,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 4.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 6.9,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 10.5,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 14.5,
+    "variant": "SAX (string stream)"
+   },
+   "serde_json": {
+    "us": 9.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 5.8,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 5.8,
+    "variant": "tape (copy)"
+   }
+  },
+  "semanticscholar-corpus": {
+   "nlohmann json_document": {
+    "us": 2179.5,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 2728.2,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 3581.0,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 3431.2,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 4625.1,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 8281.0,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 20741.0,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 4851.4,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 2823.5,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 4811.0,
+    "variant": "tape (copy)"
+   }
+  },
+  "tree-pretty": {
+   "nlohmann json_document": {
+    "us": 10.6,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 17.5,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 11.2,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 11.4,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 22.1,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 24.6,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 54.5,
+    "variant": "SAX (string stream)"
+   },
+   "serde_json": {
+    "us": 26.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 17.4,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 18.3,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_api_compact_response": {
+   "nlohmann json_document": {
+    "us": 3.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 3.7,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 3.3,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 3.6,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 5.6,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 9.0,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 24.5,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 6.8,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 4.7,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 5.4,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_api_response": {
+   "nlohmann json_document": {
+    "us": 4.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 5.4,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 4.3,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 4.4,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 7.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 11.9,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 30.2,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 9.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 8.0,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 7.0,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_timeline": {
+   "nlohmann json_document": {
+    "us": 15.2,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 19.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 15.6,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 18.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 29.8,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 39.8,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 102.7,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 34.6,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 27.3,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 30.1,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitterescaped": {
+   "nlohmann json_document": {
+    "us": 205.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 230.6,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 221.4,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 266.6,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 477.0,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 558.8,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 1204.2,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 411.7,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 323.0,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 555.5,
+    "variant": "tape (copy)"
+   }
+  },
+  "update-center": {
+   "nlohmann json_document": {
+    "us": 196.9,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 230.4,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 246.8,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 251.2,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 425.5,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 546.1,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 1341.2,
+    "variant": "SAX"
+   },
+   "serde_json": {
+    "us": 418.3,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 228.4,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 322.4,
+    "variant": "tape (copy)"
+   }
+  }
+ },
+ "x86-clang": {
+  "apache_builds": {
+   "nlohmann json_document": {
+    "us": 36.8,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 53.9,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 44.0,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 26.6,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 80.1,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 83.5,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 205.7,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 66.7,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 47.7,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 67.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "github_events": {
+   "nlohmann json_document": {
+    "us": 14.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 19.8,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 19.8,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 12.5,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 32.4,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 27.2,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 108.2,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 25.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 20.5,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 29.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "google_maps_api_compact_response": {
+   "nlohmann json_document": {
+    "us": 6.3,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 8.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 5.9,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 6.1,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 11.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 7.8,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 21.8,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 9.3,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 8.4,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 13.9,
+    "variant": "tape (copy)"
+   }
+  },
+  "google_maps_api_response": {
+   "nlohmann json_document": {
+    "us": 8.6,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 14.0,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 9.9,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 6.9,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 17.3,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 20.4,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 24.7,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 16.7,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 12.4,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 15.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "gsoc-2018": {
+   "nlohmann json_document": {
+    "us": 443.1,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 518.6,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 1232.3,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 588.3,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 1040.1,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 682.2,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 5033.4,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 879.0,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 795.6,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 1395.8,
+    "variant": "tape (copy)"
+   }
+  },
+  "instruments": {
+   "nlohmann json_document": {
+    "us": 60.4,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 109.0,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 82.8,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 55.7,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 126.4,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 161.1,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 241.9,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 132.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 110.2,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 140.5,
+    "variant": "tape (copy)"
+   }
+  },
+  "marine_ik": {
+   "nlohmann json_document": {
+    "us": 1422.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 2122.2,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 2401.2,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 2089.3,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 1969.8,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 2000.0,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 3075.8,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 2834.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 2892.1,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 4083.0,
+    "variant": "tape (copy)"
+   }
+  },
+  "mesh": {
+   "nlohmann json_document": {
+    "us": 314.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 569.6,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 571.6,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 569.9,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 453.9,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 779.0,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 747.2,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 624.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 666.1,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 983.9,
+    "variant": "tape (copy)"
+   }
+  },
+  "mesh.pretty": {
+   "nlohmann json_document": {
+    "us": 765.4,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 788.9,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 1073.5,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 728.2,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 708.1,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 913.5,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 1175.0,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 1054.3,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 912.9,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 1350.7,
+    "variant": "tape (copy)"
+   }
+  },
+  "numbers": {
+   "nlohmann json_document": {
+    "us": 56.4,
+    "variant": "parse"
+   },
+   "nlohmann json": {
+    "us": 71.9,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 99.4,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 104.4,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 80.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 54.7,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 147.8,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 107.4,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 99.1,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 144.0,
+    "variant": "tape (copy)"
+   }
+  },
+  "random": {
+   "nlohmann json_document": {
+    "us": 234.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 360.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 323.4,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 172.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 392.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 690.4,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 991.5,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 497.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 244.6,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 471.4,
+    "variant": "tape (copy)"
+   }
+  },
+  "repeat": {
+   "nlohmann json_document": {
+    "us": 3.4,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 4.6,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 4.0,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 2.7,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 5.5,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 10.1,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 9.6,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 8.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 4.2,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 6.2,
+    "variant": "tape (copy)"
+   }
+  },
+  "semanticscholar-corpus": {
+   "nlohmann json_document": {
+    "us": 2155.1,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 2451.4,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 4471.9,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 3628.2,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 4662.5,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 3436.2,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 16416.8,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 3922.0,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 3123.0,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 5293.5,
+    "variant": "tape (copy)"
+   }
+  },
+  "tree-pretty": {
+   "nlohmann json_document": {
+    "us": 9.6,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 16.9,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 11.3,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 8.3,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 21.3,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 24.6,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 33.4,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 20.8,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 15.2,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 20.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_api_compact_response": {
+   "nlohmann json_document": {
+    "us": 2.6,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 3.3,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 3.6,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 2.5,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 5.5,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 3.4,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 18.0,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 4.3,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 4.3,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 6.2,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_api_response": {
+   "nlohmann json_document": {
+    "us": 3.4,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 5.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 4.5,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 3.1,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 7.8,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 7.4,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 20.8,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 6.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 6.5,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 7.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_timeline": {
+   "nlohmann json_document": {
+    "us": 13.5,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 17.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 16.2,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 13.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 26.9,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 18.3,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 75.4,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 22.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 22.8,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 28.1,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitterescaped": {
+   "nlohmann json_document": {
+    "us": 188.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 219.7,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 248.6,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 191.8,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 454.6,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 357.8,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 961.1,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 372.1,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 320.0,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 495.4,
+    "variant": "tape (copy)"
+   }
+  },
+  "update-center": {
+   "nlohmann json_document": {
+    "us": 180.5,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 212.2,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 284.8,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 144.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 404.6,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 206.7,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 1064.7,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 279.6,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 211.8,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 354.1,
+    "variant": "tape (copy)"
+   }
+  }
+ },
+ "x86-gcc": {
+  "apache_builds": {
+   "nlohmann json_document": {
+    "us": 36.8,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 63.3,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 43.5,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 23.3,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 83.3,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 83.9,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 129.1,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 66.7,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 47.7,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 67.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "github_events": {
+   "nlohmann json_document": {
+    "us": 14.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 19.6,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 17.3,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 11.6,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 33.4,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 26.8,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 61.8,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 25.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 20.5,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 29.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "google_maps_api_compact_response": {
+   "nlohmann json_document": {
+    "us": 6.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 7.4,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 4.7,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 5.3,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 12.2,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 7.7,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 15.0,
+    "variant": "SAX (string stream)"
+   },
+   "serde_json": {
+    "us": 9.3,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 8.4,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 13.9,
+    "variant": "tape (copy)"
+   }
+  },
+  "google_maps_api_response": {
+   "nlohmann json_document": {
+    "us": 8.9,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 17.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 10.4,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 6.1,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 17.8,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 20.4,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 19.1,
+    "variant": "SAX (string stream)"
+   },
+   "serde_json": {
+    "us": 16.7,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 12.4,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 15.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "gsoc-2018": {
+   "nlohmann json_document": {
+    "us": 445.4,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 524.6,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 1047.2,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 585.7,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 1052.2,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 689.0,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 2598.6,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 879.0,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 795.6,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 1395.8,
+    "variant": "tape (copy)"
+   }
+  },
+  "instruments": {
+   "nlohmann json_document": {
+    "us": 67.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 135.9,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 86.3,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 49.1,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 135.3,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 157.4,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 205.3,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 132.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 110.2,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 140.5,
+    "variant": "tape (copy)"
+   }
+  },
+  "marine_ik": {
+   "nlohmann json_document": {
+    "us": 1367.4,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 2243.2,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 2341.4,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 1977.9,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 2871.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 1911.7,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 3543.1,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 2834.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 2892.1,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 4083.0,
+    "variant": "tape (copy)"
+   }
+  },
+  "mesh": {
+   "nlohmann json_document": {
+    "us": 304.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 686.3,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 584.6,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 535.6,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 633.0,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 752.4,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 824.9,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 624.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 666.1,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 983.9,
+    "variant": "tape (copy)"
+   }
+  },
+  "mesh.pretty": {
+   "nlohmann json_document": {
+    "us": 624.3,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 935.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 1078.4,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 679.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 995.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 812.3,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 1073.1,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 1054.3,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 912.9,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 1350.7,
+    "variant": "tape (copy)"
+   }
+  },
+  "numbers": {
+   "nlohmann json_document": {
+    "us": 50.9,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 87.6,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 106.1,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 100.5,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 84.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 49.7,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 138.0,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 107.4,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 99.1,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 144.0,
+    "variant": "tape (copy)"
+   }
+  },
+  "random": {
+   "nlohmann json_document": {
+    "us": 242.8,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 363.6,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 297.9,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 150.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 437.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 680.5,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 656.0,
+    "variant": "SAX (string stream)"
+   },
+   "serde_json": {
+    "us": 497.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 244.6,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 471.4,
+    "variant": "tape (copy)"
+   }
+  },
+  "repeat": {
+   "nlohmann json_document": {
+    "us": 3.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 4.7,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 5.2,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 2.4,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 5.9,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 10.2,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 7.3,
+    "variant": "SAX (string stream)"
+   },
+   "serde_json": {
+    "us": 8.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 4.2,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 6.2,
+    "variant": "tape (copy)"
+   }
+  },
+  "semanticscholar-corpus": {
+   "nlohmann json_document": {
+    "us": 2215.6,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 2366.0,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 3721.5,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 3472.8,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 4973.5,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 3536.0,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 9504.8,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 3922.0,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 3123.0,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 5293.5,
+    "variant": "tape (copy)"
+   }
+  },
+  "tree-pretty": {
+   "nlohmann json_document": {
+    "us": 10.6,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 20.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 12.7,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 7.4,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 21.3,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 24.6,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 30.1,
+    "variant": "SAX (string stream, default precision)"
+   },
+   "serde_json": {
+    "us": 20.8,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 15.2,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 20.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_api_compact_response": {
+   "nlohmann json_document": {
+    "us": 2.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 3.0,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 2.6,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 2.3,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 5.8,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 3.5,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 10.4,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 4.3,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 4.3,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 6.2,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_api_response": {
+   "nlohmann json_document": {
+    "us": 3.4,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 5.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 4.2,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 2.9,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 8.0,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 7.5,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 12.5,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 6.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 6.5,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 7.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_timeline": {
+   "nlohmann json_document": {
+    "us": 14.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 15.6,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 12.8,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 12.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 28.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 18.9,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 46.6,
+    "variant": "SAX (string stream)"
+   },
+   "serde_json": {
+    "us": 22.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 22.8,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 28.1,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitterescaped": {
+   "nlohmann json_document": {
+    "us": 192.5,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 215.2,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 214.9,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 184.1,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 494.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 362.2,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 643.7,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 372.1,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 320.0,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 495.4,
+    "variant": "tape (copy)"
+   }
+  },
+  "update-center": {
+   "nlohmann json_document": {
+    "us": 186.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 201.0,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 227.4,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 131.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 441.1,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 220.8,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 614.6,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 279.6,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 211.8,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 354.1,
+    "variant": "tape (copy)"
+   }
+  }
+ },
+ "x86-gcc13": {
+  "apache_builds": {
+   "nlohmann json_document": {
+    "us": 36.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 55.0,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 45.0,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 24.2,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 86.8,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 85.2,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 128.2,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 66.7,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 47.7,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 67.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "github_events": {
+   "nlohmann json_document": {
+    "us": 14.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 18.9,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 20.3,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 11.9,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 35.4,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 27.4,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 62.1,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 25.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 20.5,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 29.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "google_maps_api_compact_response": {
+   "nlohmann json_document": {
+    "us": 6.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 7.0,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 5.6,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 5.7,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 12.6,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 8.1,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 16.2,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 9.3,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 8.4,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 13.9,
+    "variant": "tape (copy)"
+   }
+  },
+  "google_maps_api_response": {
+   "nlohmann json_document": {
+    "us": 8.8,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 13.8,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 10.3,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 6.8,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 18.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 20.6,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 20.3,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 16.7,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 12.4,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 15.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "gsoc-2018": {
+   "nlohmann json_document": {
+    "us": 439.6,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 507.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 1256.2,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 585.5,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 1091.9,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 716.5,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 2585.0,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 879.0,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 795.6,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 1395.8,
+    "variant": "tape (copy)"
+   }
+  },
+  "instruments": {
+   "nlohmann json_document": {
+    "us": 64.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 111.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 82.7,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 54.7,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 138.3,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 160.2,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 203.3,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 132.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 110.2,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 140.5,
+    "variant": "tape (copy)"
+   }
+  },
+  "marine_ik": {
+   "nlohmann json_document": {
+    "us": 1411.6,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 2053.0,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 2575.5,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 2038.3,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 2353.7,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 1963.3,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 3541.4,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 2834.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 2892.1,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 4083.0,
+    "variant": "tape (copy)"
+   }
+  },
+  "mesh": {
+   "nlohmann json_document": {
+    "us": 314.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 631.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 625.1,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 536.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 476.8,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 758.3,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 895.4,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 624.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 666.1,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 983.9,
+    "variant": "tape (copy)"
+   }
+  },
+  "mesh.pretty": {
+   "nlohmann json_document": {
+    "us": 645.5,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 804.3,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 1119.1,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 685.9,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 862.2,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 801.3,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 1088.0,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 1054.3,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 912.9,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 1350.7,
+    "variant": "tape (copy)"
+   }
+  },
+  "numbers": {
+   "nlohmann json_document": {
+    "us": 54.2,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 93.3,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 106.4,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 101.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 78.9,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 52.1,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 164.7,
+    "variant": "SAX (default precision)"
+   },
+   "serde_json": {
+    "us": 107.4,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 99.1,
+    "variant": "IgnoredAny"
+   },
+   "simd-json": {
+    "us": 144.0,
+    "variant": "tape (copy)"
+   }
+  },
+  "random": {
+   "nlohmann json_document": {
+    "us": 239.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 339.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 316.6,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 163.9,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 428.9,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 694.7,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 659.9,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 497.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 244.6,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 471.4,
+    "variant": "tape (copy)"
+   }
+  },
+  "repeat": {
+   "nlohmann json_document": {
+    "us": 3.6,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 4.2,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 5.0,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 2.8,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 6.9,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 10.4,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 7.6,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 8.5,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 4.2,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 6.2,
+    "variant": "tape (copy)"
+   }
+  },
+  "semanticscholar-corpus": {
+   "nlohmann json_document": {
+    "us": 2229.0,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 2303.8,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 4302.3,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 3531.0,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 4854.3,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 3829.9,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 8813.9,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 3922.0,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 3123.0,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 5293.5,
+    "variant": "tape (copy)"
+   }
+  },
+  "tree-pretty": {
+   "nlohmann json_document": {
+    "us": 10.1,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 16.3,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 11.7,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 7.9,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 23.4,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 25.0,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 32.5,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 20.8,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 15.2,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 20.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_api_compact_response": {
+   "nlohmann json_document": {
+    "us": 2.7,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 2.9,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 3.4,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 2.5,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 5.8,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 3.7,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 9.7,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 4.3,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 4.3,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 6.2,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_api_response": {
+   "nlohmann json_document": {
+    "us": 3.4,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 4.8,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 4.6,
+    "variant": "read"
+   },
+   "simdjson": {
+    "us": 3.1,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 8.5,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 7.7,
+    "variant": "SAX"
+   },
+   "RapidJSON": {
+    "us": 12.0,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 6.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 6.5,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 7.6,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitter_timeline": {
+   "nlohmann json_document": {
+    "us": 14.1,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 15.1,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 15.6,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 12.8,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 28.3,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 21.0,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 45.6,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 22.9,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 22.8,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 28.1,
+    "variant": "tape (copy)"
+   }
+  },
+  "twitterescaped": {
+   "nlohmann json_document": {
+    "us": 193.5,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 214.8,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 254.6,
+    "variant": "insitu (copy)"
+   },
+   "simdjson": {
+    "us": 200.1,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 467.8,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 390.7,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 587.7,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 372.1,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 320.0,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 495.4,
+    "variant": "tape (copy)"
+   }
+  },
+  "update-center": {
+   "nlohmann json_document": {
+    "us": 184.4,
+    "variant": "accept"
+   },
+   "nlohmann json": {
+    "us": 199.0,
+    "variant": "accept"
+   },
+   "yyjson": {
+    "us": 260.2,
+    "variant": "read (raw numbers)"
+   },
+   "simdjson": {
+    "us": 135.5,
+    "variant": "DOM"
+   },
+   "Glaze": {
+    "us": 454.2,
+    "variant": "validate_json"
+   },
+   "Boost.JSON": {
+    "us": 228.7,
+    "variant": "SAX (numbers: none)"
+   },
+   "RapidJSON": {
+    "us": 584.6,
+    "variant": "insitu (copy)"
+   },
+   "serde_json": {
+    "us": 279.6,
+    "variant": "from_utf8 + IgnoredAny"
+   },
+   "sonic-rs": {
+    "us": 211.8,
+    "variant": "Value"
+   },
+   "simd-json": {
+    "us": 354.1,
+    "variant": "tape (copy)"
+   }
+  }
+ }
+}

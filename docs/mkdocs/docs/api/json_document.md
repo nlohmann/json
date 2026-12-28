@@ -3,7 +3,7 @@
 <small>Defined in header `<nlohmann/json_view.hpp>`</small>
 
 ```cpp
-using json_document = basic_json_document<json>;
+using json_document = basic_json_document<json, view_mode::read_only>;
 ```
 
 This type is a [`basic_json_document`](basic_json_document/index.md) of the default [`json`](json.md)
@@ -27,9 +27,10 @@ specialization.
 
 ## See also
 
-- [json_view](json_view.md) - a view of a value of a `json_document`
-- [ordered_json_document](ordered_json_document.md) - the corresponding document for `ordered_json`
+- [`json_view`](json_view.md) - a view of a value of a `json_document`
+- [`ordered_json_document`](ordered_json_document.md) - the corresponding document for `ordered_json`
+- [Zero-copy JSON views](../features/json_view/index.md) - how to parse, inspect and edit a document without building a tree
 
 ## Version history
 
-Since version 3.13.0.
+Added in version 3.13.0.

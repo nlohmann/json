@@ -20,7 +20,7 @@ JSON class into byte-sized characters during deserialization.
 
     `StringType` must have a `char`-compatible `value_type`: the library relies on UTF-8/`char`-based storage and
     processing internally, so `std::wstring`, `std::u16string`, and `std::u32string` are **not** valid choices for
-    `StringType`. To work with wide-character data, convert it to/from UTF-8 at the boundary instead -- see the
+    `StringType`. To work with wide-character data, convert it to/from UTF-8 at the boundary instead — see the
     FAQ's [wide string handling](../../home/faq.md#wide-string-handling) section for a conversion recipe.
 
     Beyond the character type, the library expects a substantial part of the `#!cpp std::string` interface (contiguous
@@ -60,9 +60,11 @@ String values are stored as pointers in a `basic_json` type. That is, for any ac
 When converting a string value from one `basic_json` specialization to another via the
 [converting constructor](basic_json.md) (overload 4), the target `string_t` must be directly
 constructible from the source `basic_json`'s `string_t` type. If this requirement is not met, the
-conversion does not fail; instead, the string is silently converted as an array of character codes,
-which is incorrect. See [issue #3425](https://github.com/nlohmann/json/issues/3425) for details
-and an example.
+conversion depends on the source string type. If it is a range of characters, the string is converted as an array of
+character codes, which is incorrect: the converting constructor's [`JSON_ASSERT`](../macros/json_assert.md) fails; with
+its default definition, `assert`, the program aborts unless `NDEBUG` is defined, in which case the array is returned.
+If the source string type is not a range of characters, the conversion does not compile at all. See
+[issue #3425](https://github.com/nlohmann/json/issues/3425) for details and an example.
 
 ## Examples
 
@@ -82,9 +84,11 @@ and an example.
 
 ## See also
 
-- [object_t](object_t.md) the type used to store JSON objects (and their keys, which are also `string_t`)
-- [binary_t](binary_t.md) the type used to store binary values
-- [get_ptr](get_ptr.md) returns a pointer to the stored string value
+- [`object_t`](object_t.md) - the type used to store JSON objects (and their keys, which are also `string_t`)
+- [`binary_t`](binary_t.md) - the type used to store binary values
+- [`get_ptr`](get_ptr.md) - returns a pointer to the stored string value
+- [Types](../../features/types/index.md) - how strings are stored
+- [Template Parameter Requirements](../../features/types/template_parameters.md) - requirements on the `StringType` template parameter
 
 ## Version history
 

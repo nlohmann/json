@@ -36,19 +36,26 @@
 
 #define JSON_TESTS_PRIVATE
 #include <nlohmann/json.hpp>
-using json = nlohmann::json;
-using ordered_json = nlohmann::ordered_json;
+using nlohmann::json;
+using nlohmann::ordered_json;
 #ifdef JSON_TEST_NO_GLOBAL_UDLS
     using namespace nlohmann::literals; // NOLINT(google-build-using-namespace)
 #endif
 
+#include <array>
+#include <cctype>
 #include <cstdio>
 #include <list>
+#include <map>
+#include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 #ifdef JSON_HAS_CPP_17
     #include <any>
+    #include <string_view>
     #include <variant>
 #endif
 
@@ -72,6 +79,14 @@ using ordered_json = nlohmann::ordered_json;
 /////////////////////////////////////////////////////////////////////
 #if JSON_HAS_RANGES == 1
     #include <ranges>
+#endif
+
+/////////////////////////////////////////////////////////////////////
+// for #6234
+/////////////////////////////////////////////////////////////////////
+// (<intrin.h> of MinGW-w64 before 12 does not compile with Clang 19 and newer)
+#if defined(__MINGW32__) && (defined(__x86_64__) || defined(__i386__)) && (!defined(__clang__) || __clang_major__ < 19)
+    #include <intrin.h>
 #endif
 
 // NLOHMANN_JSON_SERIALIZE_ENUM uses a static std::pair
@@ -279,6 +294,57 @@ struct Example_4740
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Example_4740, host, port)
 };
 #endif
+
+namespace issue_6106
+{
+// an object key type without a std::hash specialization
+class unhashable_key
+{
+  public:
+    unhashable_key() = default;
+    unhashable_key(const char* s) : m_value(s) {} // NOLINT(google-explicit-constructor,hicpp-explicit-conversions)
+    unhashable_key(std::string s) : m_value(std::move(s)) {} // NOLINT(google-explicit-constructor,hicpp-explicit-conversions)
+
+    operator std::string() const // NOLINT(google-explicit-constructor,hicpp-explicit-conversions)
+    {
+        return m_value;
+    }
+    const char* data() const noexcept
+    {
+        return m_value.data();
+    }
+
+    friend bool operator<(const unhashable_key& lhs, const unhashable_key& rhs) noexcept
+    {
+        return lhs.m_value < rhs.m_value;
+    }
+    friend bool operator==(const unhashable_key& lhs, const unhashable_key& rhs) noexcept
+    {
+        return lhs.m_value == rhs.m_value;
+    }
+
+  private:
+    std::string m_value{}; // NOLINT(readability-redundant-member-init): needed for GCC -Weffc++
+};
+
+// the allocator ordered_map uses for its entries, spelled once so astyle does
+// not trip over a trailing '>>>' in the base-class list
+template<typename Value, typename Allocator>
+using unhashable_alloc = typename std::allocator_traits<Allocator>::template rebind_alloc<std::pair<const unhashable_key, Value>>;
+
+// an object type that appends members without a key check, like ordered_map,
+// but whose keys cannot be hashed
+template<typename Key, typename Value, typename Compare, typename Allocator>
+struct unhashable_key_map : nlohmann::ordered_map<unhashable_key, Value, Compare,
+    unhashable_alloc<Value, Allocator>>
+{
+    using base_type = nlohmann::ordered_map<unhashable_key, Value, Compare, unhashable_alloc<Value, Allocator>>;
+    using base_type::base_type;
+    using base_type::operator=;
+};
+
+using unhashable_key_json = nlohmann::basic_json<unhashable_key_map>;
+} // namespace issue_6106
 
 TEST_CASE("regression tests 3")
 {
@@ -521,6 +587,36 @@ TEST_CASE("regression tests 3")
         CHECK(j == json({2, 4, 6}));
     }
 #endif
+
+    SECTION("issue #6106 - ordered_json built from a std::multimap keeps duplicate keys")
+    {
+        // the first of repeated keys wins, as for json
+        const std::multimap<std::string, int> mm{{"a", 1}, {"a", 2}, {"b", 3}};
+        const ordered_json oj(mm);
+        CHECK(oj.size() == 2);
+        CHECK(oj.dump() == R"({"a":1,"b":3})");
+        CHECK(oj.dump() == json(mm).dump());
+        CHECK(oj.flatten().dump() == R"({"/a":1,"/b":3})");
+
+        // the rvalue overload moves the values
+        CHECK(ordered_json(std::multimap<std::string, std::string> {{"k", "x"}, {"k", "y"}}).dump() == R"({"k":"x"})");
+
+        const std::unordered_multimap<std::string, int> umm{{"k", 1}, {"k", 2}, {"l", 3}};
+        CHECK(ordered_json(umm).size() == 2);
+
+        // a key type without std::hash deduplicates with the object type's own
+        // (linear) key check
+        const std::multimap<issue_6106::unhashable_key, int> uhm{{"a", 1}, {"a", 2}, {"b", 3}};
+        const issue_6106::unhashable_key_json uj(uhm);
+        CHECK(uj.size() == 2);
+        CHECK(uj.at("a") == 1);
+
+#ifdef JSON_HAS_CPP_17
+        // a key type that converts to string_t only explicitly
+        const std::multimap<std::string_view, int> svm{{"a", 1}, {"a", 2}};
+        CHECK(ordered_json(svm).dump() == R"({"a":1})");
+#endif
+    }
 }
 
 TEST_CASE_TEMPLATE("issue #4798 - nlohmann::json::to_msgpack() encode float NaN as double", T, double, float) // NOLINT(readability-math-missing-parentheses, bugprone-throwing-static-initialization)
@@ -873,5 +969,285 @@ TEST_CASE("issue #5317 - nested indefinite-length CBOR string chunks are rejecte
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0x5F, 0x5F, 0x41, 0x61, 0xFF, 0xFF})), "[json.exception.parse_error.113] parse error at byte 2: syntax error while parsing CBOR binary: indefinite-length binary array is not allowed inside indefinite-length binary array; last byte: 0x5F", json::parse_error&);
     CHECK_THROWS_WITH_AS(_ = json::from_cbor(std::vector<std::uint8_t>({0xA1, 0x7F, 0x7F, 0xFF, 0xFF, 0x01})), "[json.exception.parse_error.113] parse error at byte 3: syntax error while parsing CBOR string: indefinite-length string is not allowed inside indefinite-length string; last byte: 0x7F", json::parse_error&);
 }
+
+TEST_CASE("issue #6237 - JSON Patch test compares object members regardless of order")
+{
+    const auto doc = ordered_json::parse(R"({"task":{"priority":1,"status":"open"}})");
+    const auto patch = ordered_json::parse(R"([
+      {"op":"test","path":"/task","value":{"status":"open","priority":1}},
+      {"op":"replace","path":"/task/status","value":"closed"}
+    ])");
+    const auto result = doc.patch(patch);
+    CHECK(result == ordered_json({{"task", {{"priority", 1}, {"status", "closed"}}}}));
+
+    const auto nested_doc = ordered_json::parse(R"({"a":{"b":{"x":1,"y":2},"c":[{"m":1,"n":2}]}})");
+    const auto nested_patch = ordered_json::parse(R"([
+      {"op":"test","path":"/a","value":{"c":[{"n":2,"m":1}],"b":{"y":2,"x":1}}}
+    ])");
+    CHECK_NOTHROW(nested_doc.patch(nested_patch));
+
+    const auto failing_values =
+    {
+        R"({"c":[{"m":1,"n":2}],"b":{"y":2,"x":1},"extra":true})",
+        R"({"c":[{"m":1,"n":2}],"b":{"y":2,"z":1}})",
+        R"({"c":[{"m":1,"n":2}],"b":{"y":2,"x":3}})",
+        R"({"c":[{"m":1,"n":2},{"m":3,"n":4}],"b":{"y":2,"x":1}})",
+        R"({"c":[{"m":1,"n":3}],"b":{"y":2,"x":1}})"
+    };
+    for (const char* value : failing_values)
+    {
+        const auto mismatched_patch = ordered_json::parse(
+                                          std::string(R"([{"op":"test","path":"/a","value":)") + value + "}]");
+        CHECK_THROWS_AS(nested_doc.patch(mismatched_patch), ordered_json::other_error);
+    }
+
+    const auto escaped_doc = ordered_json::parse(R"({"a/b":{"x":1,"y":2}})");
+    const auto escaped_patch = ordered_json::parse(R"([
+      {"op":"test","path":"/a~1b","value":{"y":2,"x":1}}
+    ])");
+    CHECK_NOTHROW(escaped_doc.patch(escaped_patch));
+
+    CHECK_FALSE(ordered_json({{"a", 1}, {"b", 2}}) == ordered_json({{"b", 2}, {"a", 1}}));
+}
+
+TEST_CASE("issue #6237 - JSON Patch test on deeply nested values")
+{
+    const std::size_t depth = 2000;
+    const std::string opening(depth, '[');
+    const std::string closing(depth, ']');
+    const std::string prefix = R"([{"op":"test","path":"","value":)";
+
+    const std::string deep_doc = opening + "0" + closing;
+    const auto doc = ordered_json::parse(deep_doc);
+    const auto equal_patch = ordered_json::parse(prefix + deep_doc + "}]");
+    CHECK_NOTHROW(doc.patch(equal_patch));
+
+    const std::string other_doc = opening + "1" + closing;
+    const auto unequal_patch = ordered_json::parse(prefix + other_doc + "}]");
+    CHECK_THROWS_AS(doc.patch(unequal_patch), ordered_json::other_error);
+
+    const std::size_t levels = 1000;
+    std::string object_prefix;
+    for (std::size_t i = 0; i < levels; ++i)
+    {
+        object_prefix += R"({"a":)";
+    }
+    const std::string object_closing(levels, '}');
+    const auto object_doc = ordered_json::parse(object_prefix + R"({"x":1,"y":2})" + object_closing);
+    const auto object_patch = ordered_json::parse(prefix + object_prefix + R"({"y":2,"x":1})" + object_closing + "}]");
+    CHECK_NOTHROW(object_doc.patch(object_patch));
+
+    const auto missing_patch = ordered_json::parse(prefix + object_prefix + R"({"y":2,"z":1})" + object_closing + "}]");
+    CHECK_THROWS_AS(object_doc.patch(missing_patch), ordered_json::other_error);
+
+    const auto changed_patch = ordered_json::parse(prefix + object_prefix + R"({"y":3,"x":1})" + object_closing + "}]");
+    CHECK_THROWS_AS(object_doc.patch(changed_patch), ordered_json::other_error);
+}
+
+TEST_CASE("issue #6237 - JSON Patch test on large objects")
+{
+    const std::size_t members = 10000;
+    const auto make_object = [](const std::size_t count, const bool reversed)
+    {
+        std::string object = "{";
+        for (std::size_t n = 0; n < count; ++n)
+        {
+            const std::size_t i = reversed ? count - 1 - n : n;
+            if (n != 0)
+            {
+                object += ',';
+            }
+            object += R"("k)";
+            object += std::to_string(i);
+            object += R"(":)";
+            object += std::to_string(i);
+        }
+        object += '}';
+        return object;
+    };
+
+    const std::string value = make_object(members, false);
+    const auto doc = ordered_json::parse(value);
+    const auto prefix = std::string(R"([{"op":"test","path":"","value":)");
+
+    const auto same_order_patch = ordered_json::parse(prefix + value + "}]");
+    CHECK_NOTHROW(doc.patch(same_order_patch));
+
+    const auto reversed_patch = ordered_json::parse(prefix + make_object(members, true) + "}]");
+    CHECK_NOTHROW(doc.patch(reversed_patch));
+}
+
+#ifndef SKIP_TESTS_FOR_ENUM_SERIALIZATION
+TEST_CASE("issue #6111 - Reading a map with enum keys from a wrong type says 'type must be array' although an object is accepted too")
+{
+    enum class color_t { red, green, blue };
+    std::map<color_t, int> m;
+    CHECK_THROWS_WITH_AS(nlohmann::json("invalid").get_to(m),
+                         "[json.exception.type_error.302] type must be array or object, but is string", nlohmann::json::type_error&);
+    CHECK_THROWS_WITH_AS(nlohmann::json(123).get_to(m),
+                         "[json.exception.type_error.302] type must be array or object, but is number", nlohmann::json::type_error&);
+}
+#endif
+
+namespace other_basic_json
+{
+struct request
+{
+    std::string name{}; // NOLINT(readability-redundant-member-init)
+    std::map<std::string, nlohmann::json> parameters{}; // NOLINT(readability-redundant-member-init)
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(request, name, parameters)
+
+// a map with its own from_json() for ordered_json
+struct parameter_map : std::map<std::string, nlohmann::json>
+{};
+
+inline void from_json(const nlohmann::ordered_json& j, parameter_map& m)
+{
+    m.clear();
+    m["size"] = j.size();
+}
+} // namespace other_basic_json
+
+TEST_CASE("read an object into a map of another basic_json specialization")
+{
+    using map_type = std::map<std::string, json>;
+    using unordered_map_type = std::unordered_map<std::string, json>;
+    using ordered_map_type = std::map<std::string, ordered_json>;
+
+    const ordered_json j = {{"b", 1}, {"a", {{"d", 2}, {"c", 3}}}};
+    const map_type expected = {{"a", {{"c", 3}, {"d", 2}}}, {"b", 1}};
+
+    SECTION("get() and get_to()")
+    {
+        CHECK(j.get<map_type>() == expected);
+        CHECK(j.get<unordered_map_type>().at("a") == expected.at("a"));
+        CHECK(j.get<json::object_t>() == json(expected).get<json::object_t>());
+
+        map_type m;
+        j.get_to(m);
+        CHECK(m == expected);
+    }
+
+    SECTION("the other direction")
+    {
+        const json k = expected;
+        CHECK(k.get<ordered_map_type>().at("b") == ordered_json(1));
+        CHECK(k.get<ordered_json::object_t>().at("a").dump() == R"({"c":3,"d":2})");
+    }
+
+    SECTION("a member of a user-defined type")
+    {
+        other_basic_json::request r;
+        r.name = "find";
+        r.parameters = expected;
+
+        const ordered_json serialized = r;
+        const auto r2 = serialized.get<other_basic_json::request>();
+        CHECK(r2.name == r.name);
+        CHECK(r2.parameters == r.parameters);
+    }
+
+    SECTION("other types are rejected as for a map of the same specialization")
+    {
+        // an array of pairs is not an object
+        const ordered_json array = ordered_json::array({ordered_json::array({"a", 1})});
+        CHECK_THROWS_WITH_AS(array.get<map_type>(),
+                             "[json.exception.type_error.302] type must be object, but is array", ordered_json::type_error&);
+        CHECK_THROWS_WITH_AS(json(array).get<map_type>(),
+                             "[json.exception.type_error.302] type must be object, but is array", json::type_error&);
+
+        // an empty array is not an empty object
+        CHECK_THROWS_WITH_AS(ordered_json::array().get<map_type>(),
+                             "[json.exception.type_error.302] type must be object, but is array", ordered_json::type_error&);
+        CHECK_THROWS_WITH_AS(json::array().get<map_type>(),
+                             "[json.exception.type_error.302] type must be object, but is array", json::type_error&);
+    }
+
+    SECTION("arrays of pairs are still read into the types that are written as such")
+    {
+        using int_map_type = std::map<int, json>;
+        using pairs_type = std::vector<std::pair<std::string, json>>;
+
+        const int_map_type int_map = {{1, "one"}, {2, "two"}};
+        CHECK(ordered_json(int_map).get<int_map_type>() == int_map);
+
+        const pairs_type pairs = {{"b", 1}, {"a", 2}};
+        CHECK(ordered_json(pairs).get<pairs_type>() == pairs);
+    }
+
+    SECTION("a from_json() for the map type takes precedence")
+    {
+        CHECK(j.get<other_basic_json::parameter_map>().at("size") == json(2));
+    }
+}
+
+namespace issue_6315
+{
+struct no_default_constructor
+{
+    no_default_constructor() = delete;
+    explicit no_default_constructor(int v) : value(v) {}
+
+    int value;
+};
+
+struct no_assignment
+{
+    no_assignment() = default;
+    no_assignment(const no_assignment&) = default;
+    no_assignment(no_assignment&&) = default;
+    no_assignment& operator=(const no_assignment&) = delete;
+    no_assignment& operator=(no_assignment&&) = delete;
+    ~no_assignment() = default;
+
+    int value;
+};
+
+inline void from_json(const nlohmann::json& j, no_assignment& t) // NOLINT(misc-use-internal-linkage)
+{
+    j.get_to(t.value);
+}
+} // namespace issue_6315
+
+namespace nlohmann
+{
+template<>
+struct adl_serializer<issue_6315::no_default_constructor>
+{
+    static issue_6315::no_default_constructor from_json(const json& j)
+    {
+        return issue_6315::no_default_constructor(j.get<int>());
+    }
+};
+} // namespace nlohmann
+
+TEST_CASE("issue #6315 - std::array of a type with a deleted default constructor or assignment operator")
+{
+    const nlohmann::json j = {1, 2};
+
+    const auto constructed = j.get<std::array<issue_6315::no_default_constructor, 2>>();
+    CHECK(constructed[0].value == 1);
+    CHECK(constructed[1].value == 2);
+
+    const auto not_assigned = j.get<std::array<issue_6315::no_assignment, 2>>();
+    CHECK(not_assigned[0].value == 1);
+    CHECK(not_assigned[1].value == 2);
+
+    // only the types above are constructed in place; other trivial types still use the loop
+    CHECK_FALSE(nlohmann::detail::is_trivial_element<issue_6315::no_default_constructor>::value);
+    CHECK_FALSE(nlohmann::detail::is_trivial_element<issue_6315::no_assignment>::value);
+    CHECK(nlohmann::detail::is_trivial_element<int>::value);
+    CHECK(nlohmann::detail::is_trivial_element<double>::value);
+}
+
+#if defined(__MINGW32__) && (defined(__x86_64__) || defined(__i386__)) && (!defined(__clang__) || __clang_major__ < 19)
+TEST_CASE("issue #6234 - <intrin.h> can be included after json.hpp with MinGW-w64")
+{
+    std::array<int, 4> regs {{}};
+    __cpuid(regs.data(), 0);
+    CHECK(regs[0] > 0);
+}
+#endif
 
 DOCTEST_CLANG_SUPPRESS_WARNING_POP

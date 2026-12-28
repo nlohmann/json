@@ -12,7 +12,7 @@ The default type `nlohmann::json` uses a `std::map` to store JSON objects, and t
     #include <iostream>
     #include <nlohmann/json.hpp>
     
-    using json = nlohmann::json;
+    using nlohmann::json;
     
     int main()
     {
@@ -117,3 +117,11 @@ Assume file `input.json` contains the JSON object above:
       "two": 2
     }
     ```
+
+## See also
+
+- [`ordered_json`](../api/ordered_json.md) - JSON type that preserves insertion order
+- [`ordered_map`](../api/ordered_map/index.md) - the container behind `ordered_json`
+- [`object_t`](../api/basic_json/object_t.md) - type used to store JSON objects
+- [Iterators](iterators.md) - iteration order of object keys
+- [Element Access](element_access/index.md) - access elements by key

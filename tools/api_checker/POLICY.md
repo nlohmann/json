@@ -98,8 +98,9 @@ produced by the new algorithm version.
 This tooling makes the project's existing commitments *mechanically checkable* — it does not introduce a
 new promise:
 
-- `ChangeLog.md` states the project "adheres to [Semantic Versioning](http://semver.org/)."
-- [docs/mkdocs/docs/home/releases.md](../../docs/mkdocs/docs/home/releases.md) marks every 3.x release "All
+- [docs/mkdocs/docs/features/macros.md](../../docs/mkdocs/docs/features/macros.md) refers to
+  [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
+- [docs/mkdocs/docs/home/releases/index.md](../../docs/mkdocs/docs/home/releases/index.md) marks every 3.x release "All
   changes are backward-compatible" (except 3.0.0 itself, a major bump with a migration guide).
 - `tests/abi/` provides a complementary, narrower guarantee: ABI/link compatibility *within one ABI tag*.
   That is a binary-compatibility concern; this tooling's concern is source/API-level — a symbol can be

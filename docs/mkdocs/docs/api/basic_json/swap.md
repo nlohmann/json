@@ -75,8 +75,12 @@ void swap(typename binary_t::container_type& other);
 
 ## Exception safety
 
-1. No-throw guarantee: this function never throws exceptions.
-2. No-throw guarantee: this function never throws exceptions.
+1. No-throw guarantee if the `noexcept` condition above holds: it holds unless moving the
+   [`json_base_class_t`](json_base_class_t.md) can throw (moving the type tag and the stored value never throws).
+   With the default base class, this function never throws exceptions.
+2. No-throw guarantee if the `noexcept` condition above holds: it holds unless moving the
+   [`json_base_class_t`](json_base_class_t.md) can throw (moving the type tag and the stored value never throws).
+   With the default base class, this function never throws exceptions.
 3. Strong guarantee: if an exception is thrown, there are no changes to any JSON value.
 4. Strong guarantee: if an exception is thrown, there are no changes to any JSON value.
 5. Strong guarantee: if an exception is thrown, there are no changes to any JSON value.
@@ -85,8 +89,8 @@ void swap(typename binary_t::container_type& other);
 
 ## Exceptions
 
-1. No-throw guarantee: this function never throws exceptions.
-2. No-throw guarantee: this function never throws exceptions.
+1. Throws only what moving the [`json_base_class_t`](json_base_class_t.md) throws; nothing with the default base class.
+2. Throws only what moving the [`json_base_class_t`](json_base_class_t.md) throws; nothing with the default base class.
 3. Throws [`type_error.310`](../../home/exceptions.md#jsonexceptiontype_error310) if called on JSON values other than
    arrays; example: `"cannot use swap(array_t&) with boolean"`
 4. Throws [`type_error.310`](../../home/exceptions.md#jsonexceptiontype_error310) if called on JSON values other than
@@ -176,16 +180,16 @@ Constant.
 
 ## See also
 
-- [std::swap<basic_json\>](std_swap.md)
-- [operator=](operator=.md) copy assignment
-- [basic_json](basic_json.md) create a JSON value
+- [`std::swap<basic_json\>`](std_swap.md) - specialization of `std::swap` for JSON values
+- [`operator=`](operator=.md) - copy assignment
+- [`basic_json`](basic_json.md) - create a JSON value
 
 ## Version history
 
-1. Since version 1.0.0. Exchanges the `json_base_class_t` subobject along with the value since version 3.13.0.
-2. Since version 1.0.0. Exchanges the `json_base_class_t` subobject along with the value since version 3.13.0.
-3. Since version 1.0.0.
-4. Since version 1.0.0.
-5. Since version 1.0.0.
-6. Since version 3.8.0.
-7. Since version 3.8.0.
+1. Added in version 1.0.0. Exchanges the `json_base_class_t` subobject along with the value since version 3.13.0.
+2. Added in version 1.0.0. Exchanges the `json_base_class_t` subobject along with the value since version 3.13.0.
+3. Added in version 1.0.0.
+4. Added in version 1.0.0.
+5. Added in version 1.0.0.
+6. Added in version 3.8.0.
+7. Added in version 3.8.0.

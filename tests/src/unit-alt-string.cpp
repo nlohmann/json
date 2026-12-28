@@ -7,15 +7,28 @@
 // SPDX-FileCopyrightText: 2018 Vitaliy Manushkin <agri@akamo.info>
 // SPDX-License-Identifier: MIT
 
+// cmake/test.cmake selects the C++ standard versions with which to build a
+// unit test based on the presence of JSON_HAS_CPP_<VERSION> macros.
+// When using macros that are only defined for particular versions of the standard
+// (e.g., JSON_HAS_FILESYSTEM for C++17 and up), please mention the corresponding
+// version macro in a comment close by, like this:
+// JSON_HAS_CPP_<VERSION> (do not remove; see note at top of file)
+
 #include "doctest_compatibility.h"
 
 #include <nlohmann/json.hpp>
+#include <nlohmann/json_view.hpp>
 
 #include <cstdint>
 #include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+#ifdef JSON_HAS_CPP_17
+    #include <string_view>
+#endif
 
 // NLOHMANN_JSON_SERIALIZE_ENUM_STRICT uses a static std::pair
 DOCTEST_CLANG_SUPPRESS_WARNING_PUSH
@@ -24,6 +37,10 @@ DOCTEST_CLANG_SUPPRESS_WARNING("-Wexit-time-destructors")
 /* forward declarations */
 class alt_string;
 bool operator<(const char* op1, const alt_string& op2) noexcept; // NOLINT(misc-use-internal-linkage)
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+#ifdef JSON_HAS_CPP_17
+    bool operator<(std::string_view op1, const alt_string& op2) noexcept; // NOLINT(misc-use-internal-linkage)
+#endif
 void int_to_string(alt_string& target, std::size_t value); // NOLINT(misc-use-internal-linkage)
 
 /*
@@ -170,6 +187,18 @@ bool operator<(const char* op1, const alt_string& op2) noexcept
     return op1 < op2.str_impl;
 }
 
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+#ifdef JSON_HAS_CPP_17
+// #5994: alt_string has no capacity(); together with its member template
+// operator<, this comparison makes it comparable with std::string_view in
+// both directions, so resolve_plain() considers its std::string_view path
+// (see #6241)
+bool operator<(const std::string_view op1, const alt_string& op2) noexcept // NOLINT(misc-use-internal-linkage)
+{
+    return op1 < std::string_view(op2.data(), op2.size());
+}
+#endif
+
 enum class alt_color { red, green }; // NOLINT(misc-use-internal-linkage)
 
 // NOLINTNEXTLINE(misc-use-internal-linkage,misc-const-correctness,cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays) - false positive
@@ -305,6 +334,12 @@ TEST_CASE("alternative string type")
         CHECK_FALSE("I'm Batman" != doc["Who are you?"]);
         CHECK_FALSE(doc["Who are you?"]  != "I'm Batman");
 
+        CHECK(doc == doc);
+        alt_json other;
+        other["Who are you?"] = "I'm Bruce Wayne";
+        CHECK(doc != other);
+        CHECK(alt_json::array({"I'm Batman"}) != alt_json::array({"I'm Bruce Wayne"}));
+
         CHECK("I'm Bruce Wayne" != doc["Who are you?"]);
         CHECK(doc["Who are you?"]  != "I'm Bruce Wayne");
         CHECK_FALSE("I'm Bruce Wayne" == doc["Who are you?"]);
@@ -371,6 +406,23 @@ TEST_CASE("alternative string type")
 
         // a reference token that is not a number
         CHECK_FALSE(j.contains(alt_json::json_pointer("/foo/bar")));
+    }
+
+    SECTION("non-const operator[](json_pointer)")
+    {
+        // creating values must compile without string_t::begin()
+        alt_json j = alt_json::parse(R"({"a":{"b":[1]},"c":null})");
+        const alt_json before = j;
+        j[alt_json::json_pointer("/a/b/3/x/-/y")] = 1; // pad, append, create
+        j[alt_json::json_pointer("/a/z")] = 2;         // insert a key
+        j[alt_json::json_pointer("/c/0/q")] = 3;       // convert null
+        j[alt_json::json_pointer("/a/b/-")] = 4;       // append
+        CHECK(j.dump() == R"({"a":{"b":[1,null,null,{"x":[{"y":1}]},4],"z":2},"c":[{"q":3}]})");
+
+        // a failing access leaves the value unchanged
+        j = before;
+        CHECK_THROWS_AS(j[alt_json::json_pointer("/a/n/99999999999999999999999")], alt_json::out_of_range&);
+        CHECK(j == before);
     }
 
     SECTION("operator/(std::size_t)")
@@ -465,5 +517,115 @@ TEST_CASE("alternative string type")
         CHECK_THROWS_WITH_AS(_ = doc.get<alt_color>(), "[json.exception.out_of_range.410] enum value out of range for alt_color: \"blue\"", alt_json::out_of_range&);
     }
 }
+
+TEST_CASE("alternative string type with a big dump")
+{
+    // dump() reserves capacity in the result once the output is big
+    alt_json j = alt_json::array();
+    nlohmann::json reference = nlohmann::json::array();
+    for (int i = 0; i < 300000; ++i)
+    {
+        j.push_back(i);
+        reference.push_back(i);
+    }
+    j.push_back(alt_string(600, 'x'));
+    reference.push_back(std::string(600, 'x'));
+    const std::string expected = reference.dump(2);
+    CHECK(j.dump(2) == expected);
+}
+
+TEST_CASE("alternative string type with json_view")
+{
+    // regression test for #5994: basic_json_view::dump() called
+    // StringType::capacity(), which alt_string (and the documented StringType
+    // requirements) do not provide
+    using alt_document = nlohmann::basic_json_document<alt_json, nlohmann::view_mode::read_only>;
+    using alt_editable_document = nlohmann::basic_json_document<alt_json, nlohmann::view_mode::editable>;
+
+    const char* text = R"({"a":[1,"x\u00e4"],"b":{"c":true,"d":null},"e":2.5})";
+    const alt_json j = alt_json::parse(text);
+
+    SECTION("read-only document")
+    {
+        const alt_document d = alt_document::parse(text);
+        CHECK(d.root().dump() == j.dump());
+        CHECK(d.root().dump(2) == j.dump(2));
+        CHECK(d.root().dump(-1, ' ', true) == j.dump(-1, ' ', true));
+        CHECK(d.root().materialize() == j);
+        CHECK(d.root().contains(alt_string("b")));
+        CHECK(d.root()[alt_string("b")][alt_string("c")].dump() == "true");
+    }
+
+    SECTION("long output")
+    {
+        // more than one growth step of the output buffer
+        alt_json big = alt_json::array();
+        for (int i = 0; i < 20000; ++i)
+        {
+            big.push_back(alt_json::parse(text));
+        }
+        const alt_string big_text = big.dump();
+        const alt_document d = alt_document::parse(big_text);
+        CHECK(d.root().dump() == big_text);
+        CHECK(d.root().dump(4) == big.dump(4));
+    }
+
+    SECTION("editable document")
+    {
+        alt_editable_document d = alt_editable_document::parse(text);
+        d.set(d.root(), "f", "new");
+        d.push_back(d.root()[alt_string("a")], 3);
+        alt_json expected = j;
+        expected["f"] = "new";
+        expected["a"].push_back(3);
+        CHECK(d.root().materialize() == expected);
+        CHECK(alt_json::parse(d.root().dump()) == expected);
+
+        // save() and load() do not exist on big-endian targets
+#if !(defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+        const alt_editable_document loaded = alt_editable_document::load(d.save());
+        CHECK(loaded.root().materialize() == expected);
+#endif
+    }
+}
+
+// a std::u8string is a JSON string, whatever the string type of the JSON value
+// JSON_HAS_CPP_20 JSON_HAS_CPP_23 (do not remove; see note at top of file)
+#if defined(__cpp_lib_char8_t)
+TEST_CASE("alternative string type and std::u8string")
+{
+    const std::u8string s = u8"abc";
+    const alt_json j = s;
+    CHECK(j.is_string());
+    CHECK(j.get<alt_string>() == alt_string("abc"));
+    CHECK(j.get<std::u8string>() == s);
+
+    // the array of code units written by versions before 3.13.0
+    CHECK(alt_json::array({0x61, 0x62, 0x63}).get<std::u8string>() == s);
+}
+#endif
+
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+#ifdef JSON_HAS_CPP_17
+TEST_CASE("alternative string type without capacity() in json_pointer")
+{
+    // #6241: StringType need not provide capacity() (see #5994); a StringType
+    // that compares with std::string_view in both directions must stay on the
+    // copying path of resolve_plain() and still compile
+    const alt_string key(64, 'k');
+    alt_string path("/");
+    path.append(key);
+
+    alt_json doc = alt_json::object();
+    doc[key] = 1;
+
+    alt_json patch = alt_json::array();
+    patch.push_back(alt_json{{"op", "replace"}, {"path", path}, {"value", 2}});
+
+    CHECK(doc.patch(patch)[key] == 2);
+    doc.patch_inplace(patch);
+    CHECK(doc[key] == 2);
+}
+#endif
 
 DOCTEST_CLANG_SUPPRESS_WARNING_POP

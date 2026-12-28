@@ -25,15 +25,18 @@ No-throw guarantee: this function never throws exceptions.
 
 ## Complexity
 
-Linear in the number of members: unlike the lookup functions, `count()` does not stop at the first match, because it
-has to count every member with the key. Members are compared one after another, in document order. Each comparison
-first checks the key's length -- already known from the index, without reading the key bytes -- before comparing its
-content. The hash index of the keys of objects with 128 or more members does not help here, since every member
-is visited.
+Linear in the number of members in the worst case: unlike the lookup functions, `count()` has to count every
+member with the key. Each comparison first checks the key's length before comparing its content.
+
+If the object has a hash index (normally for 128 or more members, until its member sequence is edited), that index
+locates the first occurrence. A missing key returns `#!cpp 0` after the lookup, without scanning any members. For a
+present key, only the members after its first occurrence are scanned for further matches. The index lookup takes
+constant time in the number of members, plus the cost of hashing and comparing the key; see
+[`operator[]`](operator[].md#complexity). Objects without a usable index are scanned from the beginning.
 
 ## Notes
 
-This method always returns `#!cpp 0` when the value is not an object -- including a [discarded](is_discarded.md)
+This method always returns `#!cpp 0` when the value is not an object — including a [discarded](is_discarded.md)
 view.
 
 If the source text repeats a key, `count()` returns more than `#!cpp 1` for it, even though the
@@ -62,8 +65,8 @@ If the source text repeats a key, `count()` returns more than `#!cpp 1` for it, 
 
 ## See also
 
-- [find](find.md) - find a value in an object
-- [contains](contains.md) - checks whether a key exists
+- [`find`](find.md) - find a value in an object
+- [`contains`](contains.md) - checks whether a key exists
 - [`BasicJsonType::count`](../basic_json/count.md) - the corresponding function of `basic_json`
 
 ## Version history

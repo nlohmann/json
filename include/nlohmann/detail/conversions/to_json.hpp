@@ -13,11 +13,14 @@
     #include <optional> // optional
 #endif
 
-#include <iterator> // begin, end, make_move_iterator, move_iterator
+#include <cstddef> // ptrdiff_t
+#include <functional> // hash
+#include <iterator> // begin, end, distance, make_move_iterator, move_iterator
 #include <memory> // allocator_traits
 #include <string> //  basic_string, char_traits
 #include <tuple> // tuple, get
-#include <type_traits> // is_same, is_constructible, is_floating_point, is_enum, underlying_type
+#include <type_traits> // false_type, is_same, is_constructible, is_floating_point, is_enum, underlying_type
+#include <unordered_set> // unordered_set
 #include <utility> // move, forward, declval, pair
 #include <valarray> // valarray
 #include <vector> // vector
@@ -48,30 +51,47 @@ namespace detail
  * leave j with the type of the new value, but the pointer to the destroyed old one.
  */
 
-// a move iterator over the elements of an rvalue container, unless they are
-// const (e.g., std::set): libstdc++ before GCC 5 defines the reference of a
-// std::move_iterator as value_type&&, which cannot bind to a const element
-template<typename Iterator>
-std::move_iterator<Iterator> make_move_iterator_if_mutable_impl(const Iterator& it, std::true_type /*mutable*/)
-{
-    return std::make_move_iterator(it);
-}
+// reference type of the elements of a const T
+template<typename T>
+using const_range_reference_t = decltype(*std::declval<iterator_t<const T>&>());
 
-template<typename Iterator>
-Iterator make_move_iterator_if_mutable_impl(const Iterator& it, std::false_type /*mutable*/)
-{
-    return it;
-}
+// a container that owns its elements propagates constness to them (deep
+// constness): the elements of a const std::vector<std::string> are const. A
+// non-owning range (a span, an iterator range) has shallow constness: a const
+// span still gives mutable access to the elements it refers to. Moving from an
+// rvalue of such a range would empty the storage it refers to, so the elements
+// of an rvalue range are only moved if it has deep constness.
+template<typename T>
+using owns_its_elements = std::is_const<typename std::remove_reference<detected_t<const_range_reference_t, T>>::type>;
 
 template<typename Iterator>
 using is_mutable_iterator = std::integral_constant < bool,
       !std::is_const<typename std::remove_reference<decltype(*std::declval<Iterator&>())>::type>::value >;
 
+// a move iterator over the elements of an rvalue container that owns them,
+// unless they are const (e.g., std::set): libstdc++ before GCC 5 defines the
+// reference of a std::move_iterator as value_type&&, which cannot bind to a
+// const element
 template<typename Iterator>
-auto make_move_iterator_if_mutable(const Iterator& it)
--> decltype(make_move_iterator_if_mutable_impl(it, is_mutable_iterator<Iterator> {}))
+std::move_iterator<Iterator> make_move_iterator_if_impl(const Iterator& it, std::true_type /*move*/)
 {
-    return make_move_iterator_if_mutable_impl(it, is_mutable_iterator<Iterator> {});
+    return std::make_move_iterator(it);
+}
+
+template<typename Iterator>
+Iterator make_move_iterator_if_impl(const Iterator& it, std::false_type /*move*/)
+{
+    return it;
+}
+
+template<typename Container, typename Iterator>
+using moves_elements = conjunction<owns_its_elements<Container>, is_mutable_iterator<Iterator>>;
+
+template<typename Container, typename Iterator>
+auto make_move_iterator_if_owned(const Iterator& it)
+-> decltype(make_move_iterator_if_impl(it, moves_elements<Container, Iterator> {}))
+{
+    return make_move_iterator_if_impl(it, moves_elements<Container, Iterator> {});
 }
 
 template<value_t> struct external_constructor;
@@ -193,14 +213,14 @@ struct external_constructor<value_t::array>
         j.replace_value(value_t::array, value);
     }
 
-    /// an rvalue container: move its elements
+    /// an rvalue container: move its elements if it owns them
     template<typename BasicJsonType, typename CompatibleArrayType>
     static void construct_moving(BasicJsonType& j, CompatibleArrayType& arr)
     {
         using std::begin;
         using std::end;
 
-        const typename BasicJsonType::json_value value(j.template create<typename BasicJsonType::array_t>(make_move_iterator_if_mutable(begin(arr)), make_move_iterator_if_mutable(end(arr))));
+        const typename BasicJsonType::json_value value(j.template create<typename BasicJsonType::array_t>(make_move_iterator_if_owned<CompatibleArrayType>(begin(arr)), make_move_iterator_if_owned<CompatibleArrayType>(end(arr))));
         j.replace_value(value_t::array, value);
     }
 
@@ -237,6 +257,36 @@ struct external_constructor<value_t::array>
 #endif
 };
 
+// std::hash is only named once the object type appends by key: VS 2015
+// static-asserts on std::hash of a type without one instead of reporting a
+// substitution failure, so it cannot be named even in a detection idiom and
+// the primary template alone reports not hashable on that compiler
+template<typename ObjectType, bool = is_detected<detect_emplace_new_key, ObjectType, typename ObjectType::key_type>::value>
+struct detect_hashable_object_key : std::false_type {};
+
+#if !defined(_MSC_VER) || _MSC_VER != 1900
+template<typename ObjectType>
+struct detect_hashable_object_key<ObjectType, true>
+    : is_detected<detect_std_hash, typename ObjectType::key_type> {};
+#endif
+
+/// how to build an object from an element range:
+/// 0: the range constructor is enough: the object type drops repeated keys
+///    itself (std::map), or the source cannot hold any (insert() reports
+///    whether it inserted, as for std::map and std::unordered_map)
+/// 1: the object type appends without a key check (ordered_map) and the
+///    source can hold repeated keys (std::multimap, std::unordered_multimap):
+///    append, and drop a repeated key found with a hash table
+/// 2: like 1, but the key type has no std::hash: emplace one by one, so that
+///    the object type's own (linear) key check drops repeated keys
+template < typename ObjectType, typename Source,
+           bool = is_detected<detect_emplace_new_key, ObjectType, typename ObjectType::key_type>::value &&
+           !is_detected<insert_result_second_t, Source>::value >
+struct object_range_kind : std::integral_constant < int, 0> {};
+template<typename ObjectType, typename Source>
+struct object_range_kind<ObjectType, Source, true>
+    : std::integral_constant < int, detect_hashable_object_key<ObjectType>::value ? 1 : 2 > {};
+
 template<>
 struct external_constructor<value_t::object>
 {
@@ -254,15 +304,15 @@ struct external_constructor<value_t::object>
         j.replace_value(value_t::object, value);
     }
 
-    /// an rvalue container: move its values
+    /// an rvalue container: move its values if it owns them
     template<typename BasicJsonType, typename CompatibleObjectType>
     static void construct_moving(BasicJsonType& j, CompatibleObjectType& obj)
     {
         using std::begin;
         using std::end;
 
-        const typename BasicJsonType::json_value value(j.template create<typename BasicJsonType::object_t>(make_move_iterator_if_mutable(begin(obj)), make_move_iterator_if_mutable(end(obj))));
-        j.replace_value(value_t::object, value);
+        construct_range(j, make_move_iterator_if_owned<CompatibleObjectType>(begin(obj)), make_move_iterator_if_owned<CompatibleObjectType>(end(obj)),
+                        object_range_kind<typename BasicJsonType::object_t, CompatibleObjectType> {});
     }
 
     template < typename BasicJsonType, typename CompatibleObjectType,
@@ -272,7 +322,107 @@ struct external_constructor<value_t::object>
         using std::begin;
         using std::end;
 
-        const typename BasicJsonType::json_value value(j.template create<typename BasicJsonType::object_t>(begin(obj), end(obj)));
+        construct_range(j, begin(obj), end(obj),
+                        object_range_kind<typename BasicJsonType::object_t, CompatibleObjectType> {});
+    }
+
+  private:
+    /// hash of a member's position in an ordered object type's members
+    template<typename ObjectType>
+    struct member_position_hash
+    {
+        const ObjectType* container;
+        std::size_t operator()(const std::size_t position) const noexcept
+        {
+            return std::hash<typename ObjectType::key_type> {}((container->begin() + static_cast<std::ptrdiff_t>(position))->first);
+        }
+    };
+
+    /// equality of two member positions in an ordered object type's members
+    template<typename ObjectType>
+    struct member_position_equal
+    {
+        const ObjectType* container;
+        bool operator()(const std::size_t a, const std::size_t b) const noexcept
+        {
+            return typename ObjectType::key_compare {}((container->begin() + static_cast<std::ptrdiff_t>(a))->first, (container->begin() + static_cast<std::ptrdiff_t>(b))->first);
+        }
+    };
+
+    /// a member key that is already of the object type's key type passes
+    /// through unchanged; any other key type is converted explicitly, so that
+    /// keys that only convert explicitly to key_type still work (as they did
+    /// with the object type's range constructor)
+    ///
+    /// the pass-through overload is only selected when the source key type is
+    /// the object type's key type, so the returned reference is the caller's
+    /// own key and never a temporary
+    template<typename KeyType>
+    static const KeyType& object_key(const KeyType& key)
+    {
+        return key; // NOLINT(bugprone-return-const-ref-from-parameter)
+    }
+
+    template < typename KeyType, typename SourceKey, enable_if_t < !std::is_same<KeyType, SourceKey>::value, int > = 0 >
+    static KeyType object_key(const SourceKey& key)
+    {
+        return KeyType(key);
+    }
+
+    /// the object type's range constructor drops repeated keys, or the source
+    /// cannot hold any
+    template<typename BasicJsonType, typename Iterator>
+    static void construct_range(BasicJsonType& j, Iterator first, Iterator last, std::integral_constant<int, 0> /*kind*/)
+    {
+        const typename BasicJsonType::json_value value(j.template create<typename BasicJsonType::object_t>(first, last));
+        j.replace_value(value_t::object, value);
+    }
+
+    /// the source can hold repeated keys and the object type appends them all:
+    /// append, and drop a repeated key to keep the first (as std::map does).
+    /// Repeated keys are found with a hash table over the element positions in
+    /// members, so that the keys are neither copied nor moved into it
+    template<typename BasicJsonType, typename Iterator>
+    static void construct_range(BasicJsonType& j, Iterator first, Iterator last, std::integral_constant<int, 1> /*kind*/)
+    {
+        using object_t = typename BasicJsonType::object_t;
+
+        object_t members;
+        const auto size = static_cast<std::size_t>(std::distance(first, last));
+        std::unordered_set<std::size_t, member_position_hash<object_t>, member_position_equal<object_t>>
+        positions(0, member_position_hash<object_t> {&members}, member_position_equal<object_t> {&members});
+        positions.reserve(size);
+        members.reserve(size);
+        // a named reference type keeps astyle from spacing the cast's angle brackets
+        using member_ref = decltype(*first) &&;
+        for (; first != last; ++first)
+        {
+            auto&& member = *first;
+            members.emplace_new_key(object_key<typename object_t::key_type>(member.first), static_cast<member_ref>(member).second);
+            if (!positions.insert(members.size() - 1).second)
+            {
+                members.pop_back(); // a repeated key: keep the first
+            }
+        }
+        const typename BasicJsonType::json_value value(std::move(members));
+        j.replace_value(value_t::object, value);
+    }
+
+    /// like kind 1, but the key type has no std::hash: emplace one by one, so
+    /// that the object type's own (linear) key check drops repeated keys
+    template<typename BasicJsonType, typename Iterator>
+    static void construct_range(BasicJsonType& j, Iterator first, Iterator last, std::integral_constant<int, 2> /*kind*/)
+    {
+        typename BasicJsonType::object_t members;
+        members.reserve(static_cast<std::size_t>(std::distance(first, last)));
+        // a named reference type keeps astyle from spacing the cast's angle brackets
+        using member_ref = decltype(*first) &&;
+        for (; first != last; ++first)
+        {
+            auto&& member = *first;
+            members.emplace(object_key<typename BasicJsonType::object_t::key_type>(member.first), static_cast<member_ref>(member).second);
+        }
+        const typename BasicJsonType::json_value value(std::move(members));
         j.replace_value(value_t::object, value);
     }
 };
@@ -456,7 +606,8 @@ using is_rvalue_array_to_json = conjunction<is_movable_container_rvalue<T>,
       is_compatible_string_type<BasicJsonType, T>,
       is_compatible_binary_type<BasicJsonType, T>>>>;
 
-// rvalue containers: their elements are moved instead of copied
+// rvalue containers: their elements are moved instead of copied if the
+// container owns them (see owns_its_elements)
 template<typename BasicJsonType, typename CompatibleArrayType,
          enable_if_t<is_rvalue_array_to_json<BasicJsonType, CompatibleArrayType>::value, int> = 0>
 inline void to_json(BasicJsonType& j, CompatibleArrayType && arr) // NOLINT(cppcoreguidelines-missing-std-forward)
@@ -625,16 +776,20 @@ inline void to_json(BasicJsonType& j, const T& t)
     to_json_tuple_impl(j, t, make_index_sequence<std::tuple_size<T>::value> {});
 }
 
-#if JSON_HAS_FILESYSTEM || JSON_HAS_EXPERIMENTAL_FILESYSTEM
+// a std::u8string is a JSON string (it was an array of code units before 3.13.0);
+// defined outside the std::filesystem guard so that the result does not depend
+// on whether std::filesystem::path is supported
 #if defined(__cpp_lib_char8_t)
 template<typename BasicJsonType, typename Tr, typename Allocator>
 inline void to_json(BasicJsonType& j, const std::basic_string<char8_t, Tr, Allocator>& s)
 {
-    using OtherAllocator = typename std::allocator_traits<Allocator>::template rebind_alloc<char>;
-    j = std::basic_string<char, std::char_traits<char>, OtherAllocator>(s.begin(), s.end(), s.get_allocator());
+    using string_t = typename BasicJsonType::string_t;
+    // char may alias any object; the code units are copied unchanged
+    j = string_t(reinterpret_cast<const char*>(s.data()), s.size());
 }
 #endif
 
+#if JSON_HAS_FILESYSTEM || JSON_HAS_EXPERIMENTAL_FILESYSTEM
 // Workaround for MSVC 19.51 (and possibly later): in large cpp files, the compiler may fail to resolve with generic has_to_json (issue #4996)
 template<typename BasicJsonType>
 struct has_to_json<BasicJsonType, std_fs::path, void> : std::true_type {};

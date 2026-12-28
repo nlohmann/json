@@ -1,5 +1,6 @@
 # Project information
 site_name: JSON for Modern C++
+site_description: JSON for Modern C++ is a header-only C++11 library that makes JSON a first-class data type.
 site_author: Niels Lohmann
 site_url: https://json.nlohmann.me/
 
@@ -14,33 +15,38 @@ copyright: Copyright &copy; 2013-2026 Niels Lohmann
 # Configuration
 theme:
   name: material
+  custom_dir: overrides
   language: en
   palette:
     - media: '(prefers-color-scheme: light)'
       scheme: default
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: '(prefers-color-scheme: dark)'
       scheme: slate
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
   icon:
     repo: fontawesome/brands/github
-  font:
-    text: Roboto
-    code: JetBrains Mono
+  font: false
+  logo: images/wordmark-header.svg
   features:
     - navigation.instant
     - navigation.tracking
     - navigation.tabs
     - navigation.indexes
     - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
     - content.tabs.link
     - content.action.edit
     - content.action.view
@@ -51,8 +57,56 @@ nav:
       - home/license.md
       - "FAQ": home/faq.md
       - home/exceptions.md
-      - home/releases.md
+      - Releases:
+          - 'Overview': home/releases/index.md
+          - 'Unreleased': home/releases/unreleased.md
+          - 'v3.12.0': home/releases/v3.12.0.md
+          - 'v3.11.3': home/releases/v3.11.3.md
+          - 'v3.11.2': home/releases/v3.11.2.md
+          - 'v3.11.1': home/releases/v3.11.1.md
+          - 'v3.11.0': home/releases/v3.11.0.md
+          - 'v3.10.5': home/releases/v3.10.5.md
+          - 'v3.10.4': home/releases/v3.10.4.md
+          - 'v3.10.3': home/releases/v3.10.3.md
+          - 'v3.10.2': home/releases/v3.10.2.md
+          - 'v3.10.1': home/releases/v3.10.1.md
+          - 'v3.10.0': home/releases/v3.10.0.md
+          - 'v3.9.1': home/releases/v3.9.1.md
+          - 'v3.9.0': home/releases/v3.9.0.md
+          - 'v3.8.0': home/releases/v3.8.0.md
+          - 'v3.7.3': home/releases/v3.7.3.md
+          - 'v3.7.2': home/releases/v3.7.2.md
+          - 'v3.7.1': home/releases/v3.7.1.md
+          - 'v3.7.0': home/releases/v3.7.0.md
+          - 'v3.6.1': home/releases/v3.6.1.md
+          - 'v3.6.0': home/releases/v3.6.0.md
+          - 'v3.5.0': home/releases/v3.5.0.md
+          - 'v3.4.0': home/releases/v3.4.0.md
+          - 'v3.3.0': home/releases/v3.3.0.md
+          - 'v3.2.0': home/releases/v3.2.0.md
+          - 'v3.1.2': home/releases/v3.1.2.md
+          - 'v3.1.1': home/releases/v3.1.1.md
+          - 'v3.1.0': home/releases/v3.1.0.md
+          - 'v3.0.1': home/releases/v3.0.1.md
+          - 'v3.0.0': home/releases/v3.0.0.md
+          - 'v2.1.1': home/releases/v2.1.1.md
+          - 'v2.1.0': home/releases/v2.1.0.md
+          - 'v2.0.10': home/releases/v2.0.10.md
+          - 'v2.0.9': home/releases/v2.0.9.md
+          - 'v2.0.8': home/releases/v2.0.8.md
+          - 'v2.0.7': home/releases/v2.0.7.md
+          - 'v2.0.6': home/releases/v2.0.6.md
+          - 'v2.0.5': home/releases/v2.0.5.md
+          - 'v2.0.4': home/releases/v2.0.4.md
+          - 'v2.0.3': home/releases/v2.0.3.md
+          - 'v2.0.2': home/releases/v2.0.2.md
+          - 'v2.0.1': home/releases/v2.0.1.md
+          - 'v2.0.0': home/releases/v2.0.0.md
+          - 'v1.1.0': home/releases/v1.1.0.md
+          - 'v1.0.0': home/releases/v1.0.0.md
       - home/api_changes.md
+      - Blog:
+          - 'How 3.13.0 got faster': home/blog/how_3_13_0_got_faster.md
       - home/design_goals.md
       - home/architecture.md
       - home/customers.md
@@ -61,6 +115,7 @@ nav:
   - Features:
       - features/index.md
       - features/arbitrary_types.md
+      - features/type_recipes.md
       - Binary Formats:
           - features/binary_formats/index.md
           - features/binary_formats/bjdata.md
@@ -78,6 +133,7 @@ nav:
           - features/element_access/unchecked_access.md
           - features/element_access/checked_access.md
           - features/element_access/default_value.md
+      - features/files.md
       - features/iterators.md
       - features/merge_patch.md
       - features/json_patch.md
@@ -85,11 +141,14 @@ nav:
       - features/modifying_values.md
       - features/modules.md
       - 'nlohmann Namespace': features/namespace.md
+      - features/no_exceptions.md
       - features/object_order.md
       - features/performance.md
       - Parsing:
           - features/parsing/index.md
           - features/parsing/json_lines.md
+          - features/parsing/json_variants.md
+          - features/parsing/large_and_partial_input.md
           - features/parsing/parse_exceptions.md
           - features/parsing/parser_callbacks.md
           - features/parsing/sax_interface.md
@@ -103,7 +162,14 @@ nav:
           - features/types/index.md
           - features/types/number_handling.md
           - features/types/template_parameters.md
-      - features/json_view.md
+      - Zero-copy views:
+          - features/json_view/index.md
+          - features/json_view/lifetime.md
+          - features/json_view/differences.md
+          - features/json_view/reading.md
+          - features/json_view/generic_code.md
+          - features/json_view/editing.md
+          - features/json_view/images.md
   - Integration:
       - integration/index.md
       - integration/migration_guide.md
@@ -318,6 +384,7 @@ nav:
           - 'Overview': api/adl_serializer/index.md
           - 'from_json': api/adl_serializer/from_json.md
           - 'to_json': api/adl_serializer/to_json.md
+      - 'is_json_view': api/is_json_view.md
       - 'json': api/json.md
       - 'json_document': api/json_document.md
       - 'json_editable_document': api/json_editable_document.md
@@ -388,6 +455,7 @@ nav:
           - 'insert': api/ordered_map/insert.md
           - 'key_compare': api/ordered_map/key_compare.md
           - 'operator[]': api/ordered_map/operator[].md
+      - 'view_mode': api/view_mode.md
       - macros:
           - 'Overview': api/macros/index.md
           - 'JSON_ASSERT': api/macros/json_assert.md
@@ -410,19 +478,20 @@ nav:
           - 'JSON_NO_AUTOMATIC_UDLS': api/macros/json_no_automatic_udls.md
           - 'JSON_NOEXCEPTION': api/macros/json_noexception.md
           - 'JSON_NO_IO': api/macros/json_no_io.md
+          - 'JSON_NO_SIMD': api/macros/json_no_simd.md
           - 'JSON_NO_THREAD_LOCAL': api/macros/json_no_thread_local.md
           - 'JSON_PRECISE_STREAM_POSITION': api/macros/json_precise_stream_position.md
+          - 'JSON_RECURSION_DEPTH_LIMIT': api/macros/json_recursion_depth_limit.md
           - 'JSON_SKIP_LIBRARY_VERSION_CHECK': api/macros/json_skip_library_version_check.md
           - 'JSON_SKIP_UNSUPPORTED_COMPILER_CHECK': api/macros/json_skip_unsupported_compiler_check.md
           - 'JSON_STRICT_BINARY_UTF8': api/macros/json_strict_binary_utf8.md
           - 'JSON_STRICT_NUL_HANDLING': api/macros/json_strict_nul_handling.md
+          - 'JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE': api/macros/json_ubjson_valueless_elements_per_byte.md
           - 'JSON_USE_GLOBAL_UDLS': api/macros/json_use_global_udls.md
           - 'JSON_USE_IMPLICIT_CONVERSIONS': api/macros/json_use_implicit_conversions.md
           - 'JSON_USE_LEGACY_DISCARDED_VALUE_COMPARISON': api/macros/json_use_legacy_discarded_value_comparison.md
           - 'JSON_USE_OBJECTS_FOR_ENUM_KEYED_MAPS': api/macros/json_use_objects_for_enum_keyed_maps.md
           - 'JSON_USE_SIMDUTF': api/macros/json_use_simdutf.md
-          - 'JSON_VIEW_NO_SIMD': api/macros/json_view_no_simd.md
-          - 'JSON_VIEW_USE_SSSE3': api/macros/json_view_use_ssse3.md
           - 'NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE, NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE_WITH_DEFAULT, NLOHMANN_DEFINE_DERIVED_TYPE_INTRUSIVE_ONLY_SERIALIZE, NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE, NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_WITH_DEFAULT, NLOHMANN_DEFINE_DERIVED_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE': api/macros/nlohmann_define_derived_type.md
           - 'NLOHMANN_DEFINE_TYPE_INTRUSIVE, NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT, NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE': api/macros/nlohmann_define_type_intrusive.md
           - 'NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE, NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT, NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE': api/macros/nlohmann_define_type_non_intrusive.md
@@ -510,6 +579,7 @@ validation:
     unrecognized_links: warn
 
 hooks:
+  - hooks/api_changes.py
   - hooks/copy_markdown_source.py
   - hooks/unreleased_versions.py
 
@@ -542,12 +612,18 @@ plugins:
         -1:                            # connection errors
           - 'https://repology.org/*'   # repology.org is suspended since 2026-09
           - 'http://2ak5ape.257.cz/'   # customers.md: kept although unreachable
-        401: ['https://fossies.org/*'] # answers the plugin's user agent with 401, browsers and curl with 200
+        400: ['https://www.meta.com/*'] # customers.md: answers the plugin's user agent with 400, browsers with 200
+        401:
+          - 'https://fossies.org/*'    # answers the plugin's user agent with 401, browsers and curl with 200
+          - 'https://mysupport.razer.com/*' # customers.md: same, browsers answer 200
+        419: ['https://news.ycombinator.com/*'] # answers the plugin's user agent with 419, browsers with 200
         404:
           - 'https://gitlab.b-data.ch/*' # answers the plugin's user agent with 404, browsers with 200
           # customers.md: kept although dead
           - 'https://www.cisco.com/c/dam/en_us/about/doing_business/open_source/docs/CiscoWebexDeskCamera-23-1622100417.pdf'
           - 'https://docs.cyberark.com/Downloads/Legal/Privileged%20Session%20Manager%20for%20SSH%20Third-Party%20Notices.pdf'
+          - 'https://docs.citrix.com/en-us/provisioning/2203-ltsr/downloads/pvs-third-party-notices-2203.pdf'
+          - 'https://docs.citrix.com/en-us/citrix-virtual-apps-desktops/2305/downloads/third-party-notices-apps-and-desktops.pdf'
         500: ['https://marne.io/licenses'] # customers.md: kept although dead
       ignore_urls:
         - mailto:*
@@ -572,6 +648,7 @@ plugins:
         Home:
           - index.md
           - home/*.md
+          - home/blog/*.md
         Features:
           - features/*.md
           - features/binary_formats/*.md
@@ -595,3 +672,22 @@ plugins:
 
 extra_css:
   - css/custom.css
+  - css/brand.css
+  - css/fig-sax.css
+  - css/fig-jsonview.css
+  - css/fig-exceptions.css
+  - css/fig-pointer.css
+  - css/fig-charts.css
+  - css/fig-integration.css
+  - css/fig-macros.css
+
+extra_javascript:
+  - js/mermaid-brand.js
+  - js/external-links.js
+  - js/fig-sax.js
+  - js/fig-jsonview.js
+  - js/fig-exceptions.js
+  - js/fig-pointer.js
+  - js/fig-charts.js
+  - js/fig-integration.js
+  - js/fig-macros.js

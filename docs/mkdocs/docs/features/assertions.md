@@ -7,7 +7,9 @@ detect bugs in client code.
 ## Switch off runtime assertions
 
 Runtime assertions can be switched off by defining the preprocessor macro `NDEBUG` (see the
-[documentation of assert](https://en.cppreference.com/w/cpp/error/assert)) which is the default for release builds.
+[documentation of assert](https://en.cppreference.com/w/cpp/error/assert)) which is the default for release builds. Without `NDEBUG`, the assertions are compiled in and contain the name of the source
+file (`__FILE__`); see [notes for builds and distribution](../integration/index.md#notes-for-builds-and-distribution)
+if that path must not end up in your binaries.
 
 ## Change assertion behavior
 
@@ -15,6 +17,10 @@ The behavior of runtime assertions can be changed by defining macro [`JSON_ASSER
 before including the `json.hpp` header.
 
 ## Function with runtime assertions
+
+The examples below identify the failing assertion and the function containing it.
+The exact diagnostic format, source filename, and line number depend on the platform,
+library version, and whether the single-header or multi-header version is used.
 
 ### Unchecked access to a const value
 
@@ -35,7 +41,7 @@ See also the documentation on [element access](element_access/index.md).
     ```cpp
     #include <nlohmann/json.hpp>
     
-    using json = nlohmann::json;
+    using nlohmann::json;
     
     int main()
     {
@@ -44,11 +50,7 @@ See also the documentation on [element access](element_access/index.md).
     }
     ```
 
-    Output:
-
-    ```
-    Assertion failed: (it != m_data.m_value.object->end()), function operator[], file json.hpp, line 28795.
-    ```
+    The assertion `#!cpp it != m_data.m_value.object->end()` fails in `#!cpp operator[]`.
 
 ??? example "Example 2: Invalid array index in a JSON pointer"
 
@@ -57,7 +59,7 @@ See also the documentation on [element access](element_access/index.md).
     ```cpp
     #include <nlohmann/json.hpp>
     
-    using json = nlohmann::json;
+    using nlohmann::json;
     using namespace nlohmann::literals;
     
     int main()
@@ -67,11 +69,7 @@ See also the documentation on [element access](element_access/index.md).
     }
     ```
 
-    Output:
-
-    ```
-    Assertion failed: (idx < m_data.m_value.array->size()), function operator[], file json.hpp, line 28758.
-    ```
+    The assertion `#!cpp idx < ptr->m_data.m_value.array->size()` fails in `#!cpp get_unchecked`.
 
 ### Constructing from an uninitialized iterator range
 
@@ -85,7 +83,7 @@ uninitialized iterator is undefined behavior and yields a runtime assertion.
     ```cpp
     #include <nlohmann/json.hpp>
     
-    using json = nlohmann::json;
+    using nlohmann::json;
     
     int main()
     {
@@ -94,11 +92,7 @@ uninitialized iterator is undefined behavior and yields a runtime assertion.
     }
     ```
 
-    Output:
-
-    ```
-    Assertion failed: (m_object != nullptr), function operator++, file iter_impl.hpp, line 368.
-    ```
+    The assertion `#!cpp first.m_object != nullptr` fails in `#!cpp basic_json`.
 
 ### Operations on uninitialized iterators
 
@@ -112,7 +106,7 @@ behavior and yields a runtime assertion.
     ```cpp
     #include <nlohmann/json.hpp>
     
-    using json = nlohmann::json;
+    using nlohmann::json;
     
     int main()
     {
@@ -121,11 +115,7 @@ behavior and yields a runtime assertion.
     }
     ```
 
-    Output:
-
-    ```
-    Assertion failed: (m_object != nullptr), function operator++, file iter_impl.hpp, line 368.
-    ```
+    The assertion `#!cpp m_object != nullptr` fails in `#!cpp operator++`.
 
 ## Changes
 
@@ -144,7 +134,7 @@ result in undefined behavior. Since version 3.12.0, this library checks for `nul
     #include <iostream>
     #include <nlohmann/json.hpp>
     
-    using json = nlohmann::json;
+    using nlohmann::json;
     
     int main()
     {
@@ -165,4 +155,8 @@ result in undefined behavior. Since version 3.12.0, this library checks for `nul
 
 ## See also
 
-- [JSON_ASSERT](../api/macros/json_assert.md) - control behavior of runtime assertions
+- [`JSON_ASSERT`](../api/macros/json_assert.md) - control behavior of runtime assertions
+- [Supported Macros](macros.md) - all supported macros
+- [Working Without Exceptions](no_exceptions.md) - using the library without exceptions
+- [Exceptions](../home/exceptions.md) - all exceptions and their error codes
+- [Macros](../api/macros/index.md) - reference of all macros

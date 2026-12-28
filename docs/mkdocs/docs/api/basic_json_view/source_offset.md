@@ -13,8 +13,12 @@ materializing anything.
   byte offset of the first byte of the value's token (for a string: the first byte after the opening quote) in
   [`source()`](../basic_json_document/source.md).
 - `#!cpp static_cast<std::size_t>(-1)` for a [discarded](is_discarded.md) view, and for a string that contains
-  escapes -- such a string was decoded once into the document's own buffer, so there is no single byte range in
+  escapes — such a string was decoded once into the document's own buffer, so there is no single byte range in
   `source()` left to point at.
+- `#!cpp static_cast<std::size_t>(-1)` in an [editable document](../json_editable_document.md) for a value written
+  by an edit ([`set`](../basic_json_document/set.md), [`push_back`](../basic_json_document/push_back.md),
+  [`insert`](../basic_json_document/insert.md)), and for an array or object whose elements an edit added or removed.
+  The values an edit did not touch keep their offsets.
 
 ## Exception safety
 
@@ -47,8 +51,9 @@ string, whose token length is not the same as its decoded [`size()`](size.md).
 
 ## See also
 
-- [source](../basic_json_document/source.md) - the parsed text
-- [is_string](is_string.md) - return whether the value is a string
+- [`source`](../basic_json_document/source.md) - the parsed text
+- [`is_string`](is_string.md) - return whether the value is a string
+- [Zero-copy JSON views](../../features/json_view/images.md) - images and the source text
 
 ## Version history
 

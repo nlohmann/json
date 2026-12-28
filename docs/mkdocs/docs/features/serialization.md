@@ -17,6 +17,9 @@ To write a value directly to a stream (for example, a file or `#!cpp std::cout`)
 std::cout << j << std::endl;
 ```
 
+To write a file without leaving a truncated file behind when serialization fails, see
+[Reading and writing files](files.md#writing-a-json-file).
+
 !!! note "String, not raw value"
 
     `dump` always returns a **JSON text**. Serializing a JSON string therefore includes the surrounding quotes and
@@ -95,7 +98,7 @@ serialization fails by default. The fourth argument of `dump` selects an
 
 ## Using `std::format`, `std::print`, and `fmt`
 
-Since version 3.12.0, JSON values can be formatted directly with C++20's
+Since version 3.13.0, JSON values can be formatted directly with C++20's
 [`std::format`](https://en.cppreference.com/w/cpp/utility/format/format) whenever the standard library provides the
 `<format>` header (controlled by [`JSON_HAS_STD_FORMAT`](../api/macros/json_has_std_format.md)). This is enabled by the
 [`std::formatter<basic_json>`](../api/basic_json/std_formatter.md) specialization, which also makes JSON values work with
@@ -128,3 +131,7 @@ Besides JSON text, a value can also be serialized to the more compact [binary fo
 - [`std::formatter<basic_json>`](../api/basic_json/std_formatter.md) - use JSON values with `std::format` and `std::print`
 - [`format_as`](../api/basic_json/format_as.md) - use JSON values with the {fmt} library
 - [Parsing](parsing/index.md) - the reverse operation
+- [`error_handler_t`](../api/basic_json/error_handler_t.md) - how to treat invalid UTF-8 when dumping
+- [`basic_json_view::dump`](../api/basic_json_view/dump.md) - serialize a view directly
+- [`JSON_NO_IO`](../api/macros/json_no_io.md) - remove stream and file I/O
+- [`JSON_NO_SIMD`](../api/macros/json_no_simd.md) - disable SIMD acceleration

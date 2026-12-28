@@ -60,12 +60,8 @@ TEST_CASE("default namespace")
         expected += "_dufio";
 #endif
 
-#ifdef JSON_VIEW_NO_SIMD
-        expected += "_vns";
-#endif
-
-#ifdef JSON_VIEW_USE_SSSE3
-        expected += "_vssse3";
+#ifdef JSON_NO_SIMD
+        expected += "_ns";
 #endif
 
         expected += "_v" STRINGIZE(NLOHMANN_JSON_VERSION_MAJOR);

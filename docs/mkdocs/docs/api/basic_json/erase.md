@@ -26,10 +26,12 @@ void erase(const size_type idx);
    
     If called on a primitive type other than `#!json null`, the resulting JSON value will be `#!json null`.
 
-2. Remove an element range specified by `[first; last)` from a JSON value. The iterator `first` does not need to be
-   dereferenceable if `first == last`: erasing an empty range is a no-op.
+2. Remove an element range specified by `[first; last)` from a JSON value. For arrays and objects, the iterator `first`
+   does not need to be dereferenceable if `first == last`: erasing an empty range is a no-op.
    
-    If called on a primitive type other than `#!json null`, the resulting JSON value will be `#!json null`.
+    If called on a primitive type other than `#!json null`, the range must be `[begin(); end())`, and the resulting JSON
+    value will be `#!json null`. Any other range, including the empty ranges `[begin(); begin())` and
+    `[end(); end())`, throws [`invalid_iterator.204`](../../home/exceptions.md#jsonexceptioninvalid_iterator204).
 
 3. Removes an element from a JSON object by key.
 
@@ -93,8 +95,8 @@ Strong exception safety: if an exception occurs, the original value stays intact
     - Throws [`invalid_iterator.203`](../../home/exceptions.md#jsonexceptioninvalid_iterator203) if called on iterators
       which does not belong to the current JSON value; example: `"iterators do not fit current value"`
     - Throws [`invalid_iterator.204`](../../home/exceptions.md#jsonexceptioninvalid_iterator204) if called on a
-      primitive type with invalid iterators (i.e., if `first != begin()` and `last != end()`); example: `"iterators out
-      of range"`
+      primitive type with invalid iterators (i.e., if `first != begin()` or `last != end()`, which includes the empty
+      ranges `[begin(); begin())` and `[end(); end())`); example: `"iterators out of range"`
 3. The function can throw the following exceptions:
     - Throws [`type_error.307`](../../home/exceptions.md#jsonexceptiontype_error307) when called on a type other than
       JSON object; example: `"cannot use erase() with null"`
@@ -204,8 +206,8 @@ Strong exception safety: if an exception occurs, the original value stays intact
 
 ## See also
 
-- [clear](clear.md) clears the contents
-- [insert](insert.md) add values to an array/object
+- [`clear`](clear.md) - clears the contents
+- [`insert`](insert.md) - add values to an array/object
 - [Modifying values](../../features/modifying_values.md) - the article on modifying values
 
 ## Version history
@@ -213,7 +215,6 @@ Strong exception safety: if an exception occurs, the original value stays intact
 1. Added in version 1.0.0. Added support for binary types in version 3.8.0.
 2. Added in version 1.0.0. Added support for binary types in version 3.8.0.
 3. Added in version 1.0.0.
-4. Added in version 3.11.0. Fixed in version 3.13.0 to consistently accept `std::string_view`-convertible keys, as
-   already supported by [`operator[]`](operator[].md), [`at`](at.md), [`value`](value.md), and other lookup
-   functions.
+4. Added in version 3.11.0. Support for keys convertible to `std::string_view` added in version 3.13.0, consistently
+   across the lookup functions.
 5. Added in version 1.0.0.

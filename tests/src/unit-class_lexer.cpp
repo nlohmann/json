@@ -12,12 +12,17 @@
 #include <nlohmann/json.hpp>
 using nlohmann::json;
 
+#include <algorithm> // min
 #include <array> // array
+#include <cctype> // toupper
 #include <cstdint> // uint32_t, uint64_t
 #include <cstdio> // snprintf
+#include <cmath> // isfinite
 #include <cstdlib> // strtod
 #include <cstring> // memcpy
 #include <limits> // numeric_limits
+#include <initializer_list> // initializer_list
+#include <list> // list
 #include <map> // map
 #include <random> // mt19937
 #include <sstream> // stringstream
@@ -46,6 +51,20 @@ std::string get_error_message(const char* s, const bool ignore_comments)
     lexer.scan();
     return lexer.get_error_message();
 }
+
+#if defined(JSON_TEST_ASSUME_NO_SSSE3) && defined(__SSSE3__)
+    #error JSON_TEST_ASSUME_NO_SSSE3 requires a build without compile-time SSSE3
+#endif
+
+#if defined(JSON_TEST_ASSUME_NO_SSSE3) && JSON_SCAN_SSSE3_DISPATCH
+TEST_CASE("lexer class: SSE2 without SSSE3")
+{
+    CHECK_FALSE(nlohmann::detail::cpu_ssse3());
+    // Check both the initial query and the cached result.
+    CHECK_FALSE(nlohmann::detail::cpu_has_ssse3());
+    CHECK_FALSE(nlohmann::detail::cpu_has_ssse3());
+}
+#endif
 
 TEST_CASE("lexer class")
 {
@@ -332,6 +351,112 @@ TEST_CASE("lexer number fast path")
         }
     }
 
+#if !defined(JSON_NOEXCEPTION)
+    // this section reports parse errors, which abort when exceptions are off
+    SECTION("digits accumulated while scanning")
+    {
+        // The fast path accumulates the digits while it validates them, eight
+        // at a time where possible, and converts tokens with at most 19
+        // digits (floats) or 18 digits (integers) from that value. Every digit
+        // count from 1 to 25, in the integer and in the fraction part, with
+        // and without sign and exponent, must give the byte path's result. A
+        // std::list has no contiguous storage, so parsing it takes the byte
+        // path.
+        // type and value, or the error (values beyond the range of double
+        // are rejected with out_of_range.406 on both paths)
+        const auto outcome = [](const std::string & doc, bool byte_path) -> std::string
+        {
+            JSON_TRY
+            {
+                const std::list<char> chars(doc.begin(), doc.end());
+                const json j = byte_path ? json::parse(chars.begin(), chars.end()) : json::parse(doc);
+                return std::string(j[0].type_name()) + '|' + j.dump();
+            }
+            JSON_CATCH (const json::exception & e)
+            {
+                return e.what();
+            }
+        };
+
+        // the concatenation of @a parts
+        const auto join = [](std::initializer_list<std::string> parts)
+        {
+            std::string result;
+            for (const auto& part : parts)
+            {
+                result += part;
+            }
+            return result;
+        };
+
+        std::vector<std::string> numbers;
+        for (std::size_t digits = 1; digits <= 25; ++digits)
+        {
+            std::string run;
+            for (std::size_t i = 0; i < digits; ++i)
+            {
+                run += static_cast<char>('1' + static_cast<char>((i * 7) % 9));
+            }
+            const std::string nines(digits, '9');
+            for (const char* sign_text :
+                    {"", "-"
+                    })
+            {
+                const std::string sign = sign_text;
+                numbers.push_back(join({sign, run}));
+                numbers.push_back(join({sign, nines}));
+                numbers.push_back(join({sign, "1", std::string(digits - 1, '0')}));
+                numbers.push_back(join({sign, "0.", run}));
+                numbers.push_back(join({sign, "0.", std::string(digits, '0'), "1"}));
+                numbers.push_back(join({sign, run, ".", run}));
+                numbers.push_back(join({sign, run, "e-", std::to_string(digits)}));
+                numbers.push_back(join({sign, "1.", run, "E+", std::to_string(digits * 13)}));
+            }
+        }
+        // exponents beyond every range, and zeros
+        numbers.insert(numbers.end(), {"1e400", "1e-400", "-1e99999999999999999999", "1e-99999999999999999999",
+                                       "0e99999999999999999999", "0.0e-5", "-0.000", "123456789e-0000000000000000000000330"
+                                      });
+
+        for (const auto& n : numbers)
+        {
+            CAPTURE(n)
+            const std::string doc = "[" + n + "]";
+            const std::string a = outcome(doc, false);
+            CHECK(a == outcome(doc, true));
+            const double expected = std::strtod(n.c_str(), nullptr);
+            if (a.compare(0, 6, "number") == 0 && std::isfinite(expected) && n.find_first_of(".eE") != std::string::npos)
+            {
+                CHECK(json::parse(doc)[0].get<double>() == expected);
+            }
+        }
+    }
+#endif
+
+    SECTION("integers that do not fit a narrower type become floats")
+    {
+        // up to 18 digits, the fast path stores the accumulated value without
+        // an overflow check; a narrower number_integer_t/number_unsigned_t
+        // must still see the value rejected and converted as a float
+        using json32 = nlohmann::basic_json<std::map, std::vector, std::string, bool, std::int32_t, std::uint32_t, float>;
+        for (const char* n :
+                {"4294967295", "4294967296", "2147483647", "-2147483648", "-2147483649", "99999999999", "-99999999999"
+                })
+        {
+            CAPTURE(n)
+            const std::string doc = std::string("[") + n + "]";
+            const std::list<char> chars(doc.begin(), doc.end());
+            const json32 a = json32::parse(doc);
+            const json32 b = json32::parse(chars.begin(), chars.end());
+            CHECK(a[0].type() == b[0].type());
+            CHECK(a == b);
+        }
+        CHECK(json32::parse("[4294967295]")[0].is_number_unsigned());
+        CHECK(json32::parse("[4294967296]")[0].is_number_float());
+        CHECK(json32::parse("[-2147483648]")[0].is_number_integer());
+        CHECK(json32::parse("[-2147483649]")[0].is_number_float());
+    }
+
     SECTION("token type classification")
     {
         CHECK((scan_string("0") == json::lexer::token_type::value_unsigned));
@@ -490,6 +615,67 @@ TEST_CASE("lexer number fast path")
 #endif
 }
 
+#if !defined(JSON_NOEXCEPTION)
+// this test case compares the errors of both lexer paths, which abort when
+// exceptions are off
+TEST_CASE("lexer literal fast path")
+{
+    // For contiguous input, the rest of a literal is compared at once, and a
+    // mismatch is left to the byte path, which reports the error at the
+    // character that differs. Every truncation and every wrong character of
+    // each literal, at the end of the input or followed by more text, must
+    // give the byte path's result (a std::list is read one character at a
+    // time).
+    const auto outcome = [](const std::string & doc, bool byte_path) -> std::string
+    {
+        JSON_TRY
+        {
+            const std::list<char> chars(doc.begin(), doc.end());
+            return (byte_path ? json::parse(chars.begin(), chars.end()) : json::parse(doc)).dump();
+        }
+        JSON_CATCH (const json::exception & e)
+        {
+            return e.what();
+        }
+    };
+
+    std::vector<std::string> mismatches;
+    for (const std::string literal :
+            {"true", "false", "null"
+            })
+    {
+        std::vector<std::string> variants;
+        for (std::size_t length = 1; length <= literal.size(); ++length)
+        {
+            variants.push_back(literal.substr(0, length));
+        }
+        for (std::size_t i = 1; i < literal.size(); ++i)
+        {
+            std::string changed = literal;
+            changed[i] = 'X';
+            variants.push_back(changed);
+            changed[i] = static_cast<char>(std::toupper(static_cast<unsigned char>(literal[i])));
+            variants.push_back(changed);
+        }
+        for (const auto& variant : variants)
+        {
+            for (const std::string& doc :
+                    {
+                        variant, "[" + variant + "]", "[" + variant, variant + " ", variant + "1", "{\"k\":" + variant + "}"
+                    })
+            {
+                if (outcome(doc, false) != outcome(doc, true))
+                {
+                    mismatches.push_back(doc);
+                }
+            }
+        }
+    }
+    CAPTURE(mismatches)
+    CHECK(mismatches.empty());
+}
+#endif
+
 TEST_CASE("lexer string fast path")
 {
     // Build a byte string from explicit values: a hex escape in a string
@@ -604,6 +790,73 @@ TEST_CASE("lexer string fast path")
                 if (outcome(doc, false) != outcome(doc, true))
                 {
                     mismatches.push_back(doc);
+                }
+            }
+        }
+        CAPTURE(mismatches)
+        CHECK(mismatches.empty());
+    }
+
+    SECTION("special bytes at every offset of the vector blocks")
+    {
+        // With SSE2 or NEON, runs are scanned 16 bytes at a time (after one
+        // SWAR word, or four with NEON), and runs of non-ASCII text are
+        // checked 16 bytes at a time as well. Place every kind of byte that
+        // ends a run at each offset across several blocks, after ASCII and
+        // after CJK text, so sequences also straddle the block boundaries.
+        // The reference is a std::list, which has no contiguous storage and
+        // is therefore read one character at a time.
+        const auto byte_path = [](const std::string & doc) -> std::string
+        {
+            const std::list<char> chars(doc.begin(), doc.end());
+            JSON_TRY
+            {
+                return json::parse(chars.begin(), chars.end()).dump();
+            }
+            JSON_CATCH (const json::exception & e)
+            {
+                return e.what();
+            }
+        };
+        const std::vector<std::string> specials =
+        {
+            "\"", "\\", "\\u00e9", bytes({0x01}), bytes({0x1F}), bytes({0x7F}),
+            bytes({0xC3, 0xA9}), bytes({0xE4, 0xB8, 0xAD}), bytes({0xF0, 0x9F, 0x98, 0x80}),
+            bytes({0xFF}), bytes({0xC3}), bytes({0xE4, 0xB8}), bytes({0xED, 0xA0, 0x80}), bytes({0xC0, 0x80})
+        };
+        const std::string cjk = bytes({0xE4, 0xB8, 0xAD}); // U+4E2D
+
+        std::vector<std::string> mismatches;
+        for (std::size_t offset = 0; offset <= 80; ++offset)
+        {
+            std::string text;
+            while (text.size() < offset)
+            {
+                text += cjk;
+            }
+            for (const auto& prefix :
+                    {
+                        std::string(offset, 'a'), text
+                    })
+            {
+                for (const auto& special : specials)
+                {
+                    // the closing quote right behind, or in a later block
+                    for (const int tail :
+                            {
+                                0, 1, 3, 20
+                            })
+                    {
+                        std::string doc = "[\"";
+                        doc += prefix;
+                        doc += special;
+                        doc.append(static_cast<std::size_t>(tail), 'b');
+                        doc += "\"]";
+                        if (outcome(doc, false) != byte_path(doc))
+                        {
+                            mismatches.push_back(doc);
+                        }
+                    }
                 }
             }
         }
@@ -1803,4 +2056,700 @@ TEST_CASE("string scanning kernels")
     CHECK(nlohmann::detail::read_eight_bytes(bytes.data() + 1) == 0x0908070605040302u);
     CHECK(nlohmann::detail::read_eight_bytes(bytes.data() + 8) == 0xFF0F0E0D0C0B0A09u);
     CHECK(nlohmann::detail::read_eight_bytes(reinterpret_cast<const char*>(bytes.data()) + 3) == 0x0B0A090807060504u);
+}
+
+TEST_CASE("vector UTF-8 check with and without AVX2")
+{
+    // on x86-64 CPUs with AVX2, the UTF-8 check takes 32 bytes per step; it
+    // must stop where the 16-byte check (and the byte-wise check) stops, for
+    // every piece at every position of every block, and both are tested there
+    const auto reference_bulk_run = [](const unsigned char* data, std::size_t n)
+    {
+        std::size_t i = 0;
+        while (i < n)
+        {
+            if (data[i] < 0x80u)
+            {
+                if (nlohmann::detail::is_string_special(data[i]))
+                {
+                    break;
+                }
+                ++i;
+                continue;
+            }
+            const std::size_t seq = nlohmann::detail::validate_one_utf8(data + i, n - i);
+            if (seq == 0)
+            {
+                break;
+            }
+            i += seq;
+        }
+        return i;
+    };
+    const std::vector<std::string> backgrounds = {"x", "\xC3\xA9", "\xE6\x97\xA5", "\xF0\x9F\x98\x80"};
+    const std::vector<std::string> pieces =
+    {
+        "", "\"", "\\", "\n", "\xC3\xA4", "\xE2\x82\xAC", "\xF0\x9F\x98\x80", "\xED\x9F\xBF",
+        "\x80", "\xC0\x80", "\xC3", "\xE2\x82", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xFF", "\"\xFF", "\xFF\"",
+    };
+
+    const auto check_all = [&]()
+    {
+        std::size_t checked = 0;
+        for (const auto& background : backgrounds)
+        {
+            std::string filler;
+            while (filler.size() < 100)
+            {
+                filler += background;
+            }
+            for (std::size_t length = 0; length <= 80; ++length)
+            {
+                for (std::size_t pos = 0; pos <= length; ++pos)
+                {
+                    for (const auto& piece : pieces)
+                    {
+                        const std::string text = filler.substr(0, pos) + piece + filler.substr(pos, length - pos);
+                        const auto* data = reinterpret_cast<const unsigned char*>(text.data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+                        const std::size_t run = nlohmann::detail::scalar_string_bulk_run(data, text.size());
+                        const bool valid = nlohmann::detail::valid_utf8_string(data, text.size());
+                        if (run != reference_bulk_run(data, text.size()) || valid != (nlohmann::detail::valid_utf8_prefix(data, text.size()) == text.size()))
+                        {
+                            CAPTURE(text)
+                            CHECK(run == reference_bulk_run(data, text.size()));
+                            CHECK(valid == (nlohmann::detail::valid_utf8_prefix(data, text.size()) == text.size()));
+                        }
+                        ++checked;
+                    }
+                }
+            }
+        }
+        // (one CHECK per string would make the test ten times slower)
+        CHECK(checked == backgrounds.size() * pieces.size() * 81 * 82 / 2);
+    };
+
+    // the answer of the CPU check is kept (always "no" where the library has
+    // no AVX2 code)
+    nlohmann::detail::cpu_avx2_state().store(0);
+    CHECK(nlohmann::detail::cpu_has_avx2() == nlohmann::detail::cpu_avx2());
+    CHECK(nlohmann::detail::cpu_avx2_state().load() == (nlohmann::detail::cpu_avx2() ? 2 : 1));
+
+    SECTION("16 bytes per step")
+    {
+        nlohmann::detail::cpu_avx2_state().store(1);
+        check_all();
+        nlohmann::detail::cpu_avx2_state().store(0);
+    }
+
+    SECTION("the widest vectors of the CPU")
+    {
+        check_all();
+    }
+}
+
+TEST_CASE("find_ascii_copyable_run agrees with is_ascii_copyable for every byte")
+{
+    // the SWAR mask in find_ascii_copyable_run() encodes the predicate a
+    // second time; check every byte value at every position of a 24-byte buffer
+    // (three words) and for several lengths, with the byte at the end or inside
+    for (unsigned int value = 0; value < 256; ++value)
+    {
+        for (std::size_t position = 0; position < 24; ++position)
+        {
+            std::array<unsigned char, 24> buffer{};
+            buffer.fill(static_cast<unsigned char>('a'));
+            buffer[position] = static_cast<unsigned char>(value);
+            const bool copyable = nlohmann::detail::is_ascii_copyable(static_cast<unsigned char>(value));
+            for (const std::size_t n :
+                    {
+                        position, position + 1, std::size_t{24}
+                    })
+            {
+                if (n > 24)
+                {
+                    continue;
+                }
+                const std::size_t expected = (copyable || n <= position) ? n : position;
+                CAPTURE(value)
+                CAPTURE(position)
+                CAPTURE(n)
+                CHECK(nlohmann::detail::find_ascii_copyable_run(buffer.data(), n) == expected);
+            }
+        }
+    }
+}
+
+TEST_CASE("UTF-8 validators accept the same sequences")
+{
+    // The library checks UTF-8 in several places: detail::decode (serializer),
+    // the per-lead-byte switch of the lexer (json::accept), validate_one_utf8
+    // (bulk string scan), utf8_shape, and the byte path of the BON8 reader.
+    // They must accept exactly the same sequences (RFC 3629, section 4).
+    using nlohmann::json;
+
+    // bytes for the third and fourth position: the first two pairs are checked
+    // against all validators, the others only against the cheap ones
+    const std::array<std::array<unsigned char, 2>, 6> tails =
+    {
+        {
+            {{0x80, 0x80}}, {{0xBF, 0xBF}}, {{0x7F, 0x80}}, {{0xC0, 0x80}}, {{0x80, 0x7F}}, {{0x80, 0xC0}}
+        }
+    };
+
+    // an ASCII byte is a sequence of its own
+    for (unsigned lead = 0; lead < 0x80; ++lead)
+    {
+        CHECK(nlohmann::detail::utf8_shape(static_cast<std::uint8_t>(lead)).length == 1);
+    }
+
+    for (unsigned lead = 0x80; lead <= 0xFF; ++lead)
+    {
+        const auto shape = nlohmann::detail::utf8_shape(static_cast<std::uint8_t>(lead));
+        for (unsigned second = 0; second <= 0xFF; ++second)
+        {
+            for (std::size_t t = 0; t < tails.size(); ++t)
+            {
+                const std::array<unsigned char, 4> bytes = {{static_cast<unsigned char>(lead), static_cast<unsigned char>(second), tails[t][0], tails[t][1]}};
+
+                // expectation from the shape: the sequence is bytes[0..length)
+                const std::size_t length = shape.length;
+                bool expected = length >= 2 && second >= shape.second_lo && second <= shape.second_hi;
+                for (std::size_t i = 2; expected && i < length; ++i)
+                {
+                    expected = bytes[i] >= 0x80 && bytes[i] <= 0xBF;
+                }
+
+                // the DFA of the serializer
+                bool dfa = length >= 2;
+                if (dfa)
+                {
+                    std::uint8_t state = nlohmann::detail::UTF8_ACCEPT;
+                    std::uint32_t codep = 0;
+                    for (std::size_t i = 0; i < length; ++i)
+                    {
+                        nlohmann::detail::decode(state, codep, bytes[i]);
+                    }
+                    dfa = state == nlohmann::detail::UTF8_ACCEPT;
+                }
+
+                // the bulk path: exactly the sequence, and one byte short
+                const std::size_t bulk = nlohmann::detail::validate_one_utf8(bytes.data(), length);
+                const std::size_t bulk_short = length > 0 ? nlohmann::detail::validate_one_utf8(bytes.data(), length - 1) : 0;
+
+                CAPTURE(lead)
+                CAPTURE(second)
+                CAPTURE(t)
+                CHECK((dfa == expected && bulk == (expected ? length : 0) && bulk_short == 0));
+
+                // the DFA and prefix/string validators: the whole sequence or nothing
+                if (length >= 2)
+                {
+                    const unsigned char* const run_end = nlohmann::detail::utf8_dfa_prefix(bytes.data(), bytes.data() + length);
+                    const unsigned char* const short_end = nlohmann::detail::utf8_dfa_prefix(bytes.data(), bytes.data() + length - 1);
+                    const std::size_t prefix_len = nlohmann::detail::valid_utf8_prefix(bytes.data(), length);
+                    const std::size_t prefix_short = nlohmann::detail::valid_utf8_prefix(bytes.data(), length - 1);
+                    const bool str_ok = nlohmann::detail::valid_utf8_string(bytes.data(), length);
+                    CHECK((run_end == bytes.data() + (expected ? length : 0) && short_end == bytes.data()));
+                    CHECK((prefix_len == (expected ? length : 0) && prefix_short == 0 && str_ok == expected));
+                }
+
+                if (t < 2 && length >= 2)
+                {
+                    // the lexer's byte path
+                    const std::string sequence(reinterpret_cast<const char*>(bytes.data()), length); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+                    CHECK(json::accept("\"" + sequence + "\"") == expected);
+
+                    // the byte path of the BON8 reader (a string ends at 0xFF)
+                    if (lead >= 0xC2 && lead <= 0xF7)
+                    {
+                        std::vector<std::uint8_t> packed(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(length));
+                        packed.push_back(0xFF);
+                        const json j = json::from_bon8(packed, true, false);
+                        if (expected)
+                        {
+                            CHECK(j == json(sequence));
+                        }
+                        else
+                        {
+                            CHECK_FALSE((j.is_string() && j.get<std::string>() == sequence));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("UTF-8 DFA")
+{
+    // utf8_dfa_prefix() and utf8_dfa_run() against a loop over
+    // validate_one_utf8(): every byte
+    // after a prefix that leads to each state of the DFA checks every entry of
+    // its table, and the bytes after it whether it stops at the right place
+    const auto reference = [](const unsigned char* p, const unsigned char* e)
+    {
+        while (p != e && *p >= 0x80u)
+        {
+            const std::size_t length = nlohmann::detail::validate_one_utf8(p, static_cast<std::size_t>(e - p));
+            if (length == 0)
+            {
+                break;
+            }
+            p += length;
+        }
+        return p;
+    };
+
+    // between sequences, after a valid sequence, 1/2/3 continuation bytes
+    // missing, and after the lead bytes that restrict the second byte
+    const std::vector<std::vector<unsigned char>> prefixes =
+    {
+        {}, {0xC3, 0xA4}, {0xC3}, {0xE1}, {0xF1}, {0xE1, 0x80}, {0xF1, 0x80}, {0xF1, 0x80, 0x80},
+        {0xE0}, {0xED}, {0xF0}, {0xF4}
+    };
+    const std::vector<std::vector<unsigned char>> suffixes =
+    {
+        {}, {0x80}, {0xBF}, {0x41}, {0xC3, 0xA4}, {0xE4, 0xB8, 0xAD}, {0xF0, 0x9F, 0x98, 0x80}, {0xFF}
+    };
+    for (const auto& prefix : prefixes)
+    {
+        for (unsigned byte = 0; byte <= 0xFF; ++byte)
+        {
+            for (const auto& suffix : suffixes)
+            {
+                std::vector<unsigned char> input(prefix);
+                input.push_back(static_cast<unsigned char>(byte));
+                input.insert(input.end(), suffix.begin(), suffix.end());
+                const unsigned char* const begin = input.data();
+                const unsigned char* const end = begin + input.size();
+                CAPTURE(prefix.size())
+                CAPTURE(byte)
+                CAPTURE(suffix.size())
+                const unsigned char* const expected = reference(begin, end);
+                CHECK(nlohmann::detail::utf8_dfa_prefix(begin, end) - begin == expected - begin);
+
+                // utf8_dfa_run() only tells whether the whole run is valid
+                const bool whole_run = expected == end || *expected < 0x80u;
+                CHECK(nlohmann::detail::utf8_dfa_run(begin, end) == (whole_run ? expected : nullptr));
+            }
+        }
+    }
+
+    // an ill-formed byte stops the scan at once, whatever follows
+    std::vector<unsigned char> invalid(1000, 0xFF);
+    CHECK(nlohmann::detail::utf8_dfa_prefix(invalid.data(), invalid.data() + invalid.size()) == invalid.data());
+    CHECK(nlohmann::detail::utf8_dfa_run(invalid.data(), invalid.data() + invalid.size()) == nullptr);
+    invalid[0] = 0xC3;
+    invalid[1] = 0xA4;
+    CHECK(nlohmann::detail::utf8_dfa_prefix(invalid.data(), invalid.data() + invalid.size()) == invalid.data() + 2);
+
+    // full-string reference for valid_utf8_prefix() and valid_utf8_string()
+    const auto full_reference = [](const unsigned char* data, std::size_t n) -> std::size_t
+    {
+        std::size_t pos = 0;
+        while (pos < n)
+        {
+            if (data[pos] < 0x80u)
+            {
+                ++pos;
+                continue;
+            }
+            const std::size_t len = nlohmann::detail::validate_one_utf8(data + pos, n - pos);
+            if (len == 0)
+            {
+                break;
+            }
+            pos += len;
+        }
+        return pos;
+    };
+
+    const auto check_buf = [&](const std::vector<unsigned char>& buf)
+    {
+        const std::size_t exp = full_reference(buf.data(), buf.size());
+        CHECK(nlohmann::detail::valid_utf8_prefix(buf.data(), buf.size()) == exp);
+        CHECK(nlohmann::detail::valid_utf8_string(buf.data(), buf.size()) == (exp == buf.size()));
+    };
+
+    // empty and nullptr input
+    CHECK(nlohmann::detail::valid_utf8_prefix(nullptr, 0) == 0);
+    CHECK(nlohmann::detail::valid_utf8_string(nullptr, 0));
+
+    // short and medium lengths (0..36): pure ASCII, embedded valid UTF-8, and
+    // invalid lead bytes (such as BON8 0xFF) at every offset
+    for (std::size_t len = 0; len <= 36; ++len)
+    {
+        const std::vector<unsigned char> ascii(len, static_cast<unsigned char>('a'));
+        check_buf(ascii);
+        for (std::size_t bad_pos = 0; bad_pos < len; ++bad_pos)
+        {
+            std::vector<unsigned char> bad_buf(ascii);
+            bad_buf[bad_pos] = 0xFF;
+            check_buf(bad_buf);
+            if (bad_pos + 2 <= len)
+            {
+                std::vector<unsigned char> utf8_buf(ascii);
+                utf8_buf[bad_pos] = 0xC3;
+                utf8_buf[bad_pos + 1] = 0xA9;
+                check_buf(utf8_buf);
+            }
+        }
+    }
+
+    // ASCII prefix runs of varying lengths followed by valid UTF-8, invalid 0xFF,
+    // or a second ASCII run (covers SIMD/SWAR bulk loops, overlapping tails,
+    // and valid_utf8_prefix_after_non_ascii() re-entering ASCII skipping)
+    const std::array<std::size_t, 9> ascii_lens = {{0, 1, 7, 8, 15, 16, 31, 32, 80}};
+    for (const std::size_t a_len : ascii_lens)
+    {
+        std::vector<unsigned char> buf(a_len, static_cast<unsigned char>('x'));
+        check_buf(buf);
+        buf.push_back(0xFF);
+        check_buf(buf);
+        buf.back() = 0xC3;
+        buf.push_back(0xA9);
+        check_buf(buf);
+        buf.insert(buf.end(), 20, static_cast<unsigned char>('y'));
+        check_buf(buf);
+        buf.push_back(0xFF);
+        check_buf(buf);
+        buf.back() = 0xE4;
+        buf.push_back(0xB8);
+        buf.push_back(0xAD);
+        check_buf(buf);
+        // long valid non-ASCII run (>= 32 bytes) after ASCII prefix, plus tail
+        for (int k = 0; k < 12; ++k)
+        {
+            buf.push_back(0xE4);
+            buf.push_back(0xB8);
+            buf.push_back(0xAD);
+        }
+        check_buf(buf);
+        buf.push_back(static_cast<unsigned char>('!'));
+        check_buf(buf);
+        buf.push_back(0xFF);
+        check_buf(buf);
+    }
+
+    // deterministic cross-block boundary test: place an invalid byte at every
+    // offset of a non-ASCII run longer than 32 bytes (2-, 3-, and 4-byte
+    // sequences) so utf8_block_boundary() backing up across 16-byte vector
+    // blocks is exercised at every alignment
+    std::vector<unsigned char> long_utf8;
+    for (int k = 0; k < 7; ++k)
+    {
+        const std::array<unsigned char, 9> chunk = {{0xC3, 0xA9, 0xE4, 0xB8, 0xAD, 0xF0, 0x9F, 0x98, 0x80}};
+        long_utf8.insert(long_utf8.end(), chunk.begin(), chunk.end());
+    }
+    check_buf(long_utf8);
+    // exact 48-byte valid non-ASCII run (block == end)
+    std::vector<unsigned char> exact48(48, 0);
+    for (std::size_t i = 0; i < 48; i += 2)
+    {
+        exact48[i] = 0xC3;
+        exact48[i + 1] = 0xA9;
+    }
+    check_buf(exact48);
+    const std::array<unsigned char, 4> corrupt_bytes = {{0xFF, 0x80, 0xC0, 0x41}};
+    for (std::size_t pos = 0; pos < long_utf8.size(); ++pos)
+    {
+        for (const unsigned char bad : corrupt_bytes)
+        {
+            std::vector<unsigned char> corrupted(long_utf8);
+            corrupted[pos] = bad;
+            check_buf(corrupted);
+        }
+    }
+    // long pure-ASCII string followed by an invalid non-ASCII tail
+    std::vector<unsigned char> ascii_then_bad(40, static_cast<unsigned char>('z'));
+    ascii_then_bad.push_back(0xE4);
+    ascii_then_bad.push_back(0xB8);
+    check_buf(ascii_then_bad);
+    // valid_utf8_string() with >= 32B starting non-ASCII ending in ASCII tail
+    std::vector<unsigned char> non_ascii_tail(long_utf8);
+    non_ascii_tail.insert(non_ascii_tail.end(), 10, static_cast<unsigned char>('a'));
+    check_buf(non_ascii_tail);
+    non_ascii_tail.push_back(0xC3);
+    check_buf(non_ascii_tail);
+    // short non-ASCII strings with 0xFF inside the first 16 bytes of a >= 32B
+    // buffer (BON8 reader pattern) and single ASCII separators between words
+    for (std::size_t k = 2; k <= 14; k += 2)
+    {
+        std::vector<unsigned char> bon8_short(40, static_cast<unsigned char>('a'));
+        for (std::size_t i = 0; i < k; i += 2)
+        {
+            bon8_short[i] = 0xD0;
+            bon8_short[i + 1] = 0x90;
+        }
+        bon8_short[k] = 0xFF;
+        check_buf(bon8_short);
+    }
+    const std::vector<unsigned char> cyr_with_space =
+    {
+        0xD0, 0x98, 0xD0, 0xB2, 0xD0, 0xB0, 0xD0, 0xBD,
+        static_cast<unsigned char>(' '),
+        0xD0, 0x9F, 0xD0, 0xBE, 0xD0, 0xBF, 0xD0, 0xBE, 0xD0, 0xB2
+    };
+    check_buf(cyr_with_space);
+    // < 32B string with non-ASCII -> multi-byte ASCII run -> non-ASCII
+    // (exercises utf8_skip_ascii_run() in valid_utf8_prefix_after_non_ascii()
+    // and valid_utf8_string_slow())
+    const std::vector<unsigned char> short_mixed =
+    {
+        0xC3, 0xA9,
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('a'),
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('a'),
+        static_cast<unsigned char>('a'),
+        0xC3, 0xA9,
+        static_cast<unsigned char>('z'), static_cast<unsigned char>('z'),
+        static_cast<unsigned char>('z'), static_cast<unsigned char>('z'),
+        static_cast<unsigned char>('z')
+    };
+    check_buf(short_mixed);
+    // invalid bytes 0xF5..0xFF inside first 16B of a >= 32B buffer
+    for (unsigned int bad = 0xF5u; bad <= 0xFFu; ++bad)
+    {
+        std::vector<unsigned char> gate_buf(40, static_cast<unsigned char>('a'));
+        gate_buf[0] = 0xD0;
+        gate_buf[1] = 0x90;
+        gate_buf[2] = static_cast<unsigned char>(bad);
+        check_buf(gate_buf);
+    }
+    // non-ASCII + single ASCII separator ending at buffer end, and ending at 0xFF
+    const std::vector<unsigned char> non_ascii_space_end = {0xD0, 0x90, static_cast<unsigned char>(' ')};
+    check_buf(non_ascii_space_end);
+    const std::vector<unsigned char> non_ascii_space_ff = {0xD0, 0x90, static_cast<unsigned char>(' '), 0xFF};
+    check_buf(non_ascii_space_ff);
+    // >= 32B buffer starting with an overlong 3-byte sequence (invalid in first 16B block)
+    std::vector<unsigned char> bad_first_block(40, static_cast<unsigned char>('a'));
+    bad_first_block[0] = 0xE0;
+    bad_first_block[1] = 0x80;
+    bad_first_block[2] = 0x80;
+    check_buf(bad_first_block);
+    // exact 32B non-ASCII string (p == end after vector_utf8_valid_blocks, complete 2B sequence at block boundary)
+    std::vector<unsigned char> exact_32_cyr;
+    for (int i = 0; i < 16; ++i)
+    {
+        exact_32_cyr.push_back(0xD0);
+        exact_32_cyr.push_back(0x90);
+    }
+    check_buf(exact_32_cyr);
+    // <= 16B ASCII prefix followed by non-ASCII (short tail in valid_utf8_prefix_ascii_long)
+    const std::vector<unsigned char> short_ascii_then_cyr =
+    {
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('b'), static_cast<unsigned char>('c'),
+        0xD0, 0x90
+    };
+    check_buf(short_ascii_then_cyr);
+    const std::vector<unsigned char> short_ascii_then_ff =
+    {
+        static_cast<unsigned char>('a'), static_cast<unsigned char>('b'), static_cast<unsigned char>('c'),
+        0xFF
+    };
+    check_buf(short_ascii_then_ff);
+    // >= 16B ASCII prefix ending at exact 16B, and 20B ASCII ending at 0xFF / non-ASCII
+    const std::vector<unsigned char> ascii_16(16, static_cast<unsigned char>('a'));
+    check_buf(ascii_16);
+    std::vector<unsigned char> ascii_20_non_ascii(20, static_cast<unsigned char>('a'));
+    ascii_20_non_ascii.push_back(0xD0);
+    ascii_20_non_ascii.push_back(0x90);
+    check_buf(ascii_20_non_ascii);
+    // 10B ASCII + non-ASCII in 24B buffer (second 8B SWAR word hit on NEON/NO_SIMD)
+    std::vector<unsigned char> ascii_10_cyr_24(10, static_cast<unsigned char>('a'));
+    ascii_10_cyr_24.push_back(0xD0);
+    ascii_10_cyr_24.push_back(0x90);
+    ascii_10_cyr_24.resize(24, static_cast<unsigned char>('b'));
+    check_buf(ascii_10_cyr_24);
+}
+
+TEST_CASE("float_bigint")
+{
+    // the big integer of the exact comparison of a float token with the
+    // midpoint between two floats (digit_comparison())
+    using nlohmann::detail::float_bigint;
+
+    SECTION("zero")
+    {
+        // shifting zero keeps it zero, whatever the distance
+        float_bigint zero(0);
+        zero.shift_left(0);
+        zero.shift_left(5);
+        zero.shift_left(64);
+        CHECK(zero.compare(float_bigint(0)) == 0);
+        CHECK(zero.compare(float_bigint(1)) == -1);
+        CHECK(float_bigint(1).compare(zero) == 1);
+    }
+
+    SECTION("compare numbers of different lengths")
+    {
+        // the number with more 32-bit limbs is the greater one
+        const float_bigint small(0xFFFFFFFFu);
+        const float_bigint large(std::uint64_t{1} << 32u);
+        CHECK(small.compare(large) == -1);
+        CHECK(large.compare(small) == 1);
+        CHECK(large.compare(large) == 0);
+
+        // a shift can add a limb
+        float_bigint shifted(1);
+        shifted.shift_left(32);
+        CHECK(shifted.compare(large) == 0);
+        shifted.shift_left(1);
+        CHECK(shifted.compare(large) == 1);
+        CHECK(large.compare(shifted) == -1);
+    }
+
+    SECTION("compare numbers of the same length")
+    {
+        CHECK(float_bigint(2).compare(float_bigint(3)) == -1);
+        CHECK(float_bigint(3).compare(float_bigint(2)) == 1);
+        CHECK(float_bigint(3).compare(float_bigint(3)) == 0);
+        CHECK(float_bigint((std::uint64_t{3} << 32u) | 1u).compare(float_bigint((std::uint64_t{3} << 32u) | 2u)) == -1);
+    }
+}
+
+TEST_CASE("serialization of short strings")
+{
+    // the serializer takes strings of up to 32 characters that need no
+    // escaping by a table lookup of its own where the scan is not vectorized
+    // (this file is built that way, too, with JSON_NO_SIMD)
+    for (const std::string& s :
+            {
+                std::string(), std::string("a"), std::string("hello"), std::string("0123456789abcdef"), std::string("0123456789abcdef0123456789abcdef"),
+                std::string("0123456789abcdef0123456789abcdef0")
+            })
+    {
+        CAPTURE(s)
+        const json j = s;
+        const std::string quoted = "\"" + s + "\""; // NOLINT(performance-inefficient-string-concatenation)
+        CHECK(j.dump() == quoted);
+        CHECK(j.dump(-1, ' ', true) == quoted);
+        CHECK(json({{s, s}}).dump() == "{" + quoted + ":" + quoted + "}"); // NOLINT(performance-inefficient-string-concatenation)
+    }
+
+    // a character that needs an escape
+    CHECK(json("a\"b").dump() == "\"a\\\"b\"");
+    CHECK(json("caf\xC3\xA9").dump() == "\"caf\xC3\xA9\"");
+    CHECK(json("caf\xC3\xA9").dump(-1, ' ', true) == "\"caf\\u00e9\"");
+}
+
+TEST_CASE("token_text_buffer keeps the beginning and the end of a long token")
+{
+    using buffer_t = nlohmann::detail::token_text_buffer<char>;
+    constexpr std::size_t head = buffer_t::head();
+    constexpr std::size_t tail = buffer_t::tail();
+
+    // the characters 0, 1, ..., 250, 0, 1, ...
+    const auto at = [](std::size_t i)
+    {
+        return static_cast<char>(i % 251);
+    };
+    // whether out holds the first head and the last tail characters of a
+    // token of n characters (and maybe more characters of its middle)
+    const auto keeps_ends = [&](const std::vector<char>& out, std::size_t n)
+    {
+        if (out.size() < head + tail || out.size() > buffer_t::limit())
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < head; ++i)
+        {
+            if (out[i] != at(i))
+            {
+                return false;
+            }
+        }
+        for (std::size_t i = 0; i < tail; ++i)
+        {
+            if (out[out.size() - tail + i] != at(n - tail + i))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    SECTION("a short token is kept as it is")
+    {
+        buffer_t buffer;
+        CHECK(buffer.empty());
+        for (std::size_t i = 0; i < head + tail; ++i)
+        {
+            buffer.push_back(at(i));
+        }
+        std::vector<char> out;
+        buffer.copy_to(out);
+        REQUIRE(out.size() == head + tail);
+        bool same = true;
+        for (std::size_t i = 0; i < out.size(); ++i)
+        {
+            same = same && out[i] == at(i);
+        }
+        CHECK(same);
+    }
+
+    SECTION("characters added one by one")
+    {
+        for (const std::size_t n :
+                {
+                    head + tail + 1, buffer_t::limit(), buffer_t::limit() + 1, static_cast<std::size_t>(100000)
+                })
+        {
+            CAPTURE(n)
+            buffer_t buffer;
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                buffer.push_back(at(i));
+            }
+            std::vector<char> out;
+            buffer.copy_to(out);
+            CHECK(keeps_ends(out, n));
+
+            // the last character can be handed back
+            buffer.pop_back();
+            buffer.copy_to(out);
+            CHECK(keeps_ends(out, n - 1));
+        }
+    }
+
+    SECTION("characters added in pieces of different sizes")
+    {
+        std::vector<char> input(200000);
+        for (std::size_t i = 0; i < input.size(); ++i)
+        {
+            input[i] = at(i);
+        }
+        for (const std::size_t piece :
+                {
+                    static_cast<std::size_t>(1), static_cast<std::size_t>(100), tail - 1, tail, tail + 1, static_cast<std::size_t>(65536), input.size()
+                })
+        {
+            CAPTURE(piece)
+            buffer_t buffer;
+            for (std::size_t pos = 0; pos < input.size(); pos += piece)
+            {
+                const std::size_t n = (std::min)(piece, input.size() - pos);
+                // false positive: append() on an empty buffer allocates in append_long() before writing
+                // @infer-ignore NULLPTR_DEREFERENCE
+                buffer.append(input.data() + pos, input.data() + pos + n);
+            }
+            std::vector<char> out;
+            buffer.copy_to(out);
+            CHECK(keeps_ends(out, input.size()));
+        }
+    }
+
+    SECTION("clear starts a new token")
+    {
+        buffer_t buffer;
+        for (std::size_t i = 0; i < 100000; ++i)
+        {
+            buffer.push_back('x');
+        }
+        buffer.clear();
+        CHECK(buffer.empty());
+        buffer.push_back('a');
+        std::vector<char> out;
+        buffer.copy_to(out);
+        CHECK(out == std::vector<char> {'a'});
+    }
 }

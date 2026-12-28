@@ -12,7 +12,7 @@ void erase(view_type array, I idx);
 std::size_t erase(const json_pointer& ptr);
 ```
 
-Only an **editable** document (`#!cpp Editable == true`, e.g. [`json_editable_document`](../json_editable_document.md))
+Only an **editable** document (`#!cpp view_mode::editable`, e.g. [`json_editable_document`](../json_editable_document.md))
 has `erase`; calling it on a read-only `basic_json_document` fails to compile (`#!cpp static_assert`).
 
 1. Removes every member of `object` whose key is `key` (see [Notes](#notes) on duplicate keys) and returns how many
@@ -54,11 +54,11 @@ has `erase`; calling it on a read-only `basic_json_document` fails to compile (`
 
 ## Exceptions
 
-1. Throws [`type_error.307`](../../home/exceptions.md#jsonexceptiontype_error307) if `object` is not an object -- the
+1. Throws [`type_error.307`](../../home/exceptions.md#jsonexceptiontype_error307) if `object` is not an object — the
    same message [`BasicJsonType::erase`](../basic_json/erase.md) throws for the same type.
 2. Throws `type_error.307` if `array` is not an array. Throws
-   [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) if `idx` is negative, or if
-   `#!cpp idx >= array.size()`.
+   [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) if `idx` is negative, cannot be
+   represented as `#!cpp std::size_t`, or if `#!cpp idx >= array.size()`.
 3. Throws [`out_of_range.405`](../../home/exceptions.md#jsonexceptionout_of_range405) ("JSON pointer has no parent")
    if `ptr` is empty. Throws what [`at`](../basic_json_view/at.md) throws (overload 3) for resolving `ptr`'s parent.
    For the last reference token itself: if the parent is an array, throws what 2. throws for an index that is out of
@@ -66,7 +66,8 @@ has `erase`; calling it on a read-only `basic_json_document` fails to compile (`
    [`parse_error.106`](../../home/exceptions.md#jsonexceptionparse_error106) (a leading `#!cpp '0'`),
    [`parse_error.109`](../../home/exceptions.md#jsonexceptionparse_error109) (not a number),
    [`out_of_range.410`](../../home/exceptions.md#jsonexceptionout_of_range410) (too large for `size_type`), or
-   [`out_of_range.404`](../../home/exceptions.md#jsonexceptionout_of_range404) (an empty token); otherwise (an
+   [`out_of_range.404`](../../home/exceptions.md#jsonexceptionout_of_range404) (an empty token, or the token
+   `#!cpp "-"`, which never names an existing element); otherwise (an
    object, or a primitive value the pointer's parent resolves to) throws what 1. throws.
 
 Overloads 1. and 2. also throw [`invalid_iterator.202`](../../home/exceptions.md#jsonexceptioninvalid_iterator202)
@@ -76,7 +77,10 @@ always starts from this document's own [`root()`](root.md).
 
 ## Complexity
 
-1. Linear in the number of members of `object`.
+1. Linear in the number of members of `object` (they are copied and compacted when removed). Objects with 128 or more
+   members get a hash index of their keys while parsing (see [`at`](../basic_json_view/at.md#complexity)), so while
+   `object` still uses its parsed layout, erasing a missing `key` takes constant time on average (without switching
+   `object` to links).
 2. Linear in the number of elements of `array` at or after `idx` (they move one slot over).
 3. Linear in the number of reference tokens of `ptr` and, for each token, in the number of members of the object at
    that level or the index into the array (as [`at`](../basic_json_view/at.md)), plus the complexity of 1. or 2. for
@@ -86,12 +90,12 @@ always starts from this document's own [`root()`](root.md).
 
 !!! info "Duplicate keys"
 
-    Overload 1. removes *every* member with `key`, not just the first -- unlike [`set`](set.md), which assigns the
+    Overload 1. removes *every* member with `key`, not just the first — unlike [`set`](set.md), which assigns the
     first occurrence and drops the rest. This is why it returns a count rather than a single view: there may be
     more than one member removed, or none.
 
 Like [`set`](set.md) and [`push_back`](push_back.md), `erase` never moves an element's *value*: a view still
-referring to a removed member or element keeps showing what it last held (see [Edits](index.md#edits)) -- it just no
+referring to a removed member or element keeps showing what it last held (see [Edits](index.md#edits)) — it just no
 longer appears when `array`/`object` is read, dumped, or iterated. What does change is the container's sequence of
 *links* to its elements: removing an element of `array` (2.) shifts the links to the elements after it by one, as
 [`insert`](insert.md) does in the other direction. *Every* iterator already taken over `array`/`object` is invalidated
@@ -101,8 +105,8 @@ by an erase, not only those at or after the removed element, since the container
 
 ??? example
 
-    The example below drops a deprecated field and a decommissioned entry from a configuration document -- using all
-    three overloads -- and shows what stays intact that would not with a plain `json`/`ordered_json` value: the order
+    The example below drops a deprecated field and a decommissioned entry from a configuration document — using all
+    three overloads — and shows what stays intact that would not with a plain `json`/`ordered_json` value: the order
     of the fields around the ones removed, and the exact spelling of a number that was never touched.
 
     ```cpp
@@ -117,12 +121,13 @@ by an erase, not only those at or after the removed element, since the container
 
 ## See also
 
-- [insert](insert.md) - insert an element into an array
-- [set](set.md) - replace a value, or set an object member, an array element, or the value a JSON pointer refers to
-- [push_back](push_back.md) - append to an array
-- [root](root.md) - the view of the root value, the starting point of overload 3
+- [`insert`](insert.md) - insert an element into an array
+- [`set`](set.md) - replace a value, or set an object member, an array element, or the value a JSON pointer refers to
+- [`push_back`](push_back.md) - append to an array
+- [`root`](root.md) - the view of the root value, the starting point of overload 3
 - [`BasicJsonType::erase`](../basic_json/erase.md) - the corresponding function of `basic_json`
 - [Edits](index.md#edits) - what an edit guarantees, for every overload
+- [Zero-copy JSON views](../../features/json_view/editing.md) - what an edit guarantees and costs
 
 ## Version history
 
