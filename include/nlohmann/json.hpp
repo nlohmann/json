@@ -2361,7 +2361,7 @@ public:
 
                 if (!is_object)
                 {
-                    // compare elements that are no containers right here
+                    // compare elements that are not containers right here
                     const auto lhs_end = current.lhs_value->m_data.m_value.array->cend();
                     const auto rhs_end = current.rhs_value->m_data.m_value.array->cend();
                     for (; current.lhs_array_it != lhs_end && current.rhs_array_it != rhs_end && !current.lhs_array_it->is_structured();
@@ -5809,10 +5809,11 @@ public:
     template<typename T>
     static int order_values(const T& lhs, const T& rhs) noexcept
     {
-        return lhs < rhs ? -1 : static_cast<int>(rhs < lhs);
+        const bool less = lhs < rhs;
+        return less ? -1 : static_cast<int>(rhs < lhs);
     }
 
-                 static int order_values(const std::string& lhs, const std::string& rhs) noexcept
+    static int order_values(const std::string& lhs, const std::string& rhs) noexcept
     {
         return lhs.compare(rhs);
     }
@@ -5902,17 +5903,24 @@ public:
     }
 #endif
 
+    // the results of equal_leaf(); the negative ones mean that the values were not
+    // compared
+    static constexpr int leaf_containers = -2;  ///< two objects or two arrays, see equal_containers()
+    static constexpr int leaf_unhandled = -1;   ///< different types or not handled, see equal_general()
+    static constexpr int leaf_unequal = 0;      ///< two leaves that are not equal
+    static constexpr int leaf_equal = 1;        ///< two leaves that are equal
+
     /// @brief compare two leaves of the same type inside equal_structured()
-    /// @return 1 if they are equal, 0 if they are not, -2 for two objects or two
-    ///         arrays (see equal_containers()), and -1 if the values are of
-    ///         different types or are not handled here, which this leaves to
-    ///         equal_general()
+    /// @tparam Containers  the result for two objects or two arrays:
+    ///                     leaf_containers, or leaf_unhandled if the caller does
+    ///                     not tell them apart from other unhandled values
+    /// @return leaf_equal, leaf_unequal, leaf_unhandled, or @a Containers
     /// @note Unlike JSON_IMPLEMENT_SCALAR_FAST, this also compares strings:
     ///       they are the most common leaves in a document, so comparing them
     ///       inline pays off in the container walk, while the operators keep
     ///       their inlined code at each call site small. Binary values are
     ///       rare and left to equal_general().
-    template<int Container>
+    template<int Containers>
     JSON_HEDLEY_ALWAYS_INLINE
     static int equal_leaf(const_reference lhs, const_reference rhs) noexcept // LCOV_EXCL_LINE
     {
@@ -5925,7 +5933,7 @@ public:
             switch (lhs.m_data.m_type)
             {
                 case value_t::null:
-                    return 1;
+                    return leaf_equal;
                 case value_t::boolean:
                     return lhs.m_data.m_value.boolean == rhs.m_data.m_value.boolean;
                 case value_t::number_integer:
@@ -5938,7 +5946,7 @@ public:
                     return *lhs.m_data.m_value.string == *rhs.m_data.m_value.string;
                 case value_t::object:
                 case value_t::array:
-                    return Container;
+                    return Containers;
                 case value_t::binary:
                 case value_t::discarded:
                 default:
@@ -5948,7 +5956,7 @@ public:
 #ifdef __GNUC__
         JSON_HEDLEY_DIAGNOSTIC_POP
 #endif
-        return -1;
+        return leaf_unhandled;
     }
 
     /// @brief compare for equality, walking objects and arrays here instead of
@@ -5958,8 +5966,8 @@ public:
     JSON_HEDLEY_ALWAYS_INLINE
     static bool equal_bounded(const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
     {
-        const int leaf = equal_leaf < -1 > (lhs, rhs);
-        return leaf < 0 ? equal_structured<IgnoreObjectOrder>(lhs, rhs, depth) : leaf != 0;
+        const int leaf = equal_leaf<leaf_unhandled>(lhs, rhs);
+        return leaf < leaf_unequal ? equal_structured<IgnoreObjectOrder>(lhs, rhs, depth) : leaf != leaf_unequal;
     }
 
     template<bool IgnoreObjectOrder>
@@ -5974,12 +5982,13 @@ public:
         return equal_containers<IgnoreObjectOrder>(lhs, rhs, depth);
     }
 
-    /// @brief compare two values for which equal_leaf() returned @a leaf < 0
+    /// @brief compare two values for which equal_leaf() returned @a leaf,
+    ///        which is leaf_containers or leaf_unhandled
     template<bool IgnoreObjectOrder>
     JSON_HEDLEY_ALWAYS_INLINE
     static bool equal_rest(const int leaf, const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
     {
-        return JSON_HEDLEY_LIKELY(leaf == -2) ? equal_containers<IgnoreObjectOrder>(lhs, rhs, depth) : equal_general<IgnoreObjectOrder>(lhs, rhs);
+        return JSON_HEDLEY_LIKELY(leaf == leaf_containers) ? equal_containers<IgnoreObjectOrder>(lhs, rhs, depth) : equal_general<IgnoreObjectOrder>(lhs, rhs);
     }
 
     /// @brief compare the elements of two arrays for equality
@@ -6048,8 +6057,8 @@ public:
             {
                 return false;
             }
-            const int leaf = equal_leaf < -1 > (it_a->second, it_b->second);
-            if (leaf < 0 ? !equal_structured<false>(it_a->second, it_b->second, depth + 1) : leaf == 0)
+            const int leaf = equal_leaf<leaf_unhandled>(it_a->second, it_b->second);
+            if (leaf < leaf_unequal ? !equal_structured<false>(it_a->second, it_b->second, depth + 1) : leaf == leaf_unequal)
             {
                 return false;
             }
@@ -6074,8 +6083,8 @@ public:
         auto it_a = a.cbegin();
         for (; it_a != a.cend() && it_a->first == it_b->first; ++it_a, ++it_b)
         {
-            const int leaf = equal_leaf < -2 > (it_a->second, it_b->second);
-            if (leaf < 0 ? !equal_rest<true>(leaf, it_a->second, it_b->second, depth + 1) : leaf == 0)
+            const int leaf = equal_leaf<leaf_containers>(it_a->second, it_b->second);
+            if (leaf < leaf_unequal ? !equal_rest<true>(leaf, it_a->second, it_b->second, depth + 1) : leaf == leaf_unequal)
             {
                 return false;
             }
@@ -6096,8 +6105,8 @@ public:
             {
                 return false;
             }
-            const int leaf = equal_leaf < -2 > (it_a->second, *found);
-            if (leaf < 0 ? !equal_rest<true>(leaf, it_a->second, *found, depth + 1) : leaf == 0)
+            const int leaf = equal_leaf<leaf_containers>(it_a->second, *found);
+            if (leaf < leaf_unequal ? !equal_rest<true>(leaf, it_a->second, *found, depth + 1) : leaf == leaf_unequal)
             {
                 return false;
             }
