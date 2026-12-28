@@ -84,6 +84,24 @@ TEST_CASE("std::formatter<nlohmann::json>")
         CHECK(std::format("{:.^3}", j) == j.dump(3, '.'));
     }
 
+    SECTION("an alignment character behind the replacement field is literal text")
+    {
+        // with an empty spec, parse() starts at the '}' that ends the replacement
+        // field; a '<', '>', or '^' behind it belongs to the format string and must
+        // not turn that '}' into a fill character
+        const json j = {{"foo", 1}, {"bar", {1, 2, 3}}};
+        CHECK(std::format("<{}>", j) == "<" + j.dump() + ">");
+        CHECK(std::format("{}>", j) == j.dump() + ">");
+        CHECK(std::format("{}<", j) == j.dump() + "<");
+        CHECK(std::format("{}^2", j) == j.dump() + "^2");
+        CHECK(std::format("{:}>", j) == j.dump() + ">");
+        CHECK(std::format("{:#}>", j) == j.dump(4) + ">");
+        CHECK(std::format("{}>{}", j, j) == j.dump() + ">" + j.dump());
+
+        // an opening brace is not a fill character either
+        CHECK_THROWS_AS(std::vformat("{:{>3}", std::make_format_args(j)), std::format_error);
+    }
+
     SECTION("format args with no meaning for JSON values are rejected")
     {
         // std::vformat parses the format string at runtime (unlike std::format, whose
