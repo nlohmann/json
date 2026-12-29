@@ -595,9 +595,7 @@ template<typename Key, typename T, typename Compare, typename Allocator>
 struct is_copied_as_a_whole<std::map<Key, T, Compare, Allocator>> : std::is_empty<Compare> {};
 
 // (only for object_t itself: a type derived from it is filled member by member)
-template < typename BasicJsonType, typename ConstructibleObjectType, enable_if_t < !is_json_view<BasicJsonType>::value
-           && std::is_same<ConstructibleObjectType, typename BasicJsonType::object_t>::value
-           && is_copied_as_a_whole<ConstructibleObjectType>::value, int > = 0 >
+template<typename BasicJsonType, typename ConstructibleObjectType, enable_if_t<conjunction<negation<is_json_view<BasicJsonType>>, std::is_same<ConstructibleObjectType, typename BasicJsonType::object_t>, is_copied_as_a_whole<ConstructibleObjectType>>::value, int> = 0>
 void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret, priority_tag<1> /*unused*/)
 {
     ret = *j.template get_ptr<const typename BasicJsonType::object_t*>();
