@@ -466,7 +466,7 @@ struct is_sorted_by_bytes : std::false_type {};
 
 template<typename CharAlloc, typename V, typename Compare, typename A>
 struct is_sorted_by_bytes<std::map<std::basic_string<char, std::char_traits<char>, CharAlloc>, V, Compare, A>>
-    : std::integral_constant < bool, std::is_same<Compare, std::less<void>>::value || std::is_same<Compare, std::less<std::basic_string<char, std::char_traits<char>, CharAlloc>>>::value > {}; // NOLINT(modernize-use-transparent-functors): names the comparator to detect
+    : disjunction<std::is_same<Compare, std::less<void>>, std::is_same<Compare, std::less<std::basic_string<char, std::char_traits<char>, CharAlloc>>>> {}; // NOLINT(modernize-use-transparent-functors): names the comparator to detect
 
 /// sort the members from first on by key, if they are not sorted yet
 template<typename Iterator>
