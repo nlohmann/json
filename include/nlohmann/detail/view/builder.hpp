@@ -101,18 +101,15 @@ class builder
     }
 
   private:
-    /// 64 flags (is the container an object?), filled as containers open
-    /// (zeroing them costs up to 30 % on small documents)
-    using flag_stack = uninitialized_array<bool, 64>;
-
     document_data& m_doc;
     const unsigned char* const m_begin;
     const unsigned char* const m_end;
     parse_failure m_failure{};
 
     // the open array/object is in the cursor. The enclosing ones are linked through their nodes (see cursor::open());
-    // accept(), which writes no nodes, keeps them on a stack that is inline for the first 64 levels
-    flag_stack m_shallow;
+    // accept(), which writes no nodes, keeps a flag for each (is it an object?) on a stack that is inline for the
+    // first 64 levels, filled as containers open (zeroing them costs up to 30 % on small documents)
+    uninitialized_array<bool, 64> m_shallow;
     std::vector<unsigned char> m_deep{}; // (not std::vector<bool>: one byte per flag)
 
     /// remember an object to index after parsing (out of line, so that the
