@@ -2253,7 +2253,7 @@ TEST_CASE("BJData")
                     })
             {
                 CAPTURE(s)
-                const std::string message = "[json.exception.parse_error.110] parse error at byte " + std::to_string(s.size() + 1) + ": syntax error while parsing BJData size: unexpected end of input";
+                const std::string message = "[json.exception.parse_error.110] parse error at byte " + std::to_string(s.size() + 1) + ": syntax error while parsing BJData size: unexpected end of input; expected length type specification (U, i, u, I, m, l, M, L)";
                 CHECK_THROWS_WITH_AS(_ = json::from_bjdata(s), message.c_str(), json::parse_error&);
                 CHECK(json::from_bjdata(s, true, false).is_discarded());
             }
@@ -3165,7 +3165,7 @@ TEST_CASE("BJData")
             {
                 std::vector<uint8_t> const v = {'C'};
                 json _;
-                CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing BJData char: unexpected end of input", json::parse_error&);
+                CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing BJData char: unexpected end of input; expected byte in range 0x00..0x7F", json::parse_error&);
             }
 
             SECTION("byte out of range")
@@ -3180,7 +3180,7 @@ TEST_CASE("BJData")
                 // 2x2 chars announced, three present
                 std::vector<uint8_t> const v = {'[', '$', 'C', '#', '[', '$', 'U', '#', 'U', 2, 2, 2, 'a', 'b', 'c'};
                 json _;
-                CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v), "[json.exception.parse_error.110] parse error at byte 16: syntax error while parsing BJData char: unexpected end of input", json::parse_error&);
+                CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v), "[json.exception.parse_error.110] parse error at byte 16: syntax error while parsing BJData char: unexpected end of input; expected byte in range 0x00..0x7F", json::parse_error&);
                 CHECK(json::from_bjdata(v, true, false).is_discarded());
             }
         }
@@ -3202,7 +3202,7 @@ TEST_CASE("BJData")
             {
                 std::vector<uint8_t> const v = {'S'};
                 json _;
-                CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing BJData value: unexpected end of input", json::parse_error&);
+                CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing BJData value: unexpected end of input; expected length type specification (U, i, u, I, m, l, M, L)", json::parse_error&);
             }
 
             SECTION("invalid byte")
@@ -3549,7 +3549,7 @@ TEST_CASE("BJData")
         {
             std::vector<uint8_t> const vS = {'S'};
             json _;
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vS), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing BJData value: unexpected end of input", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vS), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing BJData value: unexpected end of input; expected length type specification (U, i, u, I, m, l, M, L)", json::parse_error&);
             CHECK(json::from_bjdata(vS, true, false).is_discarded());
 
             std::vector<uint8_t> const v = {'S', 'i', '2', 'a'};
@@ -3557,7 +3557,7 @@ TEST_CASE("BJData")
             CHECK(json::from_bjdata(v, true, false).is_discarded());
 
             std::vector<uint8_t> const vC = {'C'};
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vC), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing BJData char: unexpected end of input", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vC), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing BJData char: unexpected end of input; expected byte in range 0x00..0x7F", json::parse_error&);
             CHECK(json::from_bjdata(vC, true, false).is_discarded());
         }
 
@@ -3629,7 +3629,7 @@ TEST_CASE("BJData")
         {
             std::vector<uint8_t> const v0 = {'[', '$'};
             json _;
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v0), "[json.exception.parse_error.110] parse error at byte 3: syntax error while parsing BJData type: unexpected end of input", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v0), "[json.exception.parse_error.110] parse error at byte 3: syntax error while parsing BJData type: unexpected end of input; expected type marker", json::parse_error&);
             CHECK(json::from_bjdata(v0, true, false).is_discarded());
 
             std::vector<uint8_t> const vi = {'[', '$', '#'};
@@ -3637,7 +3637,7 @@ TEST_CASE("BJData")
             CHECK(json::from_bjdata(vi, true, false).is_discarded());
 
             std::vector<uint8_t> const vU = {'[', '$', 'U'};
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vU), "[json.exception.parse_error.110] parse error at byte 4: syntax error while parsing BJData value: unexpected end of input", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vU), "[json.exception.parse_error.110] parse error at byte 4: syntax error while parsing BJData value: unexpected end of input; expected '#' after type information", json::parse_error&);
             CHECK(json::from_bjdata(vU, true, false).is_discarded());
 
             std::vector<uint8_t> const v1 = {'[', '$', '['};
@@ -3665,7 +3665,7 @@ TEST_CASE("BJData")
         {
             std::vector<uint8_t> const vST = {'[', '$', 'i', '#', '[', '$', 'i', '#'};
             json _;
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vST), "[json.exception.parse_error.110] parse error at byte 9: syntax error while parsing BJData size: unexpected end of input", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vST), "[json.exception.parse_error.110] parse error at byte 9: syntax error while parsing BJData size: unexpected end of input; expected length type specification (U, i, u, I, m, l, M, L)", json::parse_error&);
             CHECK(json::from_bjdata(vST, true, false).is_discarded());
 
             std::vector<uint8_t> const v = {'[', '$', 'i', '#', '[', '$', 'i', '#', 'i', 2, 1, 2};
@@ -3770,7 +3770,7 @@ TEST_CASE("BJData")
         {
             std::vector<uint8_t> const vST = {'{', '$', 'i', '#', 'i', 2, 'i', 1, 'a', 1};
             json _;
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vST), "[json.exception.parse_error.110] parse error at byte 11: syntax error while parsing BJData value: unexpected end of input", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vST), "[json.exception.parse_error.110] parse error at byte 11: syntax error while parsing BJData value: unexpected end of input; expected length type specification (U, i, u, I, m, l, M, L)", json::parse_error&);
             CHECK(json::from_bjdata(vST, true, false).is_discarded());
 
             std::vector<uint8_t> const vT = {'{', '$', 'i', 'i', 1, 'a', 1};
@@ -3778,11 +3778,11 @@ TEST_CASE("BJData")
             CHECK(json::from_bjdata(vT, true, false).is_discarded());
 
             std::vector<uint8_t> const vS = {'{', '#', 'i', 2, 'i', 1, 'a', 'i', 1};
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vS), "[json.exception.parse_error.110] parse error at byte 10: syntax error while parsing BJData value: unexpected end of input", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vS), "[json.exception.parse_error.110] parse error at byte 10: syntax error while parsing BJData value: unexpected end of input; expected length type specification (U, i, u, I, m, l, M, L)", json::parse_error&);
             CHECK(json::from_bjdata(vS, true, false).is_discarded());
 
             std::vector<uint8_t> const v = {'{', 'i', 1, 'a', 'i', 1};
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v), "[json.exception.parse_error.110] parse error at byte 7: syntax error while parsing BJData value: unexpected end of input", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(v), "[json.exception.parse_error.110] parse error at byte 7: syntax error while parsing BJData value: unexpected end of input; expected length type specification (U, i, u, I, m, l, M, L) or '}'", json::parse_error&);
             CHECK(json::from_bjdata(v, true, false).is_discarded());
 
             std::vector<uint8_t> const v2 = {'{', 'i', 1, 'a', 'i', 1, 'i'};
