@@ -26199,7 +26199,8 @@ class parser
     template<typename SAX>
     window_result parse_window(SAX* sax, std::vector<std::uint8_t>& states, std::true_type /*window*/)
     {
-        using window_parser = contiguous_parser < BasicJsonType, SAX, !std::is_same<SAX, json_sax_acceptor<BasicJsonType>>::value >;
+        using keeps_values = negation<std::is_same<SAX, json_sax_acceptor<BasicJsonType>>>;
+        using window_parser = contiguous_parser<BasicJsonType, SAX, keeps_values::value>;
         using window_stop = typename window_parser::window_stop;
 
         std::size_t size = 0;
