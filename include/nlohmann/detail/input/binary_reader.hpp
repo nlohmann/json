@@ -813,6 +813,10 @@ class binary_reader
 
         if (JSON_HEDLEY_UNLIKELY(get() != 0x00))
         {
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("string")))
+            {
+                return false;
+            }
             return last_byte_error(exception_id::unexpected_byte, "BSON string is not null-terminated", "string");
         }
 
@@ -3580,6 +3584,10 @@ class binary_reader
 
             default:
                 break;
+        }
+        if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("size")))
+        {
+            return false;
         }
         return length_type_error(" after '#'", "size");
     }

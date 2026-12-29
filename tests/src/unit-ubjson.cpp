@@ -1652,6 +1652,21 @@ TEST_CASE("UBJSON")
 
     SECTION("errors")
     {
+        SECTION("input ends where a size is expected")
+        {
+            json _;
+            for (const std::string s :
+                    {
+                        "[#", "{#", "[$i#", "{$i#", "H", "[#N"
+                    })
+            {
+                CAPTURE(s)
+                const std::string message = "[json.exception.parse_error.110] parse error at byte " + std::to_string(s.size() + 1) + ": syntax error while parsing UBJSON size: unexpected end of input";
+                CHECK_THROWS_WITH_AS(_ = json::from_ubjson(s), message.c_str(), json::parse_error&);
+                CHECK(json::from_ubjson(s, true, false).is_discarded());
+            }
+        }
+
         SECTION("strict mode")
         {
             std::vector<uint8_t> const vec = {'Z', 'Z'};

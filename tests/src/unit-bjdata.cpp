@@ -2244,6 +2244,21 @@ TEST_CASE("BJData")
 
     SECTION("errors")
     {
+        SECTION("input ends where a size is expected")
+        {
+            json _;
+            for (const std::string s :
+                    {
+                        "[#", "{#", "[$i#", "{$i#", "H", "[#N", "[$i#[", "[$i#[#", "[$i#[$i#", "[$i#[i\x01", "[$i#[#i\x02i\x01"
+                    })
+            {
+                CAPTURE(s)
+                const std::string message = "[json.exception.parse_error.110] parse error at byte " + std::to_string(s.size() + 1) + ": syntax error while parsing BJData size: unexpected end of input";
+                CHECK_THROWS_WITH_AS(_ = json::from_bjdata(s), message.c_str(), json::parse_error&);
+                CHECK(json::from_bjdata(s, true, false).is_discarded());
+            }
+        }
+
         SECTION("strict mode")
         {
             std::vector<uint8_t> const vec = {'Z', 'Z'};
@@ -3650,7 +3665,7 @@ TEST_CASE("BJData")
         {
             std::vector<uint8_t> const vST = {'[', '$', 'i', '#', '[', '$', 'i', '#'};
             json _;
-            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vST), "[json.exception.parse_error.113] parse error at byte 9: syntax error while parsing BJData size: expected length type specification (U, i, u, I, m, l, M, L) after '#'; last byte: 0xFF", json::parse_error&);
+            CHECK_THROWS_WITH_AS(_ = json::from_bjdata(vST), "[json.exception.parse_error.110] parse error at byte 9: syntax error while parsing BJData size: unexpected end of input", json::parse_error&);
             CHECK(json::from_bjdata(vST, true, false).is_discarded());
 
             std::vector<uint8_t> const v = {'[', '$', 'i', '#', '[', '$', 'i', '#', 'i', 2, 1, 2};

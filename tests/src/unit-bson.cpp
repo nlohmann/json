@@ -2370,6 +2370,11 @@ TEST_CASE("Invalid document size handling")
         json _;
         CHECK_THROWS_WITH_AS(_ = json::from_bson(v), "[json.exception.parse_error.112] parse error at byte 13: syntax error while parsing BSON string: BSON string is not null-terminated", json::parse_error&);
         CHECK(json::from_bson(v, true, false).is_discarded());
+
+        // the input ends before the terminator
+        std::vector<std::uint8_t> const v_eof(v.begin(), v.begin() + 12);
+        CHECK_THROWS_WITH_AS(_ = json::from_bson(v_eof), "[json.exception.parse_error.110] parse error at byte 13: syntax error while parsing BSON string: unexpected end of input", json::parse_error&);
+        CHECK(json::from_bson(v_eof, true, false).is_discarded());
     }
 }
 

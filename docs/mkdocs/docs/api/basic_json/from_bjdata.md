@@ -127,6 +127,8 @@ Linear in the size of the input.
 - Extended container support (1) to include types with lvalue-only ADL `begin`/`end` (matching `std::begin`/`std::end` semantics) in version 3.13.0.
 - Extended overload (2) to accept heterogeneous iterator+sentinel pairs (C++20 ranges support) in version 3.13.0.
 - Added `error_handler` parameter in version 3.13.0.
+- Input that ends after `#` or `H`, or in the dimensions of an ND-array, is reported with `parse_error.110` in
+  version 3.13.0; before that, `parse_error.113` was used.
 
 !!! warning "Deprecation"
 
