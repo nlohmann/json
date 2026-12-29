@@ -81,9 +81,14 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
   the end of the file was not reached when `strict` was set to true
 - Throws [parse_error.112](../../home/exceptions.md#jsonexceptionparse_error112) if a parse error occurs
 - Throws [parse_error.113](../../home/exceptions.md#jsonexceptionparse_error113) if a string could not be parsed
-  successfully, or if a string value or object key is not valid UTF-8 and `error_handler` is `strict`
+  successfully (negative or non-integer length, `C` followed by a byte above 0x7F), if the count of an optimized
+  container or a dimension of an n-dimensional array is negative or not an integer, if the dimensions of an
+  n-dimensional array contain another array, or if a string value or object key is not valid UTF-8 and `error_handler`
+  is `strict`
 - Throws [parse_error.115](../../home/exceptions.md#jsonexceptionparse_error115) if the text of a high-precision
   number (`H`) is not a valid number
+- Throws [out_of_range.406](../../home/exceptions.md#jsonexceptionout_of_range406) if a high-precision number, or a
+  float64 when `number_float_t` is `float`, does not fit into `number_float_t`
 - Throws [out_of_range.408](../../home/exceptions.md#jsonexceptionout_of_range408) if the size of an optimized container
   cannot be represented by `std::size_t` or exceeds the container's `max_size()`, or if the product of the dimensions of
   an n-dimensional array overflows
@@ -127,6 +132,8 @@ Linear in the size of the input.
 - Extended container support (1) to include types with lvalue-only ADL `begin`/`end` (matching `std::begin`/`std::end` semantics) in version 3.13.0.
 - Extended overload (2) to accept heterogeneous iterator+sentinel pairs (C++20 ranges support) in version 3.13.0.
 - Added `error_handler` parameter in version 3.13.0.
+- Input that ends after `#` or `H`, or in the dimensions of an ND-array, is reported with `parse_error.110` in
+  version 3.13.0; before that, `parse_error.113` was used.
 
 !!! warning "Deprecation"
 
