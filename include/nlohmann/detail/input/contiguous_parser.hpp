@@ -36,34 +36,35 @@ namespace detail
 
 /*!
 @brief where the array or object that starts at @a p has to end at the latest:
-       after the last closing bracket before @a e, if only whitespace follows it
+       after the last closing bracket of the @a size bytes at @a p, if only
+       whitespace follows it
 
 @return nullptr if something else follows: the text is not valid then. (Without
         JSON_STRICT_NUL_HANDLING, a NUL byte ends the text; as it is not
         allowed in a string either, everything after the first one is ignored.)
 */
-JSON_HEDLEY_NEVER_INLINE inline const unsigned char* last_bracket_end(const unsigned char* p, const unsigned char* e) noexcept
+JSON_HEDLEY_NEVER_INLINE inline const unsigned char* last_bracket_end(const unsigned char* p, std::size_t size) noexcept
 {
     for (;;)
     {
         // (stops at the opening bracket at p at the latest)
-        while (e[-1] == ' ' || e[-1] == '\n' || e[-1] == '\r' || e[-1] == '\t')
+        while (p[size - 1] == ' ' || p[size - 1] == '\n' || p[size - 1] == '\r' || p[size - 1] == '\t')
         {
-            --e;
+            --size;
         }
-        if (JSON_HEDLEY_LIKELY(e[-1] == ']' || e[-1] == '}'))
+        if (JSON_HEDLEY_LIKELY(p[size - 1] == ']' || p[size - 1] == '}'))
         {
-            return e;
+            return p + size;
         }
 #if JSON_STRICT_NUL_HANDLING
-        static_cast<void>(p);
         return nullptr;
 #else
-        e = static_cast<const unsigned char*>(std::memchr(p, 0, static_cast<std::size_t>(e - p)));
-        if (e == nullptr)
+        const auto* const nul = static_cast<const unsigned char*>(std::memchr(p, 0, size));
+        if (nul == nullptr)
         {
             return nullptr;
         }
+        size = static_cast<std::size_t>(nul - p);
 #endif
     }
 }
@@ -175,7 +176,7 @@ class contiguous_parser
         }
         if (stopped() && (current(p, e) == '{' || current(p, e) == '['))
         {
-            e = last_bracket_end(p, e);
+            e = last_bracket_end(p, static_cast<std::size_t>(e - p));
             if (JSON_HEDLEY_UNLIKELY(e == nullptr))
             {
                 return false;
