@@ -12446,6 +12446,21 @@ class basic_json_document
         build_copy(detail::view::make_adapter_input(detail::input_adapter(first, last)), ae, c, tc);
     }
 
+    /// the overload of append_input_impl() for an input
+    template<typename T>
+    static constexpr int append_input_kind() noexcept
+    {
+        using D = typename std::decay<T>::type;
+        // NOLINTBEGIN(readability-avoid-nested-conditional-operator): a constant expression of C++11
+        return detail::is_contiguous_byte_container<D>::value ? 0
+               : std::is_base_of<std::istream, D>::value ? 1
+               : detail::view::is_adapter_input<D>::value ? 2
+               : detail::view::is_c_stream<D>::value ? 4
+               : detail::view::classify_input<T>::value == input_kind::c_string ? 5
+               : detail::view::classify_input<T>::value == input_kind::wide_c_string ? 6 : 3;
+        // NOLINTEND(readability-avoid-nested-conditional-operator)
+    }
+
     /// append the text of an input to buf: a contiguous byte input as one
     /// block, a stream in blocks, an input adapter (made here for any other
     /// input) character by character; a null pointer appends nothing, so that
@@ -12453,15 +12468,7 @@ class basic_json_document
     template<typename T>
     static void append_input(std::string& buf, T&& input)
     {
-        using D = typename std::decay<T>::type;
-        // NOLINTBEGIN(readability-avoid-nested-conditional-operator): a constant expression of C++11
-        append_input_impl(buf, std::forward<T>(input), std::integral_constant < int, detail::is_contiguous_byte_container<D>::value ? 0
-                          : std::is_base_of<std::istream, D>::value ? 1
-                          : detail::view::is_adapter_input<D>::value ? 2
-                          : detail::view::is_c_stream<D>::value ? 4
-                          : detail::view::classify_input<T>::value == input_kind::c_string ? 5
-                          : detail::view::classify_input<T>::value == input_kind::wide_c_string ? 6 : 3 > {});
-        // NOLINTEND(readability-avoid-nested-conditional-operator)
+        append_input_impl(buf, std::forward<T>(input), std::integral_constant<int, append_input_kind<T>()> {});
     }
 
     template<typename T>
