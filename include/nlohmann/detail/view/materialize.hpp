@@ -14,7 +14,8 @@
 #include <map> // map
 #include <type_traits> // false_type, is_same
 #include <string> // string
-#include <utility> // forward, move
+#include <tuple> // forward_as_tuple, tuple
+#include <utility> // forward, move, piecewise_construct
 #include <vector> // vector
 
 #include <nlohmann/json.hpp>
@@ -519,6 +520,20 @@ NLOHMANN_VIEW_ALWAYS_INLINE void construct_leaf(BasicJsonType* slot, const docum
     }
 }
 
+/// the null value of the member with the n bytes at key as its key. The key is made in the map's node: emplace() then
+/// searches the map once (operator[], and emplace() with a key in C++17, search in libstdc++ and then compare the key
+/// with both neighbors again).
+template<typename BasicJsonType, typename ObjectType>
+NLOHMANN_VIEW_ALWAYS_INLINE BasicJsonType* member_slot(ObjectType& members, const char* key, std::size_t n)
+{
+    BasicJsonType* const slot = &members.emplace(std::piecewise_construct, std::forward_as_tuple(key, n), std::tuple<>()).first->second;
+    if (NLOHMANN_VIEW_UNLIKELY(!slot->is_null()))
+    {
+        *slot = nullptr; // (a duplicate key: the last value wins)
+    }
+    return slot;
+}
+
 /// append the value of a leaf node (a scalar or an empty container) to an array
 template<typename BasicJsonType, typename ArrayType>
 NLOHMANN_VIEW_ALWAYS_INLINE void append_leaf(ArrayType& arr, const document_data& d, const node& e)
@@ -566,7 +581,6 @@ template<typename BasicJsonType, bool Editable>
 BasicJsonType materialize_direct(const document_data& d, const node* n)
 {
     static_assert(builds_directly<BasicJsonType>::value, "objects in a std::map keyed by string_t");
-    using string_t = typename BasicJsonType::string_t;
     using array_t = typename BasicJsonType::array_t;
     using object_t = typename BasicJsonType::object_t;
     using nav = navigation<Editable>;
@@ -612,12 +626,7 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
                         const node* const last = n + (2 * std::size_t{n->len});
                         for (const node* k = n + 1; k < last; k += 2)
                         {
-                            BasicJsonType* member = &members[string_t(d.str(*k), k->len)];
-                            if (NLOHMANN_VIEW_UNLIKELY(!member->is_null()))
-                            {
-                                *member = nullptr; // (a duplicate key: the last value wins)
-                            }
-                            construct_leaf(member, d, k[1]);
+                            construct_leaf(member_slot<BasicJsonType>(members, d.str(*k), k->len), d, k[1]);
                         }
                         break; // (the enclosing container goes on after the object's nodes)
                     }
@@ -679,13 +688,7 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
             const node* entry = f.pos;
             if (f.object)
             {
-                string_t key(d.str(*entry), entry->len);
-                auto& members = *static_cast<object_t*>(f.container);
-                slot = &members[std::move(key)];
-                if (NLOHMANN_VIEW_UNLIKELY(!slot->is_null()))
-                {
-                    *slot = nullptr; // (a duplicate key: the last value wins)
-                }
+                slot = member_slot<BasicJsonType>(*static_cast<object_t*>(f.container), d.str(*entry), entry->len);
                 ++entry;
             }
             else

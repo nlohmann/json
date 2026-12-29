@@ -82,6 +82,32 @@ TEST_CASE("wide strings")
         CHECK(json::parse(std::u16string{u'"', 0xD83D, 0xDE00, u'"'}).get<std::string>() == "\xF0\x9F\x98\x80");
     }
 
+    SECTION("U+FFFF in UTF-16")
+    {
+        // the largest code unit has the value of std::char_traits<char16_t>::eof(), and to_int_type() of libstdc++
+        // replaces it by U+FFFD
+        const std::string value = "a" "\xEF\xBF\xBF" "b";
+        const json expected = {{value, value}};
+        const std::u16string w{u'{', u'"', u'a', 0xFFFF, u'b', u'"', u':', u'"', u'a', 0xFFFF, u'b', u'"', u'}'};
+
+        CHECK(json::parse(w) == expected);
+        CHECK(json::parse(w.begin(), w.end()) == expected);
+        CHECK(json::parse(w.data(), w.data() + w.size()) == expected);
+        CHECK(json::accept(w));
+
+        // the neighboring code units, and the replacement character itself
+        CHECK(json::parse(std::u16string{u'"', 0xFFFE, 0xFFFD, 0xE000, u'"'}).get<std::string>() == "\xEF\xBF\xBE" "\xEF\xBF\xBD" "\xEE\x80\x80");
+
+        // the same text as UTF-32 and as std::wstring
+        CHECK(json::parse(std::u32string(w.begin(), w.end())) == expected);
+        CHECK(json::parse(std::wstring(w.begin(), w.end())) == expected);
+
+        // outside of strings, the code unit is an error and not the end of the input
+        json _;
+        CHECK_THROWS_WITH_AS(_ = json::parse(std::u16string{u'1', u' ', 0xFFFF}), "[json.exception.parse_error.101] parse error at line 1, column 3: syntax error while parsing value - invalid literal; last read: '1 \xEF'; expected end of input", json::parse_error&);
+        CHECK(!json::accept(std::u16string{u'1', 0xFFFF}));
+    }
+
     SECTION("std::u32string")
     {
         std::u32string const w = U"[12.2,\"\u10C5a\u00E4\u00F6\U0001F4A4\U0001F9E2\"]";
