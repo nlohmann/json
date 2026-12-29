@@ -9623,7 +9623,7 @@ template<typename Base, typename BasicJsonType, typename T>
 void define_type_from_base(std::false_type /*no base*/, const BasicJsonType& /*unused*/, T& /*unused*/) noexcept {}
 
 template<typename Options>
-using define_type_has_base = std::integral_constant < bool, !std::is_void<typename Options::opt_base>::value >;
+using define_type_has_base = negation<std::is_void<typename Options::opt_base>>;
 
 // ---- enums ----------------------------------------------------------------------
 // a value without a mapping: today's NLOHMANN_JSON_SERIALIZE_ENUM takes the first pair,
