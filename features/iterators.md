@@ -46,7 +46,7 @@ placeholder and cannot be dereferenced. In case of null values, empty arrays, or
 
 ### Iteration order for objects
 
-When iterating over objects, values are ordered with respect to the `object_comparator_t` type which defaults to `std::less`. See the [types documentation](types/index.md#key-order) for more information.
+When iterating over objects, values are ordered with respect to the `object_comparator_t` type which defaults to `std::less`. An [`ordered_json`](../api/ordered_json.md) object keeps the insertion order instead. See the [types documentation](types/index.md#key-order) for more information.
 
 ??? example "Example: iteration order of object values"
 
@@ -105,10 +105,10 @@ The JSON iterators have two member functions, `key()` and `value()` to access th
 C++11 allows using range-based for loops to iterate over a container.
 
 ```cpp
-for (auto it : j_object)
+for (auto& el : j_object)
 {
-    // "it" is of type json::reference and has no key() member
-    std::cout << "value: " << it << '\n';
+    // "el" is a reference to the JSON value and has no key() member
+    std::cout << "value: " << el << '\n';
 }
 ```
 
@@ -247,9 +247,55 @@ Note that "value" means a JSON value in this setting, not values stored in the u
 
 ## Iterator invalidation
 
-| Operations | invalidated iterators |
-|------------|-----------------------|
-| `clear`    | all                   |
+The following table shows which iterators, pointers, and references to the elements of an array or object become invalid
+when the array or object is changed. The elements of an [`ordered_json`](../api/ordered_json.md) object are stored in a
+`std::vector`, so the rules are the same as for arrays.
+
+| Operation | Arrays, and objects of `ordered_json` | Objects of `json` |
+|-----------|---------------------------------------|-------------------|
+| add an element with [`push_back`](../api/basic_json/push_back.md), [`operator+=`](../api/basic_json/operator+=.md), [`emplace_back`](../api/basic_json/emplace_back.md), [`emplace`](../api/basic_json/emplace.md), [`update`](../api/basic_json/update.md), or [`operator[]`](../api/basic_json/operator%5B%5D.md) with a new index or key | all if the storage is reallocated, otherwise only `end()` | none |
+| [`insert`](../api/basic_json/insert.md) | all if the storage is reallocated, otherwise those at or after the insertion point, including `end()` | none |
+| [`erase`](../api/basic_json/erase.md) | those at or after the first erased element, including `end()` | only those to the erased elements |
+| [`clear`](../api/basic_json/clear.md) | all | all |
+| [`swap`](../api/basic_json/swap.md) | only `end()` (see below) | only `end()` (see below) |
+
+Replacing the value of an existing element does not invalidate iterators to the elements of the surrounding array or
+object, but all iterators, pointers, and references to elements *inside* the replaced value.
+
+After a `swap`, iterators can still be dereferenced and refer to the same elements, which now belong to the other JSON
+value. However, the library checks an iterator against the value it was created from: passing it to a function of the
+other value, such as `erase()`, throws
+[`invalid_iterator.202`](../home/exceptions.md#jsonexceptioninvalid_iterator202), and comparing it with an iterator of
+the other value throws [`invalid_iterator.212`](../home/exceptions.md#jsonexceptioninvalid_iterator212). Get new
+iterators from the other value instead.
+
+??? example "Example: erase elements during iteration"
+
+    `erase()` returns an iterator to the element after the erased one, which can be used to continue the iteration.
+
+    ```cpp
+    json j = {1, 2, 3, 4};
+
+    for (auto it = j.begin(); it != j.end();)
+    {
+        if (*it == 2 || *it == 3)
+        {
+            it = j.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
+    std::cout << j << std::endl;
+    ```
+
+    Output:
+
+    ```json
+    [1,4]
+    ```
 
 ## See also
 
@@ -259,4 +305,4 @@ Note that "value" means a JSON value in this setting, not values stored in the u
 - [`items`](../api/basic_json/items.md) - iterate over keys and values
 - [Object Order](object_order.md) - iteration order of object keys
 - [Element Access](element_access/index.md) - access single elements
-- [Modifying values](modifying_values.md) - add and remove elements (including iterator invalidation rules)
+- [Modifying values](modifying_values.md) - add and remove elements

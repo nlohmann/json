@@ -127,4 +127,4 @@ The operations above work on a `basic_json` value. A JSON text that was parsed i
 - [`insert`](https://json.nlohmann.me/api/basic_json/insert/index.md) - insert elements at an iterator position or merge a range
 - [`operator+=`](https://json.nlohmann.me/api/basic_json/operator%2B%3D/index.md) - shorthand for `push_back`
 - [Element Access](https://json.nlohmann.me/features/element_access/index.md) - read elements
-- [Iterators](https://json.nlohmann.me/features/iterators/index.md) - iterate over elements
+- [Iterators](https://json.nlohmann.me/features/iterators/index.md) - iterate over elements (including [iterator invalidation](https://json.nlohmann.me/features/iterators/#iterator-invalidation) rules)

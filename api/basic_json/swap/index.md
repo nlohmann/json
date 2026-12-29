@@ -77,6 +77,10 @@ void swap(typename binary_t::container_type& other);
 
 Constant.
 
+## Notes
+
+After overloads 1 and 2, iterators refer to the same elements, which now belong to the other JSON value. However, they still count as iterators of the JSON value they were created from: passing one to a function of the other value, such as [`erase()`](https://json.nlohmann.me/api/basic_json/erase/index.md), throws [`invalid_iterator.202`](https://json.nlohmann.me/home/exceptions/#jsonexceptioninvalid_iterator202), and comparing it with an iterator of the other value throws [`invalid_iterator.212`](https://json.nlohmann.me/home/exceptions/#jsonexceptioninvalid_iterator212).
+
 ## Examples
 
 Example: (1, 2) swap JSON values

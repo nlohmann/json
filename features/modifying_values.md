@@ -150,4 +150,4 @@ editable document types, such as [`json_editable_document`](../api/json_editable
 - [`insert`](../api/basic_json/insert.md) - insert elements at an iterator position or merge a range
 - [`operator+=`](../api/basic_json/operator+=.md) - shorthand for `push_back`
 - [Element Access](element_access/index.md) - read elements
-- [Iterators](iterators.md) - iterate over elements
+- [Iterators](iterators.md) - iterate over elements (including [iterator invalidation](iterators.md#iterator-invalidation) rules)

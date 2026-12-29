@@ -10,7 +10,7 @@ The range of `begin()` and `end()`: `begin()` refers to the first element, `end(
 
 ### Iteration order for objects
 
-When iterating over objects, values are ordered with respect to the `object_comparator_t` type which defaults to `std::less`. See the [types documentation](https://json.nlohmann.me/features/types/#key-order) for more information.
+When iterating over objects, values are ordered with respect to the `object_comparator_t` type which defaults to `std::less`. An [`ordered_json`](https://json.nlohmann.me/api/ordered_json/index.md) object keeps the insertion order instead. See the [types documentation](https://json.nlohmann.me/features/types/#key-order) for more information.
 
 Example: iteration order of object values
 
@@ -69,10 +69,10 @@ two : 2
 C++11 allows using range-based for loops to iterate over a container.
 
 ```
-for (auto it : j_object)
+for (auto& el : j_object)
 {
-    // "it" is of type json::reference and has no key() member
-    std::cout << "value: " << it << '\n';
+    // "el" is a reference to the JSON value and has no key() member
+    std::cout << "value: " << el << '\n';
 }
 ```
 
@@ -150,9 +150,47 @@ Output:
 
 ## Iterator invalidation
 
-| Operations | invalidated iterators |
-| ---------- | --------------------- |
-| `clear`    | all                   |
+The following table shows which iterators, pointers, and references to the elements of an array or object become invalid when the array or object is changed. The elements of an [`ordered_json`](https://json.nlohmann.me/api/ordered_json/index.md) object are stored in a `std::vector`, so the rules are the same as for arrays.
+
+| Operation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Arrays, and objects of `ordered_json`                                                                 | Objects of `json`                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------- |
+| add an element with [`push_back`](https://json.nlohmann.me/api/basic_json/push_back/index.md), [`operator+=`](https://json.nlohmann.me/api/basic_json/operator%2B%3D/index.md), [`emplace_back`](https://json.nlohmann.me/api/basic_json/emplace_back/index.md), [`emplace`](https://json.nlohmann.me/api/basic_json/emplace/index.md), [`update`](https://json.nlohmann.me/api/basic_json/update/index.md), or [`operator[]`](https://json.nlohmann.me/api/basic_json/operator%5B%5D/index.md) with a new index or key | all if the storage is reallocated, otherwise only `end()`                                             | none                              |
+| [`insert`](https://json.nlohmann.me/api/basic_json/insert/index.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                     | all if the storage is reallocated, otherwise those at or after the insertion point, including `end()` | none                              |
+| [`erase`](https://json.nlohmann.me/api/basic_json/erase/index.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                       | those at or after the first erased element, including `end()`                                         | only those to the erased elements |
+| [`clear`](https://json.nlohmann.me/api/basic_json/clear/index.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                       | all                                                                                                   | all                               |
+| [`swap`](https://json.nlohmann.me/api/basic_json/swap/index.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                         | only `end()` (see below)                                                                              | only `end()` (see below)          |
+
+Replacing the value of an existing element does not invalidate iterators to the elements of the surrounding array or object, but all iterators, pointers, and references to elements *inside* the replaced value.
+
+After a `swap`, iterators can still be dereferenced and refer to the same elements, which now belong to the other JSON value. However, the library checks an iterator against the value it was created from: passing it to a function of the other value, such as `erase()`, throws [`invalid_iterator.202`](https://json.nlohmann.me/home/exceptions/#jsonexceptioninvalid_iterator202), and comparing it with an iterator of the other value throws [`invalid_iterator.212`](https://json.nlohmann.me/home/exceptions/#jsonexceptioninvalid_iterator212). Get new iterators from the other value instead.
+
+Example: erase elements during iteration
+
+`erase()` returns an iterator to the element after the erased one, which can be used to continue the iteration.
+
+```
+json j = {1, 2, 3, 4};
+
+for (auto it = j.begin(); it != j.end();)
+{
+    if (*it == 2 || *it == 3)
+    {
+        it = j.erase(it);
+    }
+    else
+    {
+        ++it;
+    }
+}
+
+std::cout << j << std::endl;
+```
+
+Output:
+
+```
+[1,4]
+```
 
 ## See also
 
@@ -162,4 +200,4 @@ Output:
 - [`items`](https://json.nlohmann.me/api/basic_json/items/index.md) - iterate over keys and values
 - [Object Order](https://json.nlohmann.me/features/object_order/index.md) - iteration order of object keys
 - [Element Access](https://json.nlohmann.me/features/element_access/index.md) - access single elements
-- [Modifying values](https://json.nlohmann.me/features/modifying_values/index.md) - add and remove elements (including iterator invalidation rules)
+- [Modifying values](https://json.nlohmann.me/features/modifying_values/index.md) - add and remove elements
