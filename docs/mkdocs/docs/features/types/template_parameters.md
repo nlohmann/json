@@ -374,8 +374,10 @@ using array_t = ArrayType<basic_json, AllocatorType<basic_json>>;
   `append(first, last)`, and `append(data, size)`.
 - The comparison operator `==` against another `StringType`, and `<` for use as a key of the chosen
   [`ObjectType`](#objecttype) (with the default comparator, `#!cpp std::less<>` must be able to compare two
-  `StringType` values, and a `StringType` with the key types used for lookup). `!=` is never applied to a
-  `StringType`, and `==` against `#!cpp const char*` is resolved by the implicit `#!cpp const char*` constructor.
+  `StringType` values, and a `StringType` with the key types used for lookup). Where the library uses
+  three-way comparison (C++20), `<=>` between two `StringType` values is additionally required to order JSON values
+  with `<`, `<=`, `>`, `>=`, or `<=>`. `!=` is never applied to a `StringType`, and `==` against `#!cpp const char*` is
+  resolved by the implicit `#!cpp const char*` constructor.
 
 ### Required for the binary formats
 
@@ -391,9 +393,6 @@ using array_t = ArrayType<basic_json, AllocatorType<basic_json>>;
   `replace(pos, count, const StringType&)` is required.
 - `empty()`.
 - `resize(n)` (one argument) — used by `to_string` to size the result before the reference tokens are copied into it.
-- `begin()` and `end()` — used by
-  [`operator[](const json_pointer&)`](../../api/basic_json/operator%5B%5D.md) to decide whether a reference token
-  denotes an array index.
 
 ### Required for other functionality
 
@@ -407,6 +406,7 @@ using array_t = ArrayType<basic_json, AllocatorType<basic_json>>;
 | `#!cpp operator<<(std::ostream&, const json_pointer&)`                                                                            | streamability to `#!cpp std::ostream`                                                                                                                                                        |
 | [`to_string`](../../api/basic_json/to_string.md)                                                                                  | conversion of `StringType` to `#!cpp std::string` (the function returns a `#!cpp std::string`)                                                                                               |
 | exception messages                                                                                                                | `data()` and `size()`, or `begin()` and `end()`                                                                                                                                              |
+| [`basic_json_document::set`](../../api/basic_json_document/set.md) with a JSON pointer                                             | `begin()` and `end()`                                                                                                                                                                        |
 | [`basic_json_view::dump`](../../api/basic_json_view/dump.md)                                                                      | `reserve(n)` and `resize(n)` (one argument); `capacity()` is **not** required                                                                                                                |
 
 ### Compatible types
