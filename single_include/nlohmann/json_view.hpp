@@ -1537,18 +1537,15 @@ class builder
         bool is_object;
     };
 
-    /// 64 frames, filled as containers open (zeroing them costs up to 30 % on
-    /// small documents)
-    using frame_stack = uninitialized_array<frame, 64>;
-
     document_data& m_doc;
     const unsigned char* const m_begin;
     const unsigned char* const m_end;
     parse_failure m_failure{};
 
     // the open array/object is in the cursor; enclosing ones on a stack that is
-    // inline for the first 64 levels
-    frame_stack m_shallow;
+    // inline for the first 64 levels, filled as containers open (zeroing them
+    // costs up to 30 % on small documents)
+    uninitialized_array<frame, 64> m_shallow;
     std::vector<frame> m_deep{};
 
     /// remember an object to index after parsing (out of line, so that the
