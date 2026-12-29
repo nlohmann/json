@@ -1195,12 +1195,12 @@ struct numbers
 {
     std::vector<int> values{}; // NOLINT(readability-redundant-member-init)
 
-    std::vector<int>::const_iterator begin() const
+    std::vector<int>::const_iterator begin() const noexcept
     {
         return values.begin();
     }
 
-    std::vector<int>::const_iterator end() const
+    std::vector<int>::const_iterator end() const noexcept
     {
         return values.end();
     }
