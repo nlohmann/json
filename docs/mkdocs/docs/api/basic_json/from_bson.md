@@ -86,6 +86,8 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
   encountered
 - Throws [`parse_error.113`](../../home/exceptions.md#jsonexceptionparse_error113) if a string value or object key is
   not valid UTF-8 and `error_handler` is `strict`
+- Throws [`out_of_range.406`](../../home/exceptions.md#jsonexceptionout_of_range406) if a floating-point number does
+  not fit into `number_float_t`, which is only possible if that type is narrower than `#!cpp double`
 
 ## Complexity
 
@@ -127,6 +129,8 @@ Linear in the size of the input.
 - Extended container support (1) to include types with lvalue-only ADL `begin`/`end` (matching `std::begin`/`std::end` semantics) in version 3.13.0.
 - Extended overload (2) to accept heterogeneous iterator+sentinel pairs (C++20 ranges support) in version 3.13.0.
 - Added `error_handler` parameter in version 3.13.0.
+- Input that ends before the terminating 0x00 byte of a string is reported with `parse_error.110` in
+  version 3.13.0; before that, `parse_error.112` was used.
 
 !!! warning "Deprecation"
 

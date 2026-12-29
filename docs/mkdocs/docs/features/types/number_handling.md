@@ -188,11 +188,14 @@ library; pick one or type it to see the row):
         ```
         yields `#!c 0.30000001192092896`.
 
-    All examples here can be reproduced by passing the original double value to
+    The digits that `#!c printf` writes with a fixed precision can differ: with
 
     ```cpp
     std::printf("%.*g\n", std::numeric_limits<double>::max_digits10, double_value);
     ```
+
+    the first example is written as `#!c 2555.5599999999999` rather than `#!c 2555.56`. Both read back as the same
+    `#!c double`; the library writes the shorter one.
 
 #### NaN handling
 
