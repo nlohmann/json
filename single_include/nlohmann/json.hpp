@@ -9997,9 +9997,13 @@ define_type_appender<BasicJsonType> define_type_target(std::true_type /*append*/
     static const bool distinct = define_type_names_distinct(names + 1, N - 1);
     return {j, N - 1, distinct};
 }
-/// (with one member there is nothing to search; @a N counts the null in front of the names, too)
+/// (with one member there is nothing to search; @a n counts the null in front of the names, too)
+constexpr bool define_type_can_append(std::size_t n) noexcept
+{
+    return n > 2 && !JSON_DIAGNOSTICS;
+}
 template<typename BasicJsonType, std::size_t N>
-using define_type_appends = std::integral_constant < bool, is_nlohmann_ordered_map<typename BasicJsonType::object_t>::value && (N > 2) && !JSON_DIAGNOSTICS >;
+using define_type_appends = conjunction<is_nlohmann_ordered_map<typename BasicJsonType::object_t>, bool_constant<define_type_can_append(N)>>;
 
 // ---- enums ----------------------------------------------------------------------
 // a value without a mapping: today's NLOHMANN_JSON_SERIALIZE_ENUM takes the first pair,
