@@ -630,8 +630,20 @@ template < typename T, bool SafeToCheck =
 struct is_compatible_range_view : std::false_type {};
 
 template<typename T>
+struct is_view_enabled : std::bool_constant<std::ranges::enable_view<T>> {};
+
+template<typename T>
+struct is_std_view : std::bool_constant<std::ranges::view<T>> {};
+
+// std::ranges::view<T> also checks whether T is movable and swappable. For a
+// container with nested basic_json values (e.g., std::map<int, json>), this can
+// consider the constructors of basic_json, which ask for the same trait again
+// (an error with GCC 12). Therefore, enable_view is checked first: it is part of
+// the concept, is false for containers, and only looks at the base classes of T,
+// for which T must be complete.
+template<typename T>
 struct is_compatible_range_view<T, true>
-    : std::bool_constant<std::ranges::view<T>> {};
+    : conjunction<is_complete_type<T>, is_view_enabled<T>, is_std_view<T>>::type {};
 
 #endif
 
