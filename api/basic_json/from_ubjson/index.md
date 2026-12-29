@@ -140,6 +140,7 @@ Output:
 - Added `error_handler` parameter in version 3.13.0 unreleased.
 - Report `start_array(0)` to a SAX handler for an optimized array of type `N` (`[$N#n`), whatever its count, in version 3.13.0.
 - Limited the total number of elements of optimized arrays of `Z`, `T`, and `F` in one input in version 3.13.0 unreleased; the number of elements per byte can be set with [`JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE`](https://json.nlohmann.me/api/macros/json_ubjson_valueless_elements_per_byte/index.md), for example to read files written by version 3.12.0 and earlier that exceed the default.
+- Input that ends after `#` or `H` is reported with `parse_error.110` in version 3.13.0 unreleased; before that, `parse_error.113` was used.
 
 Deprecation
 

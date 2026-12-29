@@ -23,6 +23,7 @@ Feature release adding four long-requested features. All changes are backward-co
 
 - [`basic_json::accept`](https://json.nlohmann.me/api/basic_json/accept/index.md): Ignoring comments via `ignore_comments` added in version 3.9.0.
 - [`basic_json::from_cbor`](https://json.nlohmann.me/api/basic_json/from_cbor/index.md): Added `tag_handler` parameter in version 3.9.0.
+- [`basic_json::get_to`](https://json.nlohmann.me/api/basic_json/get_to/index.md): Overload 2 added.
 - [`basic_json::operator ValueType`](https://json.nlohmann.me/api/basic_json/operator_ValueType/index.md): Macros `JSON_EXPLICIT`/[`JSON_USE_IMPLICIT_CONVERSIONS`](https://json.nlohmann.me/api/macros/json_use_implicit_conversions/index.md) added in version 3.9.0.
 - [`basic_json::parse`](https://json.nlohmann.me/api/basic_json/parse/index.md): Ignoring comments via `ignore_comments` added in version 3.9.0.
 - [`basic_json::sax_parse`](https://json.nlohmann.me/api/basic_json/sax_parse/index.md): Ignoring comments via `ignore_comments` added in version 3.9.0.

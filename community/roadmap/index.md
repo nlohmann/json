@@ -8,8 +8,8 @@ This page describes what the project intends to do, and what it does not intend 
 - **Stay conformant to JSON.** The parser and serializer follow [RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259). Extensions such as [comments](https://json.nlohmann.me/features/comments/index.md) or [trailing commas](https://json.nlohmann.me/features/trailing_commas/index.md) remain opt-in.
 - **Keep the 3.x public API stable.** Releases follow [semantic versioning](https://semver.org). Changes that would break existing code are only added behind a feature macro, so users can opt in and test their code before a next major release, see [Version 4.0](#version-40).
 - **Support a broad range of compilers and platforms.** The [CI](https://json.nlohmann.me/community/quality_assurance/index.md) keeps testing old and new versions of GCC, Clang, MSVC, and other compilers on Linux, macOS, and Windows.
-- **Keep the quality assurance up.** Every change keeps the test coverage at 100%, passes the static and dynamic analysis, and is fuzz-tested by OSS-Fuzz, see [Quality assurance](https://json.nlohmann.me/community/quality_assurance/index.md).
-- **Harden the library against hostile input.** Handling deeply nested values without exhausting the call stack is ongoing work.
+- **Keep the quality assurance up.** Every change comes with tests for the code it adds (the goal is 100% test coverage), passes the static and dynamic analysis, and is fuzz-tested by OSS-Fuzz, see [Quality assurance](https://json.nlohmann.me/community/quality_assurance/index.md).
+- **Keep the library hardened against hostile input.** Input that is nested deeply or announces excessive sizes must neither exhaust the call stack nor trigger excessive allocations, see [Parsing untrusted input](https://json.nlohmann.me/features/parsing/untrusted_input/index.md).
 - **Fix bugs and security issues** reported through the issue tracker and the [security policy](https://json.nlohmann.me/community/security_policy/index.md).
 
 ## What the project will not do

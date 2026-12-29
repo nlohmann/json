@@ -32,9 +32,10 @@ When parsing JSON text, `val` is the decoded object name, not its spelling in th
 - `key` is called before the following `:` is read, so a parse error may still follow for the same member.
 - A name that occurs several times in the same object is passed once per occurrence.
 
-For the binary formats, object keys contain no escape sequences. For CBOR, MessagePack, UBJSON, and BSON, `val` holds
-the bytes stored in the input, and [`sax_parse`](../basic_json/sax_parse.md) passes them unchanged, without checking them
-for valid UTF-8. BON8 encodes characters itself, so an ill-formed name is a parse error and `key` is not called for it.
+For the binary formats, object keys contain no escape sequences. For CBOR, MessagePack, UBJSON, BJData, and BSON, `val`
+holds the bytes stored in the input, and [`sax_parse`](../basic_json/sax_parse.md) passes them unchanged, without
+checking them for valid UTF-8. BON8 encodes characters itself, so an ill-formed name is a parse error and `key` is not
+called for it.
 
 ## Examples
 
@@ -233,4 +234,4 @@ for valid UTF-8. BON8 encodes characters itself, so an ill-formed name is a pars
 - The behavior described in the notes above (decoded names, validation before `key` is called, no normalization, `key`
   before the `:` check, one call per duplicate, bytes of binary formats passed unchanged) is the same in all versions
   from 3.2.0 on, and for the `key` event of a [parser callback](../basic_json/parser_callback_t.md) from 3.0.0 on. BSON
-  is only supported from version 3.4.0, and BON8 only from version 3.13.0.
+  is only supported from version 3.4.0, BJData only from version 3.11.0, and BON8 only from version 3.13.0.

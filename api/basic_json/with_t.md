@@ -102,7 +102,7 @@ parameters at once:
 
 ```cpp
 using my_json = nlohmann::json::with_integers_t<int, unsigned int>::with_float_t<float>;
-using my_ordered_json = nlohmann::ordered_json::with_string_t<std::wstring>;
+using my_ordered_json = nlohmann::ordered_json::with_array_t<std::deque>;
 ```
 
 The result is the same type as spelling out all template parameters, so the order of the chained aliases does not

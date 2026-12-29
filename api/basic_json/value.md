@@ -120,6 +120,9 @@ changes to any JSON value.
 2. Logarithmic in the size of the container.
 3. Logarithmic in the size of the container.
 
+For [`ordered_json`](../ordered_json.md), looking up a key is linear in the size of the object, because
+[`ordered_map`](../ordered_map.md#complexity) searches all members.
+
 ## Notes
 
 !!! warning "`null` members are not missing"

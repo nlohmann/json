@@ -72,6 +72,7 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
 - Throws [`parse_error.112`](https://json.nlohmann.me/home/exceptions/#jsonexceptionparse_error112) if a parse error occurs (e.g., an invalid string or byte array length, an invalid inner length of a binary value with subtype `0x02`, or a document size that does not match the content; `strict` does not affect the document size checks)
 - Throws [`parse_error.114`](https://json.nlohmann.me/home/exceptions/#jsonexceptionparse_error114) if an unsupported BSON record type is encountered
 - Throws [`parse_error.113`](https://json.nlohmann.me/home/exceptions/#jsonexceptionparse_error113) if a string value or object key is not valid UTF-8 and `error_handler` is `strict`
+- Throws [`out_of_range.406`](https://json.nlohmann.me/home/exceptions/#jsonexceptionout_of_range406) if a floating-point number does not fit into `number_float_t`, which is only possible if that type is narrower than `double`
 
 ## Complexity
 
@@ -136,6 +137,7 @@ Output:
 - Extended container support (1) to include types with lvalue-only ADL `begin`/`end` (matching `std::begin`/`std::end` semantics) in version 3.13.0 unreleased.
 - Extended overload (2) to accept heterogeneous iterator+sentinel pairs (C++20 ranges support) in version 3.13.0 unreleased.
 - Added `error_handler` parameter in version 3.13.0 unreleased.
+- Input that ends before the terminating 0x00 byte of a string is reported with `parse_error.110` in version 3.13.0 unreleased; before that, `parse_error.112` was used.
 
 Deprecation
 

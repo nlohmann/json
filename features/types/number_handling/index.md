@@ -136,11 +136,13 @@ As described above, floating-point numbers are rounded to the nearest double and
 
   yields `0.30000001192092896`.
 
-All examples here can be reproduced by passing the original double value to
+The digits that `printf` writes with a fixed precision can differ: with
 
 ```
 std::printf("%.*g\n", std::numeric_limits<double>::max_digits10, double_value);
 ```
+
+the first example is written as `2555.5599999999999` rather than `2555.56`. Both read back as the same `double`; the library writes the shorter one.
 
 #### NaN handling
 

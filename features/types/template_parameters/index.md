@@ -613,7 +613,7 @@ true
 - Member functions `size()`, `clear()`, `resize(n, c)`, `data()`, `push_back(char)`, and `operator[]` (const and non-const, returning references). `c_str()` and `back()` are **not** required.
 - `data()` must return a pointer to a contiguous, **null-terminated** buffer. `float`, `double`, and a `long double` that is IEEE 754 binary64 are converted by the library itself and do not depend on this. For any other `NumberFloatType` (a `long double` of another format), the parser falls back to `std::strtold` when `std::from_chars` is not available or declines the token, and `std::strtold` reads up to the null character. A type whose `data()` is not null-terminated does not fail to compile; with such a `NumberFloatType` it can silently misparse floating-point numbers.
 - `append(const char*, size_type)`, used by [`dump`](https://json.nlohmann.me/api/basic_json/dump/index.md) and by the binary readers. The library's internal string concatenation additionally has to append a `char` and a `const char*`; for each it selects between `append(arg)`, `operator+=`, `append(first, last)`, and `append(data, size)`.
-- The comparison operator `==` against another `StringType`, and `<` for use as a key of the chosen [`ObjectType`](#objecttype) (with the default comparator, `std::less<>` must be able to compare two `StringType` values, and a `StringType` with the key types used for lookup). `!=` is never applied to a `StringType`, and `==` against `const char*` is resolved by the implicit `const char*` constructor.
+- The comparison operator `==` against another `StringType`, and `<` for use as a key of the chosen [`ObjectType`](#objecttype) (with the default comparator, `std::less<>` must be able to compare two `StringType` values, and a `StringType` with the key types used for lookup). Where the library uses three-way comparison (C++20), `<=>` between two `StringType` values is additionally required to order JSON values with `<`, `<=`, `>`, `>=`, or `<=>`. `!=` is never applied to a `StringType`, and `==` against `const char*` is resolved by the implicit `const char*` constructor.
 
 ### Required for the binary formats
 
@@ -625,7 +625,6 @@ true
 - A static member `npos` and the member function `find_first_of(char, size_type)` — together with `data()`, `reserve(n)`, and `append(const char*, size_type)` they implement the escaping and unescaping of reference tokens described in RFC 6901. Neither `find(const StringType&, size_type)`, nor `substr(pos, count)`, nor `replace(pos, count, const StringType&)` is required.
 - `empty()`.
 - `resize(n)` (one argument) — used by `to_string` to size the result before the reference tokens are copied into it.
-- `begin()` and `end()` — used by [`operator[](const json_pointer&)`](https://json.nlohmann.me/api/basic_json/operator%5B%5D/index.md) to decide whether a reference token denotes an array index.
 
 ### Required for other functionality
 
@@ -639,6 +638,7 @@ true
 | `operator<<(std::ostream&, const json_pointer&)`                                                                                                                                                             | streamability to `std::ostream`                                                                                                                                            |
 | [`to_string`](https://json.nlohmann.me/api/basic_json/to_string/index.md)                                                                                                                                    | conversion of `StringType` to `std::string` (the function returns a `std::string`)                                                                                         |
 | exception messages                                                                                                                                                                                           | `data()` and `size()`, or `begin()` and `end()`                                                                                                                            |
+| [`basic_json_document::set`](https://json.nlohmann.me/api/basic_json_document/set/index.md) with a JSON pointer                                                                                              | `begin()` and `end()`                                                                                                                                                      |
 | [`basic_json_view::dump`](https://json.nlohmann.me/api/basic_json_view/dump/index.md)                                                                                                                        | `reserve(n)` and `resize(n)` (one argument); `capacity()` is **not** required                                                                                              |
 
 ### Compatible types

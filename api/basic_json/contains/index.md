@@ -56,6 +56,8 @@ Strong exception safety: if an exception occurs, the original value stays intact
 1. At most one lookup per reference token of `ptr`, each logarithmic in the size of the container at that level: O(*n* log *m*) for *n* reference tokens and containers of size at most *m*.
 1. Deleted; a call with an integral argument does not compile.
 
+For [`ordered_json`](https://json.nlohmann.me/api/ordered_json/index.md), looking up a key is linear in the size of the object, because [`ordered_map`](https://json.nlohmann.me/api/ordered_map/#complexity) searches all members.
+
 ## Notes
 
 - Overloads (1) and (2) always return `false` when executed on a JSON type that is not an object. Overload (3) also works on arrays and on primitive values: the empty JSON pointer resolves in every JSON value (so `json(1).contains(""_json_pointer)` returns `true`), and `json({1, 2}).contains("/1"_json_pointer)` returns `true`.

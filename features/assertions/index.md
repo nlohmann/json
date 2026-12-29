@@ -107,11 +107,11 @@ The assertion `m_object != nullptr` fails in `operator++`.
 
 ### Reading from a null `FILE` or `char` pointer
 
-Reading from a null `FILE` or `char` pointer in C++ is undefined behavior. Until version 3.12.0, this library asserted that the pointer was not `nullptr` using a runtime assertion. If assertions were disabled, this would result in undefined behavior. Since version 3.12.0, this library checks for `nullptr` and throws a [`parse_error.101`](https://json.nlohmann.me/home/exceptions/#jsonexceptionparse_error101) to prevent the undefined behavior.
+Reading from a null `FILE` or `char` pointer in C++ is undefined behavior. Before version 3.12.0, this library asserted that the pointer was not `nullptr` using a runtime assertion. If assertions were disabled, this would result in undefined behavior. Since version 3.12.0, this library checks for `nullptr` and throws a [`parse_error.101`](https://json.nlohmann.me/home/exceptions/#jsonexceptionparse_error101) to prevent the undefined behavior.
 
 Example: reading from null pointer
 
-The following code will trigger an assertion at runtime:
+The following code will throw a [`parse_error.101`](https://json.nlohmann.me/home/exceptions/#jsonexceptionparse_error101) if the file does not exist:
 
 ```
 #include <iostream>

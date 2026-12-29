@@ -92,7 +92,9 @@ function never throws exceptions.
 
 ## Exceptions
 
-Depends on what `json_serializer<ValueType>` `from_json()` method throws
+Depends on what `json_serializer<ValueType>` `from_json()` method throws; for the conversions the library provides, this
+is [`type_error.302`](../../home/exceptions.md#jsonexceptiontype_error302) if the type of the JSON value does not match
+(e.g., a string is converted to a number).
 
 ## Complexity
 

@@ -14,3 +14,4 @@ Convenience features and house-keeping. All changes are backward-compatible.
 
 - [`basic_json::contains`](https://json.nlohmann.me/api/basic_json/contains/index.md): Overload 3 added.
 - [`basic_json::emplace_back`](https://json.nlohmann.me/api/basic_json/emplace_back/index.md): Returns reference since 3.7.0.
+- [`basic_json::get_to`](https://json.nlohmann.me/api/basic_json/get_to/index.md): Overload 3 added.

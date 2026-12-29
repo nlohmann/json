@@ -98,6 +98,8 @@ Strong guarantee: if an exception is thrown, there are no changes to any JSON va
 1. Logarithmic in the size of the container.
 1. Logarithmic in the size of the container.
 
+For [`ordered_json`](https://json.nlohmann.me/api/ordered_json/index.md), looking up a key is linear in the size of the object, because [`ordered_map`](https://json.nlohmann.me/api/ordered_map/#complexity) searches all members.
+
 ## Notes
 
 `null` members are not missing

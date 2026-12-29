@@ -136,15 +136,17 @@ json a = json::array({p.first, p.second});  // [["a",1],["b",2]]
 
 Extracting references into a tuple
 
-A tuple type may also hold references (e.g. `std::tuple<double&, std::string&>`) to avoid copying: `get` then returns a tuple of references pointing directly at the elements stored inside the `basic_json` array, rather than a tuple of copies:
+A tuple type may also hold `const` references (e.g. `std::tuple<const double&, const std::string&>`) to avoid copying: `get` then returns a tuple of references pointing directly at the elements stored inside the `basic_json` array, rather than a tuple of copies:
 
 ```
 json j = {1.0, "hello"};
-auto refs = j.get<std::tuple<double&, std::string&>>();
-std::get<1>(refs) = "world";  // modifies j[1] in place
+auto refs = j.get<std::tuple<const double&, const std::string&>>();
+std::cout << std::get<1>(refs);  // reads j[1] without copying it
 ```
 
-A referenced element must name the type the library actually *stores* — one of [`boolean_t`](https://json.nlohmann.me/api/basic_json/boolean_t/index.md), [`number_integer_t`](https://json.nlohmann.me/api/basic_json/number_integer_t/index.md), [`number_unsigned_t`](https://json.nlohmann.me/api/basic_json/number_unsigned_t/index.md), [`number_float_t`](https://json.nlohmann.me/api/basic_json/number_float_t/index.md), [`string_t`](https://json.nlohmann.me/api/basic_json/string_t/index.md), [`binary_t`](https://json.nlohmann.me/api/basic_json/binary_t/index.md), [`array_t`](https://json.nlohmann.me/api/basic_json/array_t/index.md), or [`object_t`](https://json.nlohmann.me/api/basic_json/object_t/index.md). There is nothing else to refer to, so a reference to any other type is a compile error even when a conversion would exist: `std::tuple<int&>` is rejected, because the library stores a `number_integer_t` (`std::int64_t` by default) and not an `int`. This restriction applies only to reference elements — a plain `std::tuple<int>` converts by value as usual.
+`get` cannot modify the value it is called on, so references to non-`const` types are a compile error. To change an element in place, use [`get_ref`](https://json.nlohmann.me/api/basic_json/get_ref/index.md), for instance `j[1].get_ref<std::string&>() = "world"`.
+
+A referenced element must name the type the library actually *stores* — one of [`boolean_t`](https://json.nlohmann.me/api/basic_json/boolean_t/index.md), [`number_integer_t`](https://json.nlohmann.me/api/basic_json/number_integer_t/index.md), [`number_unsigned_t`](https://json.nlohmann.me/api/basic_json/number_unsigned_t/index.md), [`number_float_t`](https://json.nlohmann.me/api/basic_json/number_float_t/index.md), [`string_t`](https://json.nlohmann.me/api/basic_json/string_t/index.md), [`binary_t`](https://json.nlohmann.me/api/basic_json/binary_t/index.md), [`array_t`](https://json.nlohmann.me/api/basic_json/array_t/index.md), or [`object_t`](https://json.nlohmann.me/api/basic_json/object_t/index.md). There is nothing else to refer to, so a reference to any other type is a compile error even when a conversion would exist: `std::tuple<const int&>` is rejected, because the library stores a `number_integer_t` (`std::int64_t` by default) and not an `int`. This restriction applies only to reference elements — a plain `std::tuple<int>` converts by value as usual.
 
 ## Implicit conversions
 
@@ -217,6 +219,10 @@ auto q = k.get<std::pair<int, int>>();      // ❌ throws out_of_range.401
 ```
 
 If a size mismatch is an error in your application, check the size yourself before converting.
+
+Repeated keys in an array of pairs
+
+A `std::map` or `std::unordered_map` with a non-string key type is read from an array of `[key, value]` pairs. If a key occurs more than once, the **first** pair is kept: `[[1,2],[1,5]]` becomes `{1: 2}`. Reading a `std::multimap` or `std::unordered_multimap` with a non-string key type is not supported.
 
 ## Omitting a field when serializing `std::optional`
 

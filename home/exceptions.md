@@ -573,7 +573,8 @@ where they cannot be resolved.
 ### json.exception.parse_error.110
 
 When parsing a [binary format](../features/binary_formats/index.md), the byte vector ends before the complete value has
-been read, or (with `strict = true`) further bytes follow the value.
+been read, or (with `strict = true`) further bytes follow the value. If the input ends where only certain
+bytes are allowed, the message names them.
 
 !!! failure "Example messages"
 
@@ -581,10 +582,16 @@ been read, or (with `strict = true`) further bytes follow the value.
     [json.exception.parse_error.110] parse error at byte 5: syntax error while parsing CBOR string: unexpected end of input
     ```
     ```
+    [json.exception.parse_error.110] parse error at byte 2: syntax error while parsing CBOR string: unexpected end of input; expected length specification (0x60-0x7B) or indefinite string type (0x7F)
+    ```
+    ```
     [json.exception.parse_error.110] parse error at byte 2: syntax error while parsing UBJSON value: expected end of input; last byte: 0x5A
     ```
     ```
     [json.exception.parse_error.110] parse error at byte 8: syntax error while parsing BSON number: unexpected end of input
+    ```
+    ```
+    [json.exception.parse_error.110] parse error at byte 3: syntax error while parsing UBJSON size: unexpected end of input; expected length type specification (U, i, I, l, L)
     ```
 
 ### json.exception.parse_error.112
@@ -1415,7 +1422,7 @@ a JSON pointer exceeds the range of `size_type` (e.g., on 32-bit platforms).
 !!! failure "Example message"
 
     ```
-    [json.exception.out_of_range.410] enum value out of range
+    [json.exception.out_of_range.410] enum value out of range for Color: "what"
     [json.exception.out_of_range.410] array index 18446744073709551615 exceeds size_type
     ```
 

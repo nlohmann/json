@@ -55,14 +55,14 @@ Example: conversion between `basic_json` specializations
 A `basic_json` specialization with a different string type is also no longer converted implicitly when `JSON_USE_IMPLICIT_CONVERSIONS` is defined to `0`:
 
 ```
-using wjson = nlohmann::json::with_string_t<std::wstring>;
+using pmr_json = nlohmann::json::with_string_t<std::pmr::string>;  // since C++17
 
 void load(const nlohmann::json& j);
 
-wjson wj = /* ... */;
-load(wj);                            // error: no implicit conversion
-load(nlohmann::json(wj));            // OK: explicit conversion
-load(wj.get<nlohmann::json>());      // OK: explicit conversion
+pmr_json pj = /* ... */;
+load(pj);                            // error: no implicit conversion
+load(nlohmann::json(pj));            // OK: explicit conversion
+load(pj.get<nlohmann::json>());      // OK: explicit conversion
 ```
 
 Specializations that share the same string type, such as `json` and `ordered_json`, remain implicitly convertible.

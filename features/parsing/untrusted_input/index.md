@@ -64,7 +64,11 @@ Parsing is not the only place invalid UTF-8 matters: a string that reached a `js
 
 ## Duplicate object keys
 
-The JSON specification leaves the handling of repeated keys in an object up to the implementation, and this library does too: as described in [`object_t`](https://json.nlohmann.me/api/basic_json/object_t/#behavior), it is unspecified which of the values for a repeated key ends up in the parsed object. If your application must reject duplicate keys instead of silently resolving them one way or another, see the [parser callback recipe for rejecting duplicate keys](https://json.nlohmann.me/features/parsing/parser_callbacks/#recipe-rejecting-duplicate-object-keys).
+The JSON specification leaves the handling of repeated keys in an object up to the implementation. As described in [`object_t`](https://json.nlohmann.me/api/basic_json/object_t/#behavior), [`parse`](https://json.nlohmann.me/api/basic_json/parse/index.md) currently keeps the last value for a repeated key. A [`json_document`](https://json.nlohmann.me/api/basic_json_document/index.md) keeps all members instead, and looking up a repeated key in its views finds the **first** one; see [Duplicate keys](https://json.nlohmann.me/features/json_view/differences/#duplicate-keys).
+
+Code that reads the same text in another way may therefore see a different value, which an attacker can exploit if one part validates the input and another one uses it. This applies to another program, but also to an application that validates the input with a `json_document` and then uses the result of `parse`, or the other way round.
+
+If your application must reject duplicate keys instead of silently resolving them one way or another, see the [parser callback recipe for rejecting duplicate keys](https://json.nlohmann.me/features/parsing/parser_callbacks/#recipe-rejecting-duplicate-object-keys). `json_document::parse` does not take a parser callback; there, check the members of each object with [`items()`](https://json.nlohmann.me/api/basic_json_view/items/index.md), which visits every occurrence of a key, or a single key with [`count()`](https://json.nlohmann.me/api/basic_json_view/count/index.md).
 
 ## Objects with many keys in `ordered_json`
 
@@ -97,7 +101,7 @@ A [JSON Patch](https://json.nlohmann.me/features/json_patch/index.md) can come f
 - Decide up front how you want a string with invalid UTF-8 — from any source, not only parsing — to be serialized (`strict`, `replace`, or `ignore`), rather than discovering it from an uncaught `type_error.316`.
 - For untrusted input in a binary format, pass `error_handler_t::strict` to the `from_*` function if the strings must be valid UTF-8; by default they are not checked (BON8 always checks).
 - If a stray NUL byte silently truncating trailing input is a problem for your input format, define `JSON_STRICT_NUL_HANDLING`.
-- Decide whether duplicate object keys should be an error for your application, and add a callback if so.
+- Decide whether [duplicate object keys](#duplicate-object-keys) should be an error for your application, and add a callback (or, for a `json_document`, a check of the members) if so. Do not validate with `json_document` and then use the result of `parse`, or vice versa, unless duplicate keys are rejected.
 - Do not enable `ignore_comments` or `ignore_trailing_commas` for input that must be strictly conforming JSON.
 - Check the array indices of untrusted JSON Pointers and flattened keys before passing them to the non-const `operator[]` or `unflatten()`, which fill arrays with `null` values up to the index.
 - Reject "copy" operations in untrusted JSON Patches, or limit their number as well as the size of the document and of the patch, before passing it to `patch()` or `patch_inplace()`: each of them can double the size of the document.

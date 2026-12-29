@@ -22,8 +22,8 @@ The [`parse`](https://json.nlohmann.me/api/basic_json/parse/index.md) function r
 - a wide string (`std::u16string`, `std::u32string`, or `std::wstring`, or a wide string literal),
 - a `std::istream` (e.g., an `std::ifstream` reading from a file),
 - a `FILE*` pointer,
-- a pair of iterators over a contiguous range (e.g., a `std::vector<std::uint8_t>`), or
-- a contiguous container.
+- a pair of iterators (e.g., over a `std::vector<std::uint8_t>` or a `std::list<char>`), or
+- a container with `begin()` and `end()` (e.g., a `std::vector<std::uint8_t>`).
 
 ```
 // parse from a string
@@ -75,17 +75,19 @@ Where the target has them, strings are scanned with vector instructions: SSE2 on
 
 ## SAX vs. DOM parsing
 
-The library offers two parsing models, and a third, read-only alternative:
+The library offers two parsing models, and a third alternative for reading parts of a text:
 
 - **DOM parsing** (the default): the complete input is read and stored as an in-memory `basic_json` value that can be traversed and modified freely. This is what [`parse`](https://json.nlohmann.me/api/basic_json/parse/index.md) does, and it is the right choice for most use cases.
 - **SAX parsing**: instead of building a value, the parser reports events (such as "a string was read" or "an object started") to a handler that you implement. This avoids building the full value in memory and is useful for very large inputs or when you only need to extract parts of the input. See the [SAX interface](https://json.nlohmann.me/features/parsing/sax_interface/index.md) for details and [`sax_parse`](https://json.nlohmann.me/api/basic_json/sax_parse/index.md) for the API.
-- **Document and views** (`<nlohmann/json_view.hpp>`, added in version 3.13.0 unreleased): [`json_document::parse`](https://json.nlohmann.me/api/basic_json_document/parse/index.md) reads the same JSON grammar but builds a flat, read-only index of the values instead of a `basic_json` tree. Strings and floating-point numbers are read from the text on demand, and only the parts you [`materialize()`](https://json.nlohmann.me/api/basic_json_view/materialize/index.md) become `basic_json` values. This avoids most of the work when you need only a few values from a large or frequently parsed text; see [Zero-copy JSON views](https://json.nlohmann.me/features/json_view/index.md). It is read-only, so use `parse` when you need to modify the value.
+- **Document and views** (`<nlohmann/json_view.hpp>`, added in version 3.13.0 unreleased): [`json_document::parse`](https://json.nlohmann.me/api/basic_json_document/parse/index.md) reads the same JSON grammar but builds a flat index of the values instead of a `basic_json` tree. This avoids most of the work when you need only a few values from a large or frequently parsed text; see [Documents and views](#documents-and-views) below.
 
 You can influence a DOM parse without switching to the SAX interface by passing a [parser callback](https://json.nlohmann.me/features/parsing/parser_callbacks/index.md), which is called during parsing and can, for example, discard parts of the input.
 
 ## Documents and views
 
-A third model sits between DOM and SAX: [`basic_json_document::parse`](https://json.nlohmann.me/api/basic_json_document/parse/index.md) parses the input into a document that keeps the text and a flat index of the values in it, and [`basic_json_view`](https://json.nlohmann.me/api/basic_json_view/index.md) gives read-only access to the values through that index. The whole input is validated during parsing, but only integers and strings that contain escape sequences are converted right away (the strings into a buffer owned by the document). Floating-point numbers and all other strings stay in the source text and are only converted when they are read, which is faster and uses less memory than building a tree of `basic_json` values when only parts of the document are needed. A document can also be modified in place, and it can be saved and loaded again without parsing it.
+A third model sits between DOM and SAX: [`basic_json_document::parse`](https://json.nlohmann.me/api/basic_json_document/parse/index.md) parses the input into a document that keeps the text and a flat index of the values in it, and [`basic_json_view`](https://json.nlohmann.me/api/basic_json_view/index.md) gives read-only access to the values through that index. The whole input is validated during parsing, but only integers and strings that contain escape sequences are converted right away (the strings into a buffer owned by the document). Floating-point numbers and all other strings stay in the source text and are only converted when they are read, which is faster and uses less memory than building a tree of `basic_json` values when only parts of the document are needed. The parts you [`materialize()`](https://json.nlohmann.me/api/basic_json_view/materialize/index.md) become `basic_json` values.
+
+A `json_document` is read-only. An [editable document](https://json.nlohmann.me/api/json_editable_document/index.md) can be modified in place, see [Editing a document](https://json.nlohmann.me/features/json_view/editing/index.md); if you need the full interface to modify a value, use `parse`. A document can also be saved and loaded again without parsing it, see [Images](https://json.nlohmann.me/features/json_view/images/index.md).
 
 ```
 #include <nlohmann/json_view.hpp>
@@ -111,7 +113,7 @@ When the input is not valid JSON, the `parse` function throws an exception by de
 - [Large, streamed, and partial input](https://json.nlohmann.me/features/parsing/large_and_partial_input/index.md) - chunked, concatenated, and very large input
 - [parser callbacks](https://json.nlohmann.me/features/parsing/parser_callbacks/index.md) - influence the parsing by a callback function
 - [SAX interface](https://json.nlohmann.me/features/parsing/sax_interface/index.md) - implement a custom SAX handler
-- [Zero-copy JSON views](https://json.nlohmann.me/features/json_view/index.md) - parse into a read-only document and read it through views
+- [Zero-copy JSON views](https://json.nlohmann.me/features/json_view/index.md) - parse into a document and read it through views
 - [parsing and exceptions](https://json.nlohmann.me/features/parsing/parse_exceptions/index.md) - control error handling
 - [parsing untrusted input](https://json.nlohmann.me/features/parsing/untrusted_input/index.md) - what to consider when parsing input from untrusted sources
 - [`operator>>`](https://json.nlohmann.me/api/operator_gtgt/index.md) - deserialize from stream

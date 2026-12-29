@@ -84,6 +84,7 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
 ## Exceptions
 
 - Throws [`parse_error.101`](https://json.nlohmann.me/home/exceptions/#jsonexceptionparse_error101) in case of an unexpected token, or empty input like a null `FILE*` or `char*` pointer, or an `std::istream` without a stream buffer (`i.rdbuf() == nullptr`, for instance `std::istream(nullptr)`).
+- Throws [`out_of_range.406`](https://json.nlohmann.me/home/exceptions/#jsonexceptionout_of_range406) if a number does not fit into [`number_float_t`](https://json.nlohmann.me/api/basic_json/number_float_t/index.md) (e.g., `1e400`).
 - If reading from an `std::istream` reaches the end of the input and `eofbit` is part of the stream's [`exceptions()`](https://en.cppreference.com/w/cpp/io/basic_ios/exceptions) mask, the `std::ios_base::failure` thrown by the stream itself propagates instead of a `parse_error`, the same as it would for the standard library's own extraction operators.
 
 ## Complexity
@@ -702,6 +703,7 @@ Output:
 - Parsing from an `std::istream` scans the characters in its stream buffer in bulk in version 3.13.0 unreleased ([`JSON_DISABLE_STREAM_BULK_SCAN`](https://json.nlohmann.me/api/macros/json_disable_stream_bulk_scan/index.md) restores reading one character at a time).
 - Parsing from a `FILE*` locks the file once instead of once per character in version 3.13.0 unreleased ([`JSON_DISABLE_UNLOCKED_FILE_IO`](https://json.nlohmann.me/api/macros/json_disable_unlocked_file_io/index.md) restores `std::fgetc`).
 - Ill-formed UTF-16 and UTF-32 input (a lone surrogate, a high surrogate that is not followed by its low surrogate, or a code point above `U+10FFFF`) is rejected with `parse_error.101` in version 3.13.0 unreleased; before that, some such sequences were accepted or ended the input silently.
+- Fixed reading `U+FFFF` from UTF-16 input in version 3.13.0 unreleased; before that, it was read as `U+FFFD` with libstdc++.
 
 Deprecation
 
