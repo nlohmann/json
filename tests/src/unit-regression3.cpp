@@ -1206,7 +1206,10 @@ struct numbers
     }
 };
 
-template < typename T, typename std::enable_if < std::is_same<T, numbers>::value&& !nlohmann::detail::is_range_view_type<T>::value, int >::type = 0 >
+template<typename T>
+using is_no_view = nlohmann::detail::negation<nlohmann::detail::is_range_view_type<T>>;
+
+template<typename T, typename std::enable_if<nlohmann::detail::conjunction<std::is_same<T, numbers>, is_no_view<T>>::value, int>::type = 0>
 void swap(T& lhs, T& rhs) noexcept
 {
     lhs.values.swap(rhs.values);
