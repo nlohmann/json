@@ -325,6 +325,7 @@ outside of a string, invalid) byte; see the [FAQ entry](../../home/faq.md#nul-by
 - Ill-formed UTF-16 and UTF-32 input (a lone surrogate, a high surrogate that is not followed by its low surrogate, or
   a code point above `U+10FFFF`) is rejected with `parse_error.101` in version 3.13.0; before that, some such
   sequences were accepted or ended the input silently.
+- Fixed reading `U+FFFF` from UTF-16 input in version 3.13.0; before that, it was read as `U+FFFD` with libstdc++.
 
 !!! warning "Deprecation"
 
