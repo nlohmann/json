@@ -951,7 +951,8 @@ Exceptions have ids 4xx.
 
 ### json.exception.out_of_range.401
 
-The provided array index `i` is larger than `size-1`.
+The provided array index `i` is larger than `size-1`, or, for
+[`unflatten`](../api/basic_json/unflatten.md), needs more elements than the flattened object can describe.
 
 !!! failure "Example message"
 
