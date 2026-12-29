@@ -1114,7 +1114,7 @@ a JSON pointer exceeds the range of `size_type` (e.g., on 32-bit platforms).
 !!! failure "Example message"
 
     ```
-    [json.exception.out_of_range.410] enum value out of range
+    [json.exception.out_of_range.410] enum value out of range for Color: "what"
     [json.exception.out_of_range.410] array index 18446744073709551615 exceeds size_type
     ```
 
