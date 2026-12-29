@@ -85,7 +85,7 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
   other types are not supported, as JSON object keys are always strings), or if a string value or object key is not
   valid UTF-8 and `error_handler` is `strict`
 - Throws [out_of_range.406](../../home/exceptions.md#jsonexceptionout_of_range406) if a floating-point number does not
-  fit into `number_float_t`
+  fit into `number_float_t`, which is only possible if that type is narrower than `#!cpp double`
 
 ## Complexity
 
