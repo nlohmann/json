@@ -291,9 +291,15 @@ struct define_type_is_sorted : std::false_type {};
 template<typename BasicJsonType, typename Allocator>
 struct define_type_is_sorted<BasicJsonType, std::map<std::string, BasicJsonType, typename BasicJsonType::default_object_comparator_t, Allocator>> : std::true_type {};
 
+/// whether searching the members is worth it
+constexpr bool define_type_has_many_members(std::size_t n) noexcept
+{
+    return n >= 4;
+}
+
 /// whether a type with @a N members is read in one pass (views find a member by its length
 /// without reading keys, and a few members are found as fast one by one)
-template < typename BasicJsonType, std::size_t N, bool = is_basic_json<BasicJsonType>::value && (N >= 4) >
+template<typename BasicJsonType, std::size_t N, bool = conjunction<is_basic_json<BasicJsonType>, bool_constant<define_type_has_many_members(N)>>::value>
 struct define_type_one_pass : std::false_type {};
 template<typename BasicJsonType, std::size_t N>
 struct define_type_one_pass<BasicJsonType, N, true> : define_type_is_sorted<BasicJsonType, typename BasicJsonType::object_t> {};
