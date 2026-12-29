@@ -147,6 +147,8 @@ Linear in the size of the input.
   number of elements per byte can be set with
   [`JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE`](../macros/json_ubjson_valueless_elements_per_byte.md), for example to read
   files written by version 3.12.0 and earlier that exceed the default.
+- Input that ends after `#` or `H` is reported with `parse_error.110` in
+  version 3.13.0; before that, `parse_error.113` was used.
 
 !!! warning "Deprecation"
 

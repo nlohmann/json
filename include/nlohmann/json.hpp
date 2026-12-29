@@ -8848,7 +8848,8 @@ struct formatter<nlohmann::NLOHMANN_BASIC_JSON_TPL, char> // NOLINT(cert-dcl58-c
         // dump()'s own default (indent = -1) already means compact output, so this
         // covers both the compact and pretty-printed cases without a branch.
         const auto dumped = j.dump(indent, indent_char);
-        return std::copy(dumped.begin(), dumped.end(), ctx.out());
+        // (not std::copy: a string is passed on in blocks, not character by character)
+        return std::format_to(ctx.out(), "{}", std::string_view(dumped));
     }
 };
 

@@ -3589,7 +3589,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 #include <cstddef> // size_t
-#include <cstring> // memmove
+#include <cstdint> // uint64_t
+#include <cstring> // memcpy, memmove
 
 // #include <nlohmann/detail/abi_macros.hpp>
 
@@ -3598,11 +3599,54 @@ NLOHMANN_JSON_NAMESPACE_BEGIN
 namespace detail
 {
 
+/// whether one of the 8 characters at @a s is "~" or "/"
+inline bool has_escape_in_block(const char* s) noexcept
+{
+    constexpr std::uint64_t ones = 0x0101010101010101ull;
+    std::uint64_t v = 0;
+    std::memcpy(&v, s, sizeof(v));
+    const std::uint64_t tilde = v ^ (ones * 0x7Eu);
+    const std::uint64_t slash = v ^ (ones * 0x2Fu);
+    // the usual test for a zero byte, which is exact for the whole word
+    return ((((tilde - ones) & ~tilde) | ((slash - ones) & ~slash)) & (ones << 7u)) != 0;
+}
+
+/// whether @ref escape changes the @a size characters at @a s
+inline bool needs_escape(const char* s, const std::size_t size) noexcept
+{
+    if (size >= 8)
+    {
+        for (std::size_t i = 0; i + 8 < size; i += 8)
+        {
+            if (has_escape_in_block(s + i))
+            {
+                return true;
+            }
+        }
+        // the last 8 characters, some of which may have been tested before
+        return has_escape_in_block(s + (size - 8));
+    }
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        if (s[i] == '~' || s[i] == '/')
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// append @a s to @a out, escaped like @ref escape does
 template<typename StringType>
 inline void escape_into(StringType& out, const StringType& s)
 {
     const std::size_t size = s.size();
+    // nothing to escape is the common case
+    if (!needs_escape(s.data(), size))
+    {
+        out.append(s.data(), size);
+        return;
+    }
     std::size_t run = 0;
     for (std::size_t i = 0; i < size; ++i)
     {
@@ -3634,12 +3678,7 @@ inline StringType escape(const StringType& s)
 {
     // a single scan for both special characters; nothing to escape is the common case
     const std::size_t size = s.size();
-    std::size_t i = 0;
-    while (i < size && s[i] != '~' && s[i] != '/')
-    {
-        ++i;
-    }
-    if (i == size)
+    if (!needs_escape(s.data(), size))
     {
         return s;
     }
@@ -4771,9 +4810,8 @@ struct is_constructible_object_type_impl <
           std::is_copy_assignable<ConstructibleObjectType>::value) &&
          (is_constructible<typename ConstructibleObjectType::key_type,
           typename object_t::key_type>::value &&
-          std::is_same <
-          typename object_t::mapped_type,
-          typename ConstructibleObjectType::mapped_type >::value)) ||
+          // get() converts to any basic_json specialization, not only to that of object_t
+          is_basic_json<typename ConstructibleObjectType::mapped_type>::value)) ||
         (has_from_json<BasicJsonType,
          typename ConstructibleObjectType::mapped_type>::value ||
          has_non_default_from_json <
@@ -4848,8 +4886,20 @@ template < typename T, bool SafeToCheck =
 struct is_compatible_range_view : std::false_type {};
 
 template<typename T>
+struct is_view_enabled : std::bool_constant<std::ranges::enable_view<T>> {};
+
+template<typename T>
+struct is_std_view : std::bool_constant<std::ranges::view<T>> {};
+
+// std::ranges::view<T> also checks whether T is movable and swappable. For a
+// container with nested basic_json values (e.g., std::map<int, json>), this can
+// consider the constructors of basic_json, which ask for the same trait again
+// (an error with GCC 12). Therefore, enable_view is checked first: it is part of
+// the concept, is false for containers, and only looks at the base classes of T,
+// for which T must be complete.
+template<typename T>
 struct is_compatible_range_view<T, true>
-    : std::bool_constant<std::ranges::view<T>> {};
+    : conjunction<is_complete_type<T>, is_view_enabled<T>, is_std_view<T>>::type {};
 
 #endif
 
@@ -10831,15 +10881,18 @@ struct wide_string_input_helper<BaseInputAdapter, 2>
         }
         else
         {
-            // get the current character
-            const auto wc = input.get_character();
+            // get the current code unit; not with get_character(), because
+            // std::char_traits<char16_t>::to_int_type() of libstdc++ replaces
+            // U+FFFF (the value of eof()) by U+FFFD
+            const auto wc = static_cast<std::uint32_t>(*input.current);
+            std::advance(input.current, 1);
 
             if (0xD800 > wc || wc >= 0xE000)
             {
                 // a UTF-16 code unit outside the surrogate range is a valid
                 // code point (at most U+FFFF) on its own
                 utf8_bytes_filled = 0;
-                encode_utf8(static_cast<std::uint32_t>(wc), [&utf8_bytes, &utf8_bytes_filled](std::uint32_t byte)
+                encode_utf8(wc, [&utf8_bytes, &utf8_bytes_filled](std::uint32_t byte)
                 {
                     utf8_bytes[utf8_bytes_filled++] = static_cast<std::char_traits<char>::int_type>(byte);
                 });
@@ -10861,7 +10914,7 @@ struct wide_string_input_helper<BaseInputAdapter, 2>
                     if (0xDC00 <= wc2 && wc2 <= 0xDFFF)
                     {
                         input.get_character();
-                        const auto charcode = 0x10000u + (((static_cast<unsigned int>(wc) & 0x3FFu) << 10u) | (wc2 & 0x3FFu));
+                        const auto charcode = 0x10000u + (((wc & 0x3FFu) << 10u) | (wc2 & 0x3FFu));
                         utf8_bytes_filled = 0;
                         encode_utf8(charcode, [&utf8_bytes, &utf8_bytes_filled](std::uint32_t byte)
                         {
@@ -20476,7 +20529,7 @@ class binary_reader
                 continue;
             }
 
-            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("element list")))
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("element list", "element type or terminating 0x00 byte")))
             {
                 return false;
             }
@@ -20535,7 +20588,7 @@ class binary_reader
         while (true)
         {
             get();
-            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("cstring")))
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("cstring", "terminating 0x00 byte")))
             {
                 return false;
             }
@@ -20647,6 +20700,10 @@ class binary_reader
 
         if (JSON_HEDLEY_UNLIKELY(get() != 0x00))
         {
+            if (current == char_traits<char_type>::eof())
+            {
+                return report_eof("string", "terminating 0x00 byte");
+            }
             return last_byte_error(exception_id::unexpected_byte, "BSON string is not null-terminated", "string");
         }
 
@@ -21359,7 +21416,7 @@ class binary_reader
 
         while (true)
         {
-            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("string")))
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("string", "length specification (0x60-0x7B) or break marker (0xFF)")))
             {
                 return false;
             }
@@ -21424,7 +21481,7 @@ class binary_reader
 
     @param[in] tag_handler  how CBOR tags should be treated
 
-    @return whether the tags could be skipped (false on EOF in a tag argument)
+    @return whether the tags could be skipped (false on EOF in or after a tag)
 
     @pre @a current is the first byte of the key
     */
@@ -21448,6 +21505,11 @@ class binary_reader
                 }
             }
             get();
+            // a tag must be followed by a key, so a break marker is not expected
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("string", "length specification (0x60-0x7B) or indefinite string type (0x7F)")))
+            {
+                return false;
+            }
         }
         return true;
     }
@@ -21466,8 +21528,16 @@ class binary_reader
     */
     bool get_cbor_object_key(string_t& result)
     {
-        // EOF and major type 3 (text string) are left to get_cbor_string
-        if (current == char_traits<char_type>::eof() || (static_cast<unsigned int>(current) & 0xE0u) == 0x60u)
+        if (JSON_HEDLEY_UNLIKELY(current == char_traits<char_type>::eof()))
+        {
+            // a map of indefinite length could also have ended here
+            return report_eof("string", container_stack.back().remaining == npos
+                              ? "length specification (0x60-0x7B), indefinite string type (0x7F), or break marker (0xFF)"
+                              : "length specification (0x60-0x7B) or indefinite string type (0x7F)");
+        }
+
+        // major type 3 (text string) is left to get_cbor_string
+        if ((static_cast<unsigned int>(current) & 0xE0u) == 0x60u)
         {
             return get_cbor_string(result, "key");
         }
@@ -21618,7 +21688,7 @@ class binary_reader
 
         while (true)
         {
-            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("binary")))
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("binary", "length specification (0x40-0x5B) or break marker (0xFF)")))
             {
                 return false;
             }
@@ -22413,7 +22483,7 @@ class binary_reader
     */
     bool get_msgpack_string(string_t& result, const char* context = "string")
     {
-        if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("string")))
+        if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("string", "length specification (0xA0-0xBF, 0xD9-0xDB)")))
         {
             return false;
         }
@@ -23034,9 +23104,11 @@ class binary_reader
             get();
         }
 
-        if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("value")))
+        if (JSON_HEDLEY_UNLIKELY(current == char_traits<char_type>::eof()))
         {
-            return false;
+            // without get_char, the byte is the first one of a key in an
+            // object without a count, which could also have ended here
+            return report_eof("value", concat(expected_length_type(), get_char ? "" : " or '}'").c_str());
         }
 
         switch (current)
@@ -23415,6 +23487,10 @@ class binary_reader
             default:
                 break;
         }
+        if (current == char_traits<char_type>::eof())
+        {
+            return report_eof("size", expected_length_type().c_str());
+        }
         return length_type_error(" after '#'", "size");
     }
 
@@ -23446,7 +23522,7 @@ class binary_reader
         if (current == '$')
         {
             result.second = get();  // must not ignore 'N', because 'N' maybe the type
-            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("type")))
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("type", "type marker")))
             {
                 return false;
             }
@@ -23462,7 +23538,7 @@ class binary_reader
             get_ignore_noop();
             if (JSON_HEDLEY_UNLIKELY(current != '#'))
             {
-                if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("value")))
+                if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("value", "'#' after type information")))
                 {
                     return false;
                 }
@@ -23606,7 +23682,7 @@ class binary_reader
             case 'C':  // char
             {
                 get();
-                if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("char")))
+                if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("char", "byte in range 0x00..0x7F")))
                 {
                     return false;
                 }
@@ -23840,7 +23916,7 @@ class binary_reader
                 if (nd_is_char)
                 {
                     get();
-                    if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("char")))
+                    if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("char", "byte in range 0x00..0x7F")))
                     {
                         return false;
                     }
@@ -23952,6 +24028,13 @@ class binary_reader
             {
                 return sax->parse_error(chars_read, "00", parse_error::create(exception_id::invalid_high_precision_number, chars_read,
                                         exception_message("invalid number text; last byte: 0x00", "high-precision number"), nullptr));
+            }
+            // the lexer would skip a UTF-8 byte order mark (0xEF 0xBB 0xBF) at
+            // the start and accept the digits after it; no number starts with 0xEF
+            if (JSON_HEDLEY_UNLIKELY(i == 0 && current == 0xEF))
+            {
+                return sax->parse_error(chars_read, "EF", parse_error::create(exception_id::invalid_high_precision_number, chars_read,
+                                        exception_message("invalid number text; last byte: 0xEF", "high-precision number"), nullptr));
             }
             number_vector.push_back(static_cast<char>(current));
         }
@@ -24541,7 +24624,7 @@ class binary_reader
             {
                 if (JSON_HEDLEY_UNLIKELY(get_bon8() == char_traits<char_type>::eof()))
                 {
-                    return unexpect_eof("string");
+                    return report_eof("string", "UTF-8 continuation byte (0x80-0xBF)");
                 }
                 if (JSON_HEDLEY_UNLIKELY(!is_bon8_continuation(current)))
                 {
@@ -25052,15 +25135,16 @@ class binary_reader
     }
 
     /*!
-    @param[in] context  further context information (for diagnostics)
+    @param[in] context   further context information (for diagnostics)
+    @param[in] expected  description of what was expected instead (may be null)
     @return whether the last read character is not EOF
     */
     JSON_HEDLEY_NON_NULL(2)
-    bool unexpect_eof(const char* context) const
+    bool unexpect_eof(const char* context, const char* expected = nullptr) const
     {
         if (JSON_HEDLEY_UNLIKELY(current == char_traits<char_type>::eof()))
         {
-            return report_eof(context);
+            return report_eof(context, expected);
         }
         return true;
     }
@@ -25068,15 +25152,17 @@ class binary_reader
     /*!
     @brief reports an unexpected end of input (out of line to keep the exception
            construction out of the hot reading functions)
-    @param[in] context  further context information (for diagnostics)
+    @param[in] context   further context information (for diagnostics)
+    @param[in] expected  description of what was expected instead (may be null)
     @return the result of the SAX parser's parse_error()
     */
     JSON_HEDLEY_NON_NULL(2)
     JSON_HEDLEY_NEVER_INLINE
-    bool report_eof(const char* context) const
+    bool report_eof(const char* context, const char* expected = nullptr) const
     {
         return sax->parse_error(chars_read, "<end of file>",
-                                parse_error::create(exception_id::unexpected_end_of_input, chars_read, exception_message("unexpected end of input", context), nullptr));
+                                parse_error::create(exception_id::unexpected_end_of_input, chars_read,
+                                    exception_message(expected == nullptr ? std::string("unexpected end of input") : concat("unexpected end of input; expected ", expected), context), nullptr));
     }
 
     /*!
@@ -25157,7 +25243,16 @@ class binary_reader
     }
 
     /*!
-    @brief reports that the last read byte is not a UBJSON/BJData length type (parse_error.113)
+    @return a description of the UBJSON/BJData length types for error messages
+    */
+    std::string expected_length_type() const
+    {
+        return concat("length type specification (", input_format == input_format_t::bjdata ? "U, i, u, I, m, l, M, L" : "U, i, I, l, L", ")");
+    }
+
+    /*!
+    @brief reports that the last read byte is not a UBJSON/BJData length type
+           (parse_error.113)
     @param[in] position  where the length type was expected, e.g. " after '#'"
     @param[in] context   further context information
     @return the result of the SAX parser's parse_error()
@@ -25165,9 +25260,8 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool length_type_error(const char* position, const char* context) const
     {
-        const char* types = input_format == input_format_t::bjdata ? "U, i, u, I, m, l, M, L" : "U, i, I, l, L";
         return last_byte_error(exception_id::invalid_string_or_size,
-                               concat("expected length type specification (", types, ")", position, "; last byte: 0x", get_token_string()), context);
+                               concat("expected ", expected_length_type(), position, "; last byte: 0x", get_token_string()), context);
     }
 
     /*!
@@ -50455,7 +50549,8 @@ struct formatter<nlohmann::NLOHMANN_BASIC_JSON_TPL, char> // NOLINT(cert-dcl58-c
         // dump()'s own default (indent = -1) already means compact output, so this
         // covers both the compact and pretty-printed cases without a branch.
         const auto dumped = j.dump(indent, indent_char);
-        return std::copy(dumped.begin(), dumped.end(), ctx.out());
+        // (not std::copy: a string is passed on in blocks, not character by character)
+        return std::format_to(ctx.out(), "{}", std::string_view(dumped));
     }
 };
 
