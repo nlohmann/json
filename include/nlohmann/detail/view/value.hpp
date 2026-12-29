@@ -182,10 +182,9 @@ using get_ptr_t = decltype(std::declval<BasicJsonType&>().template get_ptr<T>())
 /// into the temporary made by materialize(). Other pointers are up to the
 /// from_json() of their serializer.
 template<typename T, typename BasicJsonType, typename View>
-struct is_dangling_pointer : conjunction <
-    std::is_pointer<T>,
+struct is_dangling_pointer : conjunction<std::is_pointer<T>,
     is_detected<get_ptr_t, BasicJsonType, T>,
-    negation<has_view_from_json<typename BasicJsonType::template json_serializer<T, void>, View, T>> > {};
+    negation<has_view_from_json<typename BasicJsonType::template json_serializer<T, void>, View, T>>> {};
 
 template<typename T>
 struct is_tuple_or_array : std::false_type {};
@@ -207,10 +206,9 @@ using serializer_make_from_json_t = decltype(Serializer::from_json(std::declval<
 /// element: read from the temporary made by materialize(), an element that
 /// does not own its value (a string_view_t, say) would dangle.
 template<typename T, typename BasicJsonType, typename View>
-struct is_made_from_view : conjunction <
-    is_tuple_or_array<T>,
+struct is_made_from_view : conjunction<is_tuple_or_array<T>,
     negation<is_default_constructible<T>>,
-    is_detected_exact<T, serializer_make_from_json_t, typename BasicJsonType::template json_serializer<T, void>, View >> {};
+    is_detected_exact<T, serializer_make_from_json_t, typename BasicJsonType::template json_serializer<T, void>, View>> {};
 
 }  // namespace view
 }  // namespace detail
