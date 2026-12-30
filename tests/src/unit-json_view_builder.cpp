@@ -1190,19 +1190,19 @@ TEST_CASE("json_view builder: nesting around 64 levels with siblings after the n
             CAPTURE(shift)
             // arrays and objects in turn, each with a value before the nested
             // one and a container and a value after it
-            std::string open;
-            std::string close;
+            std::string prefix;
+            std::string suffix;
             for (std::size_t i = 0; i < depth; ++i)
             {
                 const bool is_object = (i + shift) % 2 == 0;
-                open += is_object ? R"({"a":)" : "[1,";
-                close.insert(0, is_object ? R"(,"b":[2],"c":3})" : R"(,{"d":[]},4])");
+                prefix += is_object ? R"({"a":)" : "[1,";
+                suffix.insert(0, is_object ? R"(,"b":[2],"c":3})" : R"(,{"d":[]},4])");
             }
-            const std::string text = open + "0" + close; // NOLINT(performance-inefficient-string-concatenation)
+            const std::string text = prefix + "0" + suffix; // NOLINT(performance-inefficient-string-concatenation)
             check_same(text);
             check_accept(text);
             check_accept(text.substr(0, text.size() - 1));
-            check_accept(open + "0" + close.substr(0, close.size() / 2));
+            check_accept(prefix + "0" + suffix.substr(0, suffix.size() / 2));
 
             const auto doc = nlohmann::json_document::parse(text);
             CHECK(doc.root().materialize() == json::parse(text));
