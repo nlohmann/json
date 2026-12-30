@@ -33,8 +33,9 @@ has `set`; calling it on a read-only `basic_json_document` fails to compile (`#!
    assigned as in 3., and a last reference token of `#!cpp "-"`, or equal to the size of the array, appends `value`
    instead, exactly as [`push_back`](push_back.md) would. A [null](../basic_json_view/is_null.md) parent becomes what
    [`basic_json::operator[]`](../basic_json/operator%5B%5D.md) with a JSON pointer makes of it: an array if the last
-   reference token is `#!cpp "-"` or consists of digits only (for an index beyond 0, the array is first filled with
-   null values up to that index), an object otherwise. An empty `ptr` sets [`root()`](root.md) itself, as in 1.
+   reference token is `#!cpp "-"` or an array index (digits without a leading `0`, or `0` itself; for an index beyond
+   0, the array is first filled with null values up to that index), an object otherwise. An empty `ptr` sets
+   [`root()`](root.md) itself, as in 1.
 
 In every overload, `value` is accepted three ways: a [`basic_json_view`](../basic_json_view/index.md) of *any*
 document — read-only or editable, and it does not have to be `target`'s/`object`'s/`array`'s own document — which
@@ -96,7 +97,9 @@ index beyond 0 already filled with the null values before the index.
 1. Throws [`type_error.302`](../../home/exceptions.md#jsonexceptiontype_error302) if `value` is a
    [discarded](../basic_json_view/is_discarded.md) view, or a [discarded](../basic_json/is_discarded.md)
    `BasicJsonType` value (e.g. `#!cpp BasicJsonType(value_t::discarded)`) — an object or array `value`, of either
-   kind, is fine and is encoded as a whole subtree.
+   kind, is fine and is encoded as a whole subtree. Throws
+   [`type_error.316`](../../home/exceptions.md#jsonexceptiontype_error316) if `value` is or contains a string or an
+   object key that is not valid UTF-8.
 2. Throws [`type_error.305`](../../home/exceptions.md#jsonexceptiontype_error305) if `object` is neither an object
    nor null — the same message [`operator[]`](../basic_json_view/operator%5B%5D.md) throws for a string argument on
    such a value. Throws [`type_error.316`](../../home/exceptions.md#jsonexceptiontype_error316) if `key` is not
