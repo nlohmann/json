@@ -26,14 +26,16 @@ using json_view_test::generator;
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <functional>
+#include <iomanip>
+#include <ios>
 #include <limits>
 #include <list>
 #include <map>
 #include <new>
 #include <random>
+#include <sstream>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -316,26 +318,26 @@ TEST_CASE("json_view values")
             {
                 continue;
             }
-            std::array<char, 400> buf{};
+            std::ostringstream token;
             switch (i % 5) // NOLINT(hicpp-multiway-paths-covered)
             {
                 case 0:
-                    static_cast<void>(std::snprintf(buf.data(), buf.size(), "%.17g", d)); // NOLINT(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
+                    token << std::setprecision(17) << d;
                     break;
                 case 1:
-                    static_cast<void>(std::snprintf(buf.data(), buf.size(), "%.15g", d)); // NOLINT(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
+                    token << std::setprecision(15) << d;
                     break;
                 case 2:
-                    static_cast<void>(std::snprintf(buf.data(), buf.size(), "%.3e", d)); // NOLINT(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
+                    token << std::scientific << std::setprecision(3) << d;
                     break;
                 case 3:
-                    static_cast<void>(std::snprintf(buf.data(), buf.size(), "%.25g", d)); // NOLINT(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
+                    token << std::setprecision(25) << d;
                     break;
                 default:
-                    static_cast<void>(std::snprintf(buf.data(), buf.size(), "%.0f", d)); // NOLINT(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
+                    token << std::fixed << std::setprecision(0) << d;
                     break;
             }
-            tokens.emplace_back(buf.data());
+            tokens.push_back(token.str());
         }
         using json_float = nlohmann::basic_json<std::map, std::vector, std::string, bool, std::int64_t, std::uint64_t, float>;
         for (const auto& token : tokens)
