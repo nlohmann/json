@@ -2345,8 +2345,9 @@ public:
         };
 
         // the first levels are kept here, so that comparing values that are not
-        // nested deeply allocates nothing; the others go to a vector
-        std::array<frame, 4> first_frames{};
+        // nested deeply allocates nothing; the others go to a vector (no {}: it
+        // is not needed, and nvc++ 25.5 crashes on it in C++17 and later)
+        std::array<frame, 4> first_frames;
         std::vector<frame> deep_frames;
         std::size_t depth = 0;
         const basic_json* left = &lhs;
@@ -5732,7 +5733,7 @@ public:
             }
             set_parent_at(position->second);
         }
-        else
+        else // NOLINT(readability/braces)
 #endif
         {
             // operator[] repairs the other members if the object type moves

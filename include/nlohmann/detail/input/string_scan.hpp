@@ -543,7 +543,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix_run_non_ascii(const unsi
 JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_vector(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
 {
 #if JSON_SCAN_SSSE3_DISPATCH
-    if (cpu_has_ssse3())
+    if (cpu_has_ssse3()) // NOLINT(readability/braces)
 #endif
     {
         const unsigned char* const start = data + pos;
