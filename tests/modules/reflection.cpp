@@ -13,7 +13,7 @@ import nlohmann.json;
 
 using nlohmann::json;
 
-#if defined(__cpp_impl_reflection)
+#if defined(__cpp_impl_reflection) && defined(__cpp_lib_reflection)
 
 namespace
 {
@@ -39,7 +39,7 @@ struct Pixel
 
 int main()
 {
-#if defined(__cpp_impl_reflection)
+#if defined(__cpp_impl_reflection) && defined(__cpp_lib_reflection)
     const Pixel p =
     {
         .x = 3,

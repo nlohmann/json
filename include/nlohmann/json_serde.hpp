@@ -161,11 +161,34 @@ consteval bool has_annotation()
     return false;
 }
 
+// How many [[=nlohmann::rename(...)]] annotations the reflected entity carries.
+// More than one is ambiguous: the member would have two candidate JSON keys.
+template<std::meta::info Mem>
+JSON_HEDLEY_WARN_UNUSED_RESULT
+consteval std::size_t rename_annotation_count()
+{
+    std::size_t count = 0;
+    template for (constexpr std::meta::info a : std::define_static_array(std::meta::annotations_of(Mem)))
+    {
+        constexpr std::meta::info t = annotation_type(a);
+        if constexpr (std::meta::has_template_arguments(t) && std::meta::template_of(t) == ^^rename)
+        {
+            ++count;
+        }
+    }
+    return count;
+}
+
 // The renamed string if [[=nlohmann::rename(...)]] is present, otherwise the member's own identifier.
 template<std::meta::info Mem>
 JSON_HEDLEY_WARN_UNUSED_RESULT
 consteval std::string_view member_key()
 {
+    // Two rename annotations on one member would make the first silently win.
+    // Reject that: the author must pick a single key.
+    static_assert(rename_annotation_count<Mem>() <= 1,
+                  "a data member carries more than one [[=nlohmann::rename(...)]] "
+                  "annotation; keep at most one so its JSON key is unambiguous");
     template for (constexpr std::meta::info a : std::define_static_array(std::meta::annotations_of(Mem)))
     {
         constexpr std::meta::info t = annotation_type(a);
@@ -202,6 +225,20 @@ consteval std::meta::access_context serde_access()
     }
 }
 
+// Whether T declares any (direct) base classes. nonstatic_data_members_of does
+// not report inherited members, so a serde struct with a base would silently
+// drop the base's data. The core rejects such a type rather than lose it; base
+// class support can be added later without changing the output of existing code.
+template<typename T>
+JSON_HEDLEY_WARN_UNUSED_RESULT
+consteval bool has_base_classes()
+{
+    return !std::meta::bases_of(^^T, std::meta::access_context::unchecked()).empty();
+}
+
+template<typename T>
+inline constexpr bool has_no_base_classes = !has_base_classes<T>();
+
 template<typename T, typename = void>
 struct is_iterable_leaf : std::false_type {};
 template<typename T>
@@ -225,6 +262,17 @@ inline constexpr bool is_serde_struct =
 // Whether a type the serde core should map member-by-member via reflection.
 template<typename T>
 concept serde_struct = is_serde_struct<T>;
+
+// Whether the adl_serializer reflection fallback should claim T. It is the
+// structural serde_struct test plus the rejections the fallback must enforce as
+// a constraint (not merely a static_assert): a type that fails here stays
+// non-constructible from/to json, so implicit conversion does not silently pick
+// the reflection path. Base classes are rejected because their inherited data
+// members are not reflected and would be dropped.
+template<typename T>
+concept serde_fallback_struct =
+    is_serde_struct<T>
+    && has_no_base_classes<std::remove_cvref_t<T>>;
 
 // Whether the user supplied an ADL to_json for T (as a hand-written overload
 // or a NLOHMANN_DEFINE_TYPE_* expansion), in which case the reflection fallback
@@ -346,6 +394,10 @@ inline constexpr bool has_no_serde_key_collision = !first_duplicate_serde_key<T,
 template<bool AllowPrivate = false, typename BasicJsonType, typename T>
 void serialize_struct(BasicJsonType& j, const T& obj)
 {
+    static_assert(has_no_base_classes<T>,
+                  "serde cannot serialize a type with base classes: inherited data "
+                  "members are not reflected and would be dropped silently; flatten "
+                  "the hierarchy or convert it with a hand-written to_json");
     static_assert(has_no_serde_key_collision<T, AllowPrivate>,
                   "a [[=nlohmann::flatten]] member collides with another JSON key; "
                   "rename one of them so every key in the flattened object is unique");
@@ -417,6 +469,10 @@ void deserialize_member(const BasicJsonType& n, Mem& out, std::string_view key)
 template<bool AllowPrivate, typename T, typename BasicJsonType>
 void deserialize_struct(const BasicJsonType& j, T& out)
 {
+    static_assert(has_no_base_classes<T>,
+                  "serde cannot deserialize a type with base classes: inherited data "
+                  "members are not reflected and would be left default-initialized; "
+                  "flatten the hierarchy or convert it with a hand-written from_json");
     static_assert(has_no_serde_key_collision<T, AllowPrivate>,
                   "a [[=nlohmann::flatten]] member collides with another JSON key; "
                   "rename one of them so every key in the flattened object is unique");

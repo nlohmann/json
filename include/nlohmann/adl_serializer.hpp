@@ -39,7 +39,7 @@ struct adl_serializer
 #if JSON_HAS_REFLECTION
     /// @brief reflection fallback: map a JSON object into a serde struct that
     /// has no hand-written from_json and no NLOHMANN_DEFINE_TYPE_* macro
-    template<typename BasicJsonType, detail::serde::serde_struct TargetType = ValueType>
+    template<typename BasicJsonType, detail::serde::serde_fallback_struct TargetType = ValueType>
     requires (!detail::serde::has_adl_from_json<BasicJsonType, TargetType>)
     static void from_json(const BasicJsonType& j, TargetType& val)
     {
@@ -70,7 +70,7 @@ struct adl_serializer
 #if JSON_HAS_REFLECTION
     /// @brief reflection fallback: map a serde struct that has no hand-written
     /// to_json and no NLOHMANN_DEFINE_TYPE_* macro into a JSON object
-    template<typename BasicJsonType, detail::serde::serde_struct TargetType = ValueType>
+    template<typename BasicJsonType, detail::serde::serde_fallback_struct TargetType = ValueType>
     requires (!detail::serde::has_adl_to_json<BasicJsonType, TargetType>)
     static void to_json(BasicJsonType& j, const TargetType& val)
     {

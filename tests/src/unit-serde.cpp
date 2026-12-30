@@ -111,6 +111,59 @@ static_assert(nlohmann::detail::serde::first_duplicate_serde_key<EmptyKeyCollidi
 static_assert(nlohmann::detail::serde::has_no_serde_key_collision<EmptyKeyUniqueDocument>,
               "a single empty key is not a collision");
 
+// --- base classes are rejected (inherited members are not reflected) ---------
+// A plain struct with no base, used as a positive control.
+struct NoBase
+{
+    int id = 1;
+};
+
+struct BaseOfDerived
+{
+    int id = 1;
+};
+
+// Inherits a data member that nonstatic_data_members_of does not report.
+struct Derived : BaseOfDerived
+{
+    int extra = 2;
+};
+
+static_assert(nlohmann::detail::serde::has_no_base_classes<NoBase>,
+              "a struct without base classes must not be flagged as having one");
+static_assert(!nlohmann::detail::serde::has_no_base_classes<Derived>,
+              "a struct that inherits from a base must be flagged, since inherited "
+              "members are not reflected and would be dropped");
+
+// The adl fallback concept must reject a base-class type so that implicit
+// conversion does not silently pick the reflection path and lose the base data,
+// while still claiming an ordinary baseless struct.
+static_assert(nlohmann::detail::serde::serde_fallback_struct<NoBase>,
+              "a baseless serde struct must be claimed by the reflection fallback");
+static_assert(!nlohmann::detail::serde::serde_fallback_struct<Derived>,
+              "a type with a base class must not be claimed by the reflection fallback");
+
+// --- a member may carry at most one rename annotation ------------------------
+struct SingleRename
+{
+    [[ = nlohmann::rename("id")]] int value = 0;
+};
+
+struct DoubleRename
+{
+    [[ = nlohmann::rename("first")]] [[ = nlohmann::rename("second")]] int value = 0;
+};
+
+// member_key() over the single-rename member is well-formed and yields the key;
+// counting the annotations is what the static_assert inside member_key() guards.
+static_assert(nlohmann::detail::serde::rename_annotation_count <
+              ^^SingleRename::value > () == 1,
+              "one rename annotation should be counted as one");
+static_assert(nlohmann::detail::serde::rename_annotation_count <
+              ^^DoubleRename::value > () == 2,
+              "two rename annotations should be counted as two so member_key() "
+              "can reject the ambiguous member");
+
 class [[ = nlohmann::reflectable]] Account
 {
   private:
@@ -289,6 +342,16 @@ TEST_CASE("reflection serde")
         const Stranger back = j.deserialize<Stranger>(nlohmann::allow_private);
         CHECK(back.name() == "Mamizou Futatsuiwa");
         CHECK(back.level() == 7);
+    }
+
+    SECTION("a baseless struct still serializes after the base-class guard")
+    {
+        // positive control: the base-class rejection must not disturb an
+        // ordinary struct with no base
+        const NoBase n {.id = 42};
+        const json j = json::serialize(n);
+        CHECK(j.at("id") == 42);
+        CHECK(j.deserialize<NoBase>().id == 42);
     }
 
     SECTION("unknown enumerator name throws deserialization_error")

@@ -191,8 +191,13 @@
 // and basic_json::deserialize can map arbitrary structs/classes to and from JSON
 // without the NLOHMANN_DEFINE_TYPE_* macros. As of this writing only GCC 16
 // supports reflection.
+//
+// The serde layer needs both the language facility (__cpp_impl_reflection, which
+// gates the ^^ and [: :] operators and splices) and the <meta> standard library
+// header (__cpp_lib_reflection, which provides std::meta). A toolchain can ship
+// the former without the latter, so require both before claiming support.
 #ifndef JSON_HAS_REFLECTION
-    #if defined(__cpp_impl_reflection)
+    #if defined(__cpp_impl_reflection) && defined(__cpp_lib_reflection)
         #define JSON_HAS_REFLECTION 1
     #else
         #define JSON_HAS_REFLECTION 0
