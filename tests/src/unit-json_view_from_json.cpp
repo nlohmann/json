@@ -344,6 +344,15 @@ TEST_CASE("json_view from_json")
         CHECK(v["object"].get<std::map<std::string, json_view>>().at("a").get<int>() == 2);
     }
 
+    SECTION("std types: a map of another basic_json specialization")
+    {
+        const ordered_json_document o = ordered_json_document::parse(R"({"b": 1, "a": [2, {"d": 3, "c": 4}]})");
+        const auto members = o.root().get<std::map<std::string, json>>();
+        CHECK(members.size() == 2);
+        CHECK(members.at("b") == json(1));
+        CHECK(members.at("a").dump() == R"([2,{"c":4,"d":3}])");
+    }
+
     SECTION("std types: duplicate keys keep the last value, as from the materialized value")
     {
         const json_document d = json_document::parse(R"({"a": 1, "b": 2, "a": 3})");
