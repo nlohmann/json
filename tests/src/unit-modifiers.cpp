@@ -1327,7 +1327,7 @@ TEST_CASE("insert() of one element at every position of arrays with and without 
                 {
                     json::array_t expected(elements.begin(), elements.begin() + static_cast<std::ptrdiff_t>(size));
                     expected.insert(expected.begin() + static_cast<std::ptrdiff_t>(pos), value);
-                    if (j.size() != size + 1 || result - j.cbegin() != offset || !std::equal(expected.begin(), expected.end(), j.begin()))
+                    if (result - j.cbegin() != offset || j.get_ref<const json::array_t&>() != expected)
                     {
                         mismatches += std::to_string(pos) + "/" + std::to_string(size) + "+" + std::to_string(room) + " ";
                     }
