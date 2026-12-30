@@ -1199,7 +1199,12 @@ TEST_CASE("parse() of repeated keys survives a failing allocation at every point
     SECTION("ordered_json")
     {
         sweep_parse_of_repeated_keys<sweep_ordered_json>(0);
+        // With iterator debugging (MSVC STL debug builds, also used by clang-cl),
+        // ordered_map cannot survive this when it grows: it creates a vector,
+        // whose noexcept constructor allocates a debug proxy (see below).
+#if !(defined(_ITERATOR_DEBUG_LEVEL) && _ITERATOR_DEBUG_LEVEL > 0)
         sweep_parse_of_repeated_keys<sweep_ordered_json>(70);
+#endif
     }
 }
 
