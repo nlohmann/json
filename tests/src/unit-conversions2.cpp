@@ -553,7 +553,10 @@ TEST_CASE("pairs, tuples and maps from arrays that are too short, unsorted, or r
     CHECK(json({1, "a", 2}).get<pair_t>() == pair_t(1, "a"));
     CHECK((json({1, "a", 2}).get<std::tuple<int, std::string>>() == std::make_tuple(1, std::string("a"))));
 #if !defined(JSON_NOEXCEPTION) && !JSON_DIAGNOSTICS && !JSON_DIAGNOSTIC_POSITIONS
+    // GCC 4.8 evaluates a braced-init-list right to left (see the test for std::tuple below)
+#if !defined(__GNUC__) || defined(__clang__) || __GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9)
     CHECK_THROWS_WITH_AS(json::array().get<pair_t>(), "[json.exception.out_of_range.401] array index 0 is out of range", json::out_of_range&);
+#endif
     CHECK_THROWS_WITH_AS(json({1}).get<pair_t>(), "[json.exception.out_of_range.401] array index 1 is out of range", json::out_of_range&);
     CHECK_THROWS_WITH_AS(json({1}).get<std::vector<pair_t>>(), "[json.exception.type_error.302] type must be array, but is number", json::type_error&);
     CHECK_THROWS_WITH_AS((json({1, "a"}).get<std::tuple<int, std::string, int>>()), "[json.exception.out_of_range.401] array index 2 is out of range", json::out_of_range&);
@@ -1065,7 +1068,7 @@ TEST_CASE("std::tuple elements are converted in order")
 #endif
 
 // JSON_HAS_CPP_20 (do not remove; see note at top of file)
-#if JSON_HAS_RANGES
+#if JSON_HAS_RANGE_VIEW_CONVERSION
 TEST_CASE("arrays from views with and without a known size")
 {
     const std::vector<int> numbers = {1, 2, 3, 4, 5, 6, 7};

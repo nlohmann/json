@@ -5732,7 +5732,7 @@ public:
             }
             set_parent_at(position->second);
         }
-        else
+        else // NOLINT(readability/braces)
 #endif
         {
             // operator[] repairs the other members if the object type moves
