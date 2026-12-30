@@ -101,10 +101,10 @@ was called:
 ## Recipe: rejecting duplicate object keys
 
 The JSON specification leaves the handling of objects with repeated keys up to the implementation. As described in
-[`object_t`](../../api/basic_json/object_t.md#behavior), it is unspecified which value for a repeated key ends up in
-the resulting `#!c json` value — once parsing has produced that value, the duplicate is already gone, because object
+[`object_t`](../../api/basic_json/object_t.md#behavior), the last value for a repeated key currently ends up in the
+resulting `#!c json` value — once parsing has produced that value, the duplicate is already gone, because object
 storage maps each key to a single value. If duplicate keys should instead be treated as an error, a parser callback
-can detect them while the object is still being read, before that ambiguity ever applies.
+can detect them while the object is still being read.
 
 ??? example "Example: reject duplicate object keys"
 
