@@ -545,6 +545,72 @@ TEST_CASE("contiguous parser")
         CHECK_FALSE(narrow_json::accept("34028236e31"));
     }
 
+    SECTION("adjacent escapes")
+    {
+        // runs of escapes that directly follow one another (decoded without
+        // scanning for a run in between), after a prefix of 0 to 69 bytes so
+        // that they start at every offset of a vector, checked against the
+        // text they encode: in the contiguous parser, in the lexer's bulk path
+        // (comments allowed) and in its byte path (std::list iterators)
+        struct piece
+        {
+            const char* escaped;
+            const char* decoded;
+        };
+        const piece pieces[] = // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+        {
+            {R"(\")", "\""}, {R"(\\)", "\\"}, {R"(\/)", "/"}, {R"(\b)", "\b"}, {R"(\f)", "\f"},
+            {R"(\n)", "\n"}, {R"(\r)", "\r"}, {R"(\t)", "\t"}, {R"(\u0041)", "A"}, {R"(\u00e9)", "\xC3\xA9"},
+            {R"(\ud83d\ude00)", "\xF0\x9F\x98\x80"}, {"a", "a"},
+        };
+        std::mt19937 rng(20261210u); // NOLINT(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed): reproducible
+        for (int round = 0; round < 700; ++round)
+        {
+            const std::string prefix(static_cast<std::size_t>(round % 70), 'x');
+            std::string text = "[" + std::string(1, '"') + prefix;
+            std::string expected = prefix;
+            const std::size_t count = 1 + (rng() % 40);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                // mostly simple escapes, now and then a plain character between them
+                std::size_t pick = rng() % 32;
+                if (pick >= 30)
+                {
+                    pick = 11; // the plain character
+                }
+                else if (pick >= 11)
+                {
+                    pick %= 8; // one of the simple escapes
+                }
+                const piece& pc = pieces[pick];
+                text += pc.escaped;
+                expected += pc.decoded;
+            }
+            CAPTURE(text)
+            const std::string valid = text + std::string(1, '"') + "]";
+            const std::list<char> bytes(valid.begin(), valid.end());
+            CHECK(json::parse(valid, nullptr, false) == json::array({expected}));
+            CHECK(json::parse(valid, nullptr, false, true) == json::array({expected}));
+            CHECK(json::parse(bytes.begin(), bytes.end(), nullptr, false) == json::array({expected}));
+            CHECK(json::accept(valid));
+            CHECK(json::accept(valid, true));
+
+            // an invalid escape, a truncated \u escape, a lone backslash at
+            // the end, or a raw tab (a control character) right after the run
+            for (const char* tail :
+                    {
+                        R"(\q")", R"(\u12")", "\\", "\t\"]"
+                    })
+            {
+                const std::string invalid = text + tail;
+                CAPTURE(invalid)
+                check_same<json>(invalid);
+                CHECK(json::parse(invalid, nullptr, false, true).is_discarded());
+                CHECK(!json::accept(invalid, true));
+            }
+        }
+    }
+
     SECTION("callbacks, comments and trailing commas take the default parser")
     {
         // (the results are those of the options; the contiguous parser does not support them)

@@ -15,7 +15,10 @@ using nlohmann::ordered_json;
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 TEST_CASE("ordered_json")
@@ -247,8 +250,8 @@ TEST_CASE("regression test for issue #5673 - ordered_json::emplace with a non-rv
 namespace
 {
 // the sizes around which the DOM parser changes how it stores the elements of
-// an array (16) and the members of an object in a vector (32, and 64 for the
-// key index)
+// an array (16) and the members of an object in a vector (64, which is also
+// where the key index starts)
 const std::array<std::size_t, 17> container_sizes = {{0, 1, 2, 3, 15, 16, 17, 18, 31, 32, 33, 34, 63, 64, 65, 66, 200}};
 
 template<typename Json>
@@ -577,6 +580,108 @@ TEST_CASE("object_key_index")
     }
 }
 
+TEST_CASE("ordered_json from binary formats with many keys")
+{
+    // more keys than key_index_threshold (64) of the DOM parser
+    ordered_json j = ordered_json::object();
+    for (int i = 0; i < 200; ++i)
+    {
+        j["k" + std::to_string(199 - i)] = i;
+    }
+    CHECK(ordered_json::from_cbor(ordered_json::to_cbor(j)) == j);
+    CHECK(ordered_json::from_msgpack(ordered_json::to_msgpack(j)) == j);
+    CHECK(ordered_json::from_ubjson(ordered_json::to_ubjson(j)) == j);
+    CHECK(ordered_json::from_bjdata(ordered_json::to_bjdata(j)) == j);
+    CHECK(ordered_json::from_bson(ordered_json::to_bson(j)) == j);
+    CHECK(ordered_json::from_bon8(ordered_json::to_bon8(j)) == j);
+    CHECK(ordered_json::from_cbor(ordered_json::to_cbor(j)).begin().key() == "k199");
+
+    // a map of 66 entries whose last key repeats the first
+    std::vector<std::uint8_t> cbor = {0xB8, 66};
+    for (int i = 0; i < 66; ++i)
+    {
+        const std::string key = "k" + std::to_string(i == 65 ? 0 : i);
+        cbor.push_back(static_cast<std::uint8_t>(0x60 + key.size()));
+        cbor.insert(cbor.end(), key.begin(), key.end());
+        cbor.push_back(static_cast<std::uint8_t>(i < 24 ? i : 0x17));
+    }
+    const ordered_json r = ordered_json::from_cbor(cbor);
+    CHECK(r.size() == 65);
+    CHECK(r.begin().key() == "k0");
+    CHECK(r["k0"] == 23);
+
+    // a large object nested in a large object: every open object gets its own
+    // key index, which is released when the object is closed
+    ordered_json nested = ordered_json::object();
+    for (int i = 0; i < 150; ++i)
+    {
+        ordered_json member = i + 1;
+        if (i == 10 || i == 120)
+        {
+            member = ordered_json::object();
+            for (int k = 0; k < 120; ++k)
+            {
+                member["i" + std::to_string(k)] = k;
+            }
+        }
+        nested["k" + std::to_string(i)] = member;
+    }
+    CHECK(ordered_json::from_cbor(ordered_json::to_cbor(nested)) == nested);
+    CHECK(ordered_json::from_msgpack(ordered_json::to_msgpack(nested)) == nested);
+    CHECK(ordered_json::from_ubjson(ordered_json::to_ubjson(nested)) == nested);
+    CHECK(ordered_json::from_bjdata(ordered_json::to_bjdata(nested)) == nested);
+    CHECK(ordered_json::from_bson(ordered_json::to_bson(nested)) == nested);
+    CHECK(ordered_json::from_bon8(ordered_json::to_bon8(nested)) == nested);
+
+    // an indefinite-length map (0xBF) with more than 64 keys, one repeated
+    std::vector<std::uint8_t> indefinite_cbor = {0xBF};
+    ordered_json expected = ordered_json::object();
+    for (int i = 0; i < 90; ++i)
+    {
+        const std::string key = "k" + std::to_string(i == 80 ? 0 : i);
+        indefinite_cbor.push_back(static_cast<std::uint8_t>(0x60 + key.size()));
+        indefinite_cbor.insert(indefinite_cbor.end(), key.begin(), key.end());
+        if (i < 24)
+        {
+            indefinite_cbor.push_back(static_cast<std::uint8_t>(i));
+        }
+        else
+        {
+            indefinite_cbor.push_back(0x18);
+            indefinite_cbor.push_back(static_cast<std::uint8_t>(i));
+        }
+        expected[key] = i;
+    }
+    indefinite_cbor.push_back(0xFF);
+    CHECK(ordered_json::from_cbor(indefinite_cbor) == expected);
+    CHECK(ordered_json::from_cbor(indefinite_cbor).size() == 89);
+
+    // a non-optimized UBJSON object (no $/# count and type) with more than 64
+    // keys, one repeated
+    std::vector<std::uint8_t> ubjson = {'{'};
+    ordered_json expected_ubjson = ordered_json::object();
+    for (int i = 0; i < 90; ++i)
+    {
+        const std::string key = "k" + std::to_string(i == 80 ? 0 : i);
+        ubjson.push_back('i');
+        ubjson.push_back(static_cast<std::uint8_t>(key.size()));
+        ubjson.insert(ubjson.end(), key.begin(), key.end());
+        ubjson.push_back('i');
+        ubjson.push_back(static_cast<std::uint8_t>(i));
+        expected_ubjson[key] = i;
+    }
+    ubjson.push_back('}');
+    CHECK(ordered_json::from_ubjson(ubjson) == expected_ubjson);
+
+    // the binary readers use the same DOM parser for all object types; it
+    // carries a key index only for objects kept in a vector
+    using cbor_adapter = decltype(nlohmann::detail::input_adapter(cbor));
+    static_assert(nlohmann::detail::json_sax_dom_binary_parser<ordered_json, cbor_adapter>::uses_key_index(),
+                  "ordered_json objects get a key index");
+    static_assert(!nlohmann::detail::json_sax_dom_binary_parser<json, cbor_adapter>::uses_key_index(),
+                  "json keeps the plain binary parser");
+}
+
 TEST_CASE("JSON pointers on ordered_json")
 {
     using pointer = ordered_json::json_pointer;
@@ -587,9 +692,40 @@ TEST_CASE("JSON pointers on ordered_json")
 
         j[pointer("/a")] = 3;
         j[pointer("/x/b")] = 4;
+        j[pointer("/x/nested/leaf")] = 5;
+        j[pointer("/deep/0/val")] = 6;
 
-        CHECK(j == ordered_json({{"z", 1}, {"x", {{"y", 2}, {"b", 4}}}, {"a", 3}}));
-        CHECK(j.dump() == R"({"z":1,"x":{"y":2,"b":4},"a":3})");
+        CHECK(j == ordered_json({{"z", 1}, {"x", {{"y", 2}, {"b", 4}, {"nested", {{"leaf", 5}}}}}, {"a", 3}, {"deep", {{{"val", 6}}}}}));
+        CHECK(j.dump() == R"({"z":1,"x":{"y":2,"b":4,"nested":{"leaf":5}},"a":3,"deep":[{"val":6}]})");
+
+        // pointer write into an existing nested object preserves existing members and avoids duplicates
+        ordered_json k = {{"a", {{"existing", 1}}}};
+        k[pointer("/a/existing")] = 99;
+        CHECK(k["a"].size() == 1);
+        CHECK(k.dump() == R"({"a":{"existing":99}})");
+        k[pointer("/a/new_leaf")] = 2;
+        CHECK(k["a"].size() == 2);
+        CHECK(k.dump() == R"({"a":{"existing":99,"new_leaf":2}})");
+        k[pointer("/a/new_branch/leaf")] = 3;
+        CHECK(k["a"].size() == 3);
+        CHECK(k.dump() == R"({"a":{"existing":99,"new_leaf":2,"new_branch":{"leaf":3}}})");
+
+        // growth & rollback preserve existing keys and parent links (JSON_DIAGNOSTICS)
+        for (int i = 0; i < 32; ++i)
+        {
+            j[pointer("/k" + std::to_string(i))] = i;
+        }
+        CHECK(j.at(pointer("/k31")) == 31);
+#if JSON_DIAGNOSTICS
+        CHECK_THROWS_WITH_AS(j.find("k0")->get<std::string>(),
+                             "[json.exception.type_error.302] (/k0) type must be string, but is number",
+                             ordered_json::type_error&);
+        CHECK_THROWS_WITH_AS(j.find("k31")->get<std::string>(),
+                             "[json.exception.type_error.302] (/k31) type must be string, but is number",
+                             ordered_json::type_error&);
+#endif
+        CHECK_THROWS_AS(j[pointer("/rollback_key/9999999999999999999999")] = 7, ordered_json::out_of_range&);
+        CHECK_FALSE(j.contains("rollback_key"));
     }
 
     SECTION("unflatten of a flattened object whose keys are not sorted")
@@ -600,5 +736,155 @@ TEST_CASE("JSON pointers on ordered_json")
 
         CHECK(flat.unflatten() == expected);
         CHECK(expected.flatten().unflatten() == expected);
+
+        // existing shared object prefix and capacity growth keep order and diagnostics intact
+        ordered_json flat_obj = ordered_json::object();
+        for (int i = 0; i < 32; ++i)
+        {
+            flat_obj["/shared/member_" + std::to_string(i)] = i;
+        }
+        const ordered_json unflattened = flat_obj.unflatten();
+        CHECK(unflattened.at("shared").size() == 32);
+        CHECK(unflattened.at("shared").at("member_0") == 0);
+        CHECK(unflattened.at("shared").at("member_31") == 31);
+#if JSON_DIAGNOSTICS
+        CHECK_THROWS_WITH_AS(unflattened.find("shared")->find("member_0")->get<std::string>(),
+                             "[json.exception.type_error.302] (/shared/member_0) type must be string, but is number",
+                             ordered_json::type_error&);
+        CHECK_THROWS_WITH_AS(unflattened.find("shared")->find("member_31")->get<std::string>(),
+                             "[json.exception.type_error.302] (/shared/member_31) type must be string, but is number",
+                             ordered_json::type_error&);
+#endif
+    }
+}
+
+namespace
+{
+// counts of calls the JSON pointer functions make into counting_map
+struct counting_map_calls
+{
+    // emplace() on an object that is not empty, which searches its members
+    static std::size_t searching_emplace;
+    // find() on an object
+    static std::size_t find;
+
+    static void reset()
+    {
+        searching_emplace = 0;
+        find = 0;
+    }
+};
+
+std::size_t counting_map_calls::searching_emplace = 0;
+std::size_t counting_map_calls::find = 0;
+
+// an ordered_map that counts its searches; inserting a key known to be
+// missing must not search for it a second time (#6242). The output is the
+// same either way, so the number of searches is the only observable
+// difference.
+template<class Key, class T, class IgnoredLess = std::less<Key>,
+         class Allocator = std::allocator<std::pair<const Key, T>>>
+             struct counting_map : nlohmann::ordered_map<Key, T, IgnoredLess, Allocator>
+{
+    using base_type = nlohmann::ordered_map<Key, T, IgnoredLess, Allocator>;
+    using iterator = typename base_type::iterator;
+    using base_type::base_type;
+
+    template<typename... Args>
+    std::pair<iterator, bool> emplace(Args&& ... args)
+    {
+        if (!this->empty())
+        {
+            ++counting_map_calls::searching_emplace;
+        }
+        return base_type::emplace(std::forward<Args>(args)...);
+    }
+
+    template<typename... Args>
+    auto find(Args&& ... args) -> decltype(std::declval<base_type&>().find(std::forward<Args>(args)...))
+    {
+        ++counting_map_calls::find;
+        return base_type::find(std::forward<Args>(args)...);
+    }
+
+    template<typename... Args>
+    auto find(Args&& ... args) const -> decltype(std::declval<const base_type&>().find(std::forward<Args>(args)...))
+    {
+        ++counting_map_calls::find;
+        return base_type::find(std::forward<Args>(args)...);
+    }
+};
+
+using counting_json = nlohmann::basic_json<counting_map>;
+} // namespace
+
+TEST_CASE("JSON pointers insert missing keys into ordered_map without searching twice")
+{
+    using pointer = counting_json::json_pointer;
+
+    SECTION("operator[] with one reference token")
+    {
+        counting_json j = {{"z", 1}, {"x", 2}};
+        counting_map_calls::reset();
+        for (int i = 0; i < 32; ++i)
+        {
+            j[pointer("/k" + std::to_string(i))] = i;
+        }
+        // one search per key, in get_unchecked
+        CHECK(counting_map_calls::find == 32);
+        CHECK(counting_map_calls::searching_emplace == 0);
+        CHECK(j.size() == 34);
+        CHECK(j.items().begin().key() == "z");
+        CHECK(j.at("k31") == 31);
+    }
+
+    SECTION("operator[] with more than one reference token")
+    {
+        counting_json j = {{"z", 1}};
+        counting_map_calls::reset();
+        for (int i = 0; i < 32; ++i)
+        {
+            j[pointer("/b" + std::to_string(i) + "/leaf/x")] = i;
+        }
+        // one search per key, in get_unchecked; the objects below are new
+        CHECK(counting_map_calls::find == 32);
+        CHECK(counting_map_calls::searching_emplace == 0);
+        CHECK(j.size() == 33);
+        CHECK(j.dump().find(R"("b31":{"leaf":{"x":31}})") != std::string::npos);
+    }
+
+    SECTION("operator[] with more than one reference token into a non-empty nested object")
+    {
+        counting_json j = {{"z", 1}, {"a", {{"p", 1}}}};
+        counting_map_calls::reset();
+        for (int i = 0; i < 32; ++i)
+        {
+            j[pointer("/a/k" + std::to_string(i) + "/x")] = i;
+        }
+        // two searches per key in get_unchecked: "a" in the root, the key in "a"
+        CHECK(counting_map_calls::find == 64);
+        CHECK(counting_map_calls::searching_emplace == 0);
+        CHECK(j["a"].size() == 33);
+        CHECK(j["a"].items().begin().key() == "p");
+        CHECK(j.dump().find(R"("k31":{"x":31})") != std::string::npos);
+    }
+
+    SECTION("unflatten")
+    {
+        counting_json flat = counting_json::object();
+        counting_json expected = counting_json::object();
+        for (int i = 0; i < 32; ++i)
+        {
+            flat["/container/k" + std::to_string(i)] = i;
+            expected["container"]["k" + std::to_string(i)] = i;
+        }
+        counting_map_calls::reset();
+        const counting_json unflattened = flat.unflatten();
+        // the first key creates both objects; each later key is searched
+        // once in "container", which unflatten remembers from the previous key
+        CHECK(counting_map_calls::find == 31);
+        CHECK(counting_map_calls::searching_emplace == 0);
+        CHECK(unflattened == expected);
+        CHECK(unflattened.dump() == expected.dump());
     }
 }

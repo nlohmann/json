@@ -17,7 +17,9 @@
 //
 // Documents: twitter (the statuses with their users and hashtags), citm_catalog
 // (the performances with their seat categories), and a synthetic document of
-// 20,000 nested records.
+// 20,000 nested records, three times: with the members of every object in the
+// declared order, reversed, and shuffled. Mappers that expect the declared order
+// can slow down a lot when it differs; these rows show whether from_json does.
 //
 // Build: see README.md (same flags as bench_view.cpp).
 #include <nlohmann/json_view.hpp>
@@ -171,21 +173,72 @@ struct document
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(document, records)
 
-std::string make_text(std::size_t n)
+// the order in which make_text writes the members of every object: the order
+// of the NLOHMANN_DEFINE_TYPE_* declaration, its reverse, or a fixed
+// pseudo-random order per object (the same on every platform)
+enum class key_order { declared, reversed, shuffled };
+
+std::uint64_t next_random(std::uint64_t& state)
 {
+    // xorshift64: std::shuffle is implementation-defined, this is not
+    state ^= state << 13U;
+    state ^= state >> 7U;
+    state ^= state << 17U;
+    return state;
+}
+
+void append_object(std::string& s, std::vector<std::string> members, key_order order, std::uint64_t& state)
+{
+    if (order == key_order::reversed)
+    {
+        std::reverse(members.begin(), members.end());
+    }
+    else if (order == key_order::shuffled)
+    {
+        for (std::size_t i = members.size(); i > 1; --i)
+        {
+            std::swap(members[i - 1], members[static_cast<std::size_t>(next_random(state) % i)]);
+        }
+    }
+    s += '{';
+    for (std::size_t i = 0; i < members.size(); ++i)
+    {
+        s += (i == 0 ? "" : ",");
+        s += members[i];
+    }
+    s += '}';
+}
+
+std::string make_text(std::size_t n, key_order order = key_order::declared)
+{
+    std::uint64_t state = 0x9E3779B97F4A7C15ULL;
     std::string s = "{\"records\":[";
     for (std::size_t i = 0; i < n; ++i)
     {
         const std::string id = std::to_string(i);
-        s += (i == 0 ? "" : ",");
-        s += "{\"id\":" + id + ",\"name\":\"record number " + id + "\",\"tags\":[\"alpha\",\"beta\",\"gamma\"],";
-        s += "\"pos\":{\"x\":" + id + ".25,\"y\":-" + id + ".5},\"children\":[";
+        std::string pos;
+        append_object(pos, {"\"x\":" + id + ".25", "\"y\":-" + id + ".5"}, order, state);
+        std::string children = "[";
         for (std::size_t k = 0; k < 3; ++k)
         {
-            s += (k == 0 ? "" : ",");
-            s += "{\"id\":" + std::to_string(i * 3 + k) + ",\"label\":\"child " + std::to_string(k) + "\",\"active\":" + (k % 2 == 0 ? "true" : "false") + "}";
+            children += (k == 0 ? "" : ",");
+            append_object(children,
+            {
+                "\"id\":" + std::to_string(i * 3 + k),
+                "\"label\":\"child " + std::to_string(k) + "\"",
+                std::string("\"active\":") + (k % 2 == 0 ? "true" : "false")
+            }, order, state);
         }
-        s += "]}";
+        children += ']';
+        s += (i == 0 ? "" : ",");
+        append_object(s,
+        {
+            "\"id\":" + id,
+            "\"name\":\"record number " + id + "\"",
+            "\"tags\":[\"alpha\",\"beta\",\"gamma\"]",
+            "\"pos\":" + pos,
+            "\"children\":" + children
+        }, order, state);
     }
     s += "]}";
     return s;
@@ -265,13 +318,18 @@ int main(int argc, char** argv)
     cases.push_back({"twitter", read_file(dir + "/nativejson-benchmark/twitter.json"), json(), {}});
     cases.push_back({"citm_catalog", read_file(dir + "/nativejson-benchmark/citm_catalog.json"), json(), {}});
     cases.push_back({"synthetic", synthetic::make_text(20000), json(), {}});
+    cases.push_back({"synthetic/reversed", synthetic::make_text(20000, synthetic::key_order::reversed), json(), {}});
+    cases.push_back({"synthetic/shuffled", synthetic::make_text(20000, synthetic::key_order::shuffled), json(), {}});
     for (auto& c : cases)
     {
         c.parsed = json::parse(c.text);
     }
     cases[0].engines = engines<twitter::document>(cases[0].text, cases[0].parsed);
     cases[1].engines = engines<citm::document>(cases[1].text, cases[1].parsed);
-    cases[2].engines = engines<synthetic::document>(cases[2].text, cases[2].parsed);
+    for (std::size_t i = 2; i < cases.size(); ++i)
+    {
+        cases[i].engines = engines<synthetic::document>(cases[i].text, cases[i].parsed);
+    }
 
     std::FILE* csv = std::fopen("bench_decode.csv", "w");
     if (csv == nullptr)
@@ -298,7 +356,7 @@ int main(int argc, char** argv)
                 best[k] = std::min(best[k], time_ns([&] { g_sink = c.engines[k].run(); }));
             }
         }
-        std::printf("%-13s %-7s %s", c.name.c_str(), "decode", ok ? "" : "[MISMATCH] ");
+        std::printf("%-18s %-7s %s", c.name.c_str(), "decode", ok ? "" : "[MISMATCH] ");
         for (std::size_t k = 0; k < c.engines.size(); ++k)
         {
             const double us = best[k] / 1000.0;

@@ -116,6 +116,11 @@ Map map_value(const View& v)
         throw_type_error(site_of(v), exception_id::type_mismatch, "type must be object, but is ", v.type_name());
     }
     Map r;
+    const auto size = v.size();
+    if (size != 0)
+    {
+        detail::reserve_if_possible(r, size, detail::priority_tag<1> {});
+    }
     for (auto it = v.begin(); it != v.end(); ++it)
     {
         const auto key = it.key();
@@ -137,7 +142,7 @@ struct is_non_bool_arithmetic : conjunction<std::is_arithmetic<T>, negation<std:
 /// the default values of value() other than C strings, which have their own
 /// overload (returning string_t)
 template<typename T>
-struct is_non_c_string_default : negation<std::is_same<typename std::decay<T>::type, const char*>> {};
+struct is_non_c_string_default : negation<is_c_string<typename std::decay<T>::type>> {};
 
 /// the integral types accepted as an array index by the edits of a document
 template<typename T>

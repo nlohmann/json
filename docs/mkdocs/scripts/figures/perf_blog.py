@@ -201,21 +201,21 @@ def digits():
 # ---------- overview: speedup per workload (Google Benchmark rows, 3.12.0 time / 3.13.0 time) ----------
 # (group, label, speedup), copied from the table "The short version"
 OVERVIEW = [
-    ("Parsing", "twitter.json", 3.49),
-    ("Parsing", "citm_catalog.json", 5.11),
-    ("Parsing", "canada.json", 4.08),
-    ("Parsing", "canada.json, indented", 7.41),
-    ("Parsing", "citm, ordered_json", 8.18),
-    ("Parsing", "twitter, std::ifstream", 2.46),
-    ("Parsing", "citm, FILE*", 14.94),
-    ("Parsing", "citm, accept()", 13.66),
-    ("Writing", "dump() twitter", 6.60),
-    ("Writing", "dump() canada", 2.90),
-    ("Writing", "dump(4) citm", 4.62),
-    ("Writing", "to_cbor() twitter", 4.41),
+    ("Parsing", "twitter.json", 3.74),
+    ("Parsing", "citm_catalog.json", 5.16),
+    ("Parsing", "canada.json", 4.05),
+    ("Parsing", "canada.json, indented", 7.46),
+    ("Parsing", "citm, ordered_json", 8.40),
+    ("Parsing", "twitter, std::ifstream", 2.44),
+    ("Parsing", "citm, FILE*", 14.76),
+    ("Parsing", "citm, accept()", 13.60),
+    ("Writing", "dump() twitter", 7.04),
+    ("Writing", "dump() canada", 3.03),
+    ("Writing", "dump(4) citm", 4.81),
+    ("Writing", "to_cbor() twitter", 4.44),
     ("Reading CBOR", "twitter, memory", 3.52),
-    ("Reading CBOR", "twitter, FILE*", 9.23),
-    ("Values", "diff() canada", 10.44),
+    ("Reading CBOR", "twitter, FILE*", 9.12),
+    ("Values", "diff() canada", 10.32),
     ("Values", "iterate canada", 1.96),
     ("Values", "copy + destroy citm", 1.11),
     ("Values", "== citm", 1.01),
@@ -313,10 +313,7 @@ TIMELINE = [
     ("from_cbor_twitter", "from_cbor() twitter", [(5233, "1"), (5501, "4"), (5185, "U"), (5746, "U"), (6028, "4")]),
     ("to_cbor_twitter", "to_cbor() twitter", [(5328, "4"), (5824, "6"), (5885, "6")]),
 ]
-# pull requests that were not merged yet when the timeline was measured: their step is the last point, the candidate
-# (develop with the open pull requests merged); drop a number here once its pull request is on develop
-PENDING = {6031}
-MONTHS = [("2025-04", "3.12.0"), ("2026-09", "Sep 2026"), ("2026-10", "Oct"), ("2026-11", "Nov")]
+MONTHS = [("2025-04", "3.12.0"), ("2026-09", "Sep 2026"), ("2026-10", "Oct"), ("2026-11", "Nov"), ("2026-12", "Dec")]
 
 
 def timeline():
@@ -362,8 +359,6 @@ def timeline():
         groups = []
         for pr, lab in labels:
             i = next((k for k, r in enumerate(rows) if r["pr"] == str(pr)), None)
-            if i is None and pr in PENDING and rows[-1]["commit"] == "candidate":
-                i = n - 1
             assert i is not None, "no commit of #%d in the timeline" % pr
             if groups and X(i) - X(groups[-1][-1][1]) < 6:
                 groups[-1].append((pr, i, lab))
@@ -402,15 +397,15 @@ def timeline():
 # ---------- cliffs: 3.12.0 and 3.13.0 times on a log axis ----------
 # (operation, 3.12.0 ms, 3.13.0 ms), copied from the table in "Fix the algorithm first"
 CLIFFS = [
-    ("diff() 64k numbers vs []", 4237, 10.8),
-    ("diff() 20k objects vs half", 122, 4.13),
-    ("parse() callback, 32k objects", 1398, 12.1),
-    ("operator< nested 24 deep", 64.4, 0.002),
-    ("operator< citm, 10x", 284, 3.94),
-    ("flatten() citm, ordered_json", 271, 1.45),
-    ("to_bson() 200 deep, 100x", 20.3, 0.352),
-    ("push_back() 100k, diagnostics", 1589, 5.32),
-    ("at(i) 10k, diagnostics", 45.9, 0.088),
+    ("diff() 64k numbers vs []", 4166, 11.1),
+    ("diff() 20k objects vs half", 132, 7.17),
+    ("parse() callback, 32k objects", 830, 7.95),
+    ("operator< nested 24 deep", 54.5, 0.004),
+    ("operator< citm, 10x", 268, 3.91),
+    ("flatten() citm, ordered_json", 257, 1.60),
+    ("to_bson() 200 deep, 100x", 19.9, 0.399),
+    ("push_back() 100k, diagnostics", 1525, 0.938),
+    ("at(i) 10k, diagnostics", 30.7, 0.0097),
 ]
 
 
@@ -505,17 +500,17 @@ def heldout():
 # CPU time of the compiler in ms, median of 5 interleaved rounds, C++20, M1 Max (the post's appendix G)
 # (3.12.0, 3.13.0, 3.13.0 with a precompiled header, 3.13.0 as a module)
 PRICE = [
-    ("Apple clang 21, -O0 (debug)", [("count_numbers", 830.8, 1131.1, 639.0, 790.3), ("server_config", 962.8, 1312.5, 774.2, 1036.5)]),
-    ("Apple clang 21, -O2", [("count_numbers", 1328.4, 1898.4, 1311.8, 1491.2), ("server_config", 1584.1, 2251.0, 1778.7, 1925.9)]),
-    ("GCC 16, -O0 (debug)", [("count_numbers", 1416.5, 2385.4, 1592.9, 1603.7), ("server_config", 1877.6, 2819.8, 2152.1, 2180.2)]),
-    ("GCC 16, -O2", [("count_numbers", 2159.0, 3464.5, 2765.0, 2739.8), ("server_config", 2877.9, 4388.2, 3722.4, 3773.8)]),
+    ("Apple clang 21, -O0 (debug)", [("count_numbers", 826.0, 1154.0, 603.0, 784.0), ("server_config", 941.0, 1276.0, 740.0, 948.0)]),
+    ("Apple clang 21, -O2", [("count_numbers", 1236.0, 1853.0, 1289.0, 1454.0), ("server_config", 1516.0, 2184.0, 1690.0, 1920.0)]),
+    ("GCC 16, -O0 (debug)", [("count_numbers", 1278.0, 2200.0, 1386.0, 1402.0), ("server_config", 1655.0, 2518.0, 1832.0, 1878.0)]),
+    ("GCC 16, -O2", [("count_numbers", 2108.0, 3419.0, 2654.0, 2620.0), ("server_config", 2775.0, 4302.0, 3583.0, 3677.0)]),
 ]
 PRICE_SERIES = [("3.13.0", "nj-charts-c2"), ("3.13.0, precompiled header", "nj-charts-c1"), ("3.13.0, module", "nj-charts-c3")]
 
 
 def price():
     W, L, R = 600, 150, 560
-    lo, hi = -50, 70
+    lo, hi = -50, 90
     X = lambda pct: L + (pct - lo) / (hi - lo) * (R - L)
     pct = lambda new, old: round((new / old - 1) * 100)
     lab = lambda p: (MINUS + "%d%%" % -p) if p < 0 else "+%d%%" % p

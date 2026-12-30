@@ -642,7 +642,7 @@ class binary_reader
                 continue;
             }
 
-            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("element list")))
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("element list", "element type or terminating 0x00 byte")))
             {
                 return false;
             }
@@ -701,7 +701,7 @@ class binary_reader
         while (true)
         {
             get();
-            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("cstring")))
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("cstring", "terminating 0x00 byte")))
             {
                 return false;
             }
@@ -813,6 +813,10 @@ class binary_reader
 
         if (JSON_HEDLEY_UNLIKELY(get() != 0x00))
         {
+            if (current == char_traits<char_type>::eof())
+            {
+                return report_eof("string", "terminating 0x00 byte");
+            }
             return last_byte_error(exception_id::unexpected_byte, "BSON string is not null-terminated", "string");
         }
 
@@ -1525,7 +1529,7 @@ class binary_reader
 
         while (true)
         {
-            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("string")))
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("string", "length specification (0x60-0x7B) or break marker (0xFF)")))
             {
                 return false;
             }
@@ -1590,7 +1594,7 @@ class binary_reader
 
     @param[in] tag_handler  how CBOR tags should be treated
 
-    @return whether the tags could be skipped (false on EOF in a tag argument)
+    @return whether the tags could be skipped (false on EOF in or after a tag)
 
     @pre @a current is the first byte of the key
     */
@@ -1614,6 +1618,11 @@ class binary_reader
                 }
             }
             get();
+            // a tag must be followed by a key, so a break marker is not expected
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("string", "length specification (0x60-0x7B) or indefinite string type (0x7F)")))
+            {
+                return false;
+            }
         }
         return true;
     }
@@ -1632,8 +1641,16 @@ class binary_reader
     */
     bool get_cbor_object_key(string_t& result)
     {
-        // EOF and major type 3 (text string) are left to get_cbor_string
-        if (current == char_traits<char_type>::eof() || (static_cast<unsigned int>(current) & 0xE0u) == 0x60u)
+        if (JSON_HEDLEY_UNLIKELY(current == char_traits<char_type>::eof()))
+        {
+            // a map of indefinite length could also have ended here
+            return report_eof("string", container_stack.back().remaining == npos
+                              ? "length specification (0x60-0x7B), indefinite string type (0x7F), or break marker (0xFF)"
+                              : "length specification (0x60-0x7B) or indefinite string type (0x7F)");
+        }
+
+        // major type 3 (text string) is left to get_cbor_string
+        if ((static_cast<unsigned int>(current) & 0xE0u) == 0x60u)
         {
             return get_cbor_string(result, "key");
         }
@@ -1784,7 +1801,7 @@ class binary_reader
 
         while (true)
         {
-            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("binary")))
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("binary", "length specification (0x40-0x5B) or break marker (0xFF)")))
             {
                 return false;
             }
@@ -2579,7 +2596,7 @@ class binary_reader
     */
     bool get_msgpack_string(string_t& result, const char* context = "string")
     {
-        if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("string")))
+        if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("string", "length specification (0xA0-0xBF, 0xD9-0xDB)")))
         {
             return false;
         }
@@ -3200,9 +3217,11 @@ class binary_reader
             get();
         }
 
-        if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("value")))
+        if (JSON_HEDLEY_UNLIKELY(current == char_traits<char_type>::eof()))
         {
-            return false;
+            // without get_char, the byte is the first one of a key in an
+            // object without a count, which could also have ended here
+            return report_eof("value", concat(expected_length_type(), get_char ? "" : " or '}'").c_str());
         }
 
         switch (current)
@@ -3391,10 +3410,12 @@ class binary_reader
                               otherwise 0; used to emit the "_ArrayType_" annotation key
                               before "_ArraySize_" if a dimension vector turns out to
                               describe an ndarray
+    @param[in] in_object      whether the size belongs to a BJData object, which does not
+                              support ND-array dimension vectors
 
     @return whether size determination completed
     */
-    bool get_ubjson_size_value(std::size_t& result, bool& is_ndarray, char_int_type prefix = 0, char_int_type ndarray_dtype = 0)
+    bool get_ubjson_size_value(std::size_t& result, bool& is_ndarray, char_int_type prefix = 0, char_int_type ndarray_dtype = 0, bool in_object = false)
     {
         if (prefix == 0)
         {
@@ -3483,6 +3504,10 @@ class binary_reader
                 {
                     return last_byte_error(exception_id::invalid_string_or_size, "ndarray dimensional vector is not allowed", "size");
                 }
+                if (in_object)
+                {
+                    return last_byte_error(exception_id::unexpected_byte, "BJData object does not support ND-array size in optimized format", "object");
+                }
                 std::vector<size_t> dim;
                 if (JSON_HEDLEY_UNLIKELY(!get_ubjson_ndarray_size(dim)))
                 {
@@ -3504,33 +3529,11 @@ class binary_reader
                         }
                     }
 
-                    if (JSON_HEDLEY_UNLIKELY(!sax->start_object(3)))
+                    if (ndarray_dtype == 0)
                     {
-                        return false;
+                        return last_byte_error(exception_id::unexpected_byte, "ndarray requires both type and size", "size");
                     }
 
-                    // the element type precedes the dimension vector (see get_ubjson_size_type)
-                    // and is passed down as ndarray_dtype; emit it here so the annotation keys
-                    // follow the documented _ArrayType_, _ArraySize_, _ArrayData_ order
-                    if (ndarray_dtype != 0)
-                    {
-                        // every optimized type marker is_valid_optimized_type() accepts for BJData has a name
-                        const char* type_name = bjd_type_name(ndarray_dtype);
-                        JSON_ASSERT(type_name != nullptr);
-
-                        string_t type_key = "_ArrayType_";
-                        string_t type = type_name; // sax->string() takes a reference
-                        if (JSON_HEDLEY_UNLIKELY(!sax->key(type_key) || !sax->string(type)))
-                        {
-                            return false;
-                        }
-                    }
-
-                    string_t key = "_ArraySize_";
-                    if (JSON_HEDLEY_UNLIKELY(!sax->key(key) || !sax->start_array(dim.size())))
-                    {
-                        return false;
-                    }
                     result = 1;
                     for (auto i : dim)
                     {
@@ -3554,6 +3557,34 @@ class binary_reader
                         {
                             return out_of_range_error(exception_id::container_too_large, "excessive ndarray size caused overflow", "size");
                         }
+                    }
+
+                    if (JSON_HEDLEY_UNLIKELY(!sax->start_object(3)))
+                    {
+                        return false;
+                    }
+
+                    // the element type precedes the dimension vector (see get_ubjson_size_type)
+                    // and is passed down as ndarray_dtype (non-zero here, since untyped
+                    // ndarrays are rejected above); emit it here so the annotation keys
+                    // follow the documented _ArrayType_, _ArraySize_, _ArrayData_ order
+                    const char* type_name = bjd_type_name(ndarray_dtype);
+                    JSON_ASSERT(type_name != nullptr);
+
+                    string_t type_key = "_ArrayType_";
+                    string_t type = type_name; // sax->string() takes a reference
+                    if (JSON_HEDLEY_UNLIKELY(!sax->key(type_key) || !sax->string(type)))
+                    {
+                        return false;
+                    }
+
+                    string_t key = "_ArraySize_";
+                    if (JSON_HEDLEY_UNLIKELY(!sax->key(key) || !sax->start_array(dim.size())))
+                    {
+                        return false;
+                    }
+                    for (auto i : dim)
+                    {
                         if (JSON_HEDLEY_UNLIKELY(!emit_unsigned(i)))
                         {
                             return false;
@@ -3569,6 +3600,10 @@ class binary_reader
             default:
                 break;
         }
+        if (current == char_traits<char_type>::eof())
+        {
+            return report_eof("size", expected_length_type().c_str());
+        }
         return length_type_error(" after '#'", "size");
     }
 
@@ -3580,10 +3615,11 @@ class binary_reader
 
     @param[out] result  pair of the size and the type
     @param[in] inside_ndarray  whether the parser is parsing an ND array dimensional vector
+    @param[in] is_object       whether the container is an object (which forbids ND-array sizes)
 
     @return whether pair creation completed
     */
-    bool get_ubjson_size_type(std::pair<std::size_t, char_int_type>& result, bool inside_ndarray = false)
+    bool get_ubjson_size_type(std::pair<std::size_t, char_int_type>& result, bool inside_ndarray = false, bool is_object = false)
     {
         result.first = npos; // size
         result.second = 0; // type
@@ -3599,7 +3635,7 @@ class binary_reader
         if (current == '$')
         {
             result.second = get();  // must not ignore 'N', because 'N' maybe the type
-            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("type")))
+            if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("type", "type marker")))
             {
                 return false;
             }
@@ -3615,14 +3651,14 @@ class binary_reader
             get_ignore_noop();
             if (JSON_HEDLEY_UNLIKELY(current != '#'))
             {
-                if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("value")))
+                if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("value", "'#' after type information")))
                 {
                     return false;
                 }
                 return last_byte_error(exception_id::unexpected_byte, "expected '#' after type information", "size", "");
             }
 
-            const bool is_error = get_ubjson_size_value(result.first, is_ndarray, 0, result.second);
+            const bool is_error = get_ubjson_size_value(result.first, is_ndarray, 0, result.second, is_object);
             // an ndarray was read here only if the flag flipped; when it was
             // seeded true, get_ubjson_size_value() already rejected the nested
             // dimension vector
@@ -3635,12 +3671,7 @@ class binary_reader
 
         if (current == '#')
         {
-            const bool is_error = get_ubjson_size_value(result.first, is_ndarray);
-            if (is_ndarray && !inside_ndarray)
-            {
-                return last_byte_error(exception_id::unexpected_byte, "ndarray requires both type and size", "size");
-            }
-            return is_error;
+            return get_ubjson_size_value(result.first, is_ndarray, 0, 0, is_object);
         }
 
         return true;
@@ -3764,7 +3795,7 @@ class binary_reader
             case 'C':  // char
             {
                 get();
-                if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("char")))
+                if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("char", "byte in range 0x00..0x7F")))
                 {
                     return false;
                 }
@@ -3998,7 +4029,7 @@ class binary_reader
                 if (nd_is_char)
                 {
                     get();
-                    if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("char")))
+                    if (JSON_HEDLEY_UNLIKELY(!unexpect_eof("char", "byte in range 0x00..0x7F")))
                     {
                         return false;
                     }
@@ -4069,15 +4100,9 @@ class binary_reader
     bool get_ubjson_object()
     {
         std::pair<std::size_t, char_int_type> size_and_type;
-        if (JSON_HEDLEY_UNLIKELY(!get_ubjson_size_type(size_and_type)))
+        if (JSON_HEDLEY_UNLIKELY(!get_ubjson_size_type(size_and_type, false, true)))
         {
             return false;
-        }
-
-        // do not accept ND-array size in objects in BJData
-        if ((size_and_type.second & (1 << 8)) != 0)
-        {
-            return last_byte_error(exception_id::unexpected_byte, "BJData object does not support ND-array size in optimized format", "object");
         }
 
         if (size_and_type.first != npos)
@@ -4116,6 +4141,13 @@ class binary_reader
             {
                 return sax->parse_error(chars_read, "00", parse_error::create(exception_id::invalid_high_precision_number, chars_read,
                                         exception_message("invalid number text; last byte: 0x00", "high-precision number"), nullptr));
+            }
+            // the lexer would skip a UTF-8 byte order mark (0xEF 0xBB 0xBF) at
+            // the start and accept the digits after it; no number starts with 0xEF
+            if (JSON_HEDLEY_UNLIKELY(i == 0 && current == 0xEF))
+            {
+                return sax->parse_error(chars_read, "EF", parse_error::create(exception_id::invalid_high_precision_number, chars_read,
+                                        exception_message("invalid number text; last byte: 0xEF", "high-precision number"), nullptr));
             }
             number_vector.push_back(static_cast<char>(current));
         }
@@ -4705,7 +4737,7 @@ class binary_reader
             {
                 if (JSON_HEDLEY_UNLIKELY(get_bon8() == char_traits<char_type>::eof()))
                 {
-                    return unexpect_eof("string");
+                    return report_eof("string", "UTF-8 continuation byte (0x80-0xBF)");
                 }
                 if (JSON_HEDLEY_UNLIKELY(!is_bon8_continuation(current)))
                 {
@@ -5216,15 +5248,16 @@ class binary_reader
     }
 
     /*!
-    @param[in] context  further context information (for diagnostics)
+    @param[in] context   further context information (for diagnostics)
+    @param[in] expected  description of what was expected instead (may be null)
     @return whether the last read character is not EOF
     */
     JSON_HEDLEY_NON_NULL(2)
-    bool unexpect_eof(const char* context) const
+    bool unexpect_eof(const char* context, const char* expected = nullptr) const
     {
         if (JSON_HEDLEY_UNLIKELY(current == char_traits<char_type>::eof()))
         {
-            return report_eof(context);
+            return report_eof(context, expected);
         }
         return true;
     }
@@ -5232,15 +5265,17 @@ class binary_reader
     /*!
     @brief reports an unexpected end of input (out of line to keep the exception
            construction out of the hot reading functions)
-    @param[in] context  further context information (for diagnostics)
+    @param[in] context   further context information (for diagnostics)
+    @param[in] expected  description of what was expected instead (may be null)
     @return the result of the SAX parser's parse_error()
     */
     JSON_HEDLEY_NON_NULL(2)
     JSON_HEDLEY_NEVER_INLINE
-    bool report_eof(const char* context) const
+    bool report_eof(const char* context, const char* expected = nullptr) const
     {
         return sax->parse_error(chars_read, "<end of file>",
-                                parse_error::create(exception_id::unexpected_end_of_input, chars_read, exception_message("unexpected end of input", context), nullptr));
+                                parse_error::create(exception_id::unexpected_end_of_input, chars_read,
+                                    exception_message(expected == nullptr ? std::string("unexpected end of input") : concat("unexpected end of input; expected ", expected), context), nullptr));
     }
 
     /*!
@@ -5321,7 +5356,16 @@ class binary_reader
     }
 
     /*!
-    @brief reports that the last read byte is not a UBJSON/BJData length type (parse_error.113)
+    @return a description of the UBJSON/BJData length types for error messages
+    */
+    std::string expected_length_type() const
+    {
+        return concat("length type specification (", input_format == input_format_t::bjdata ? "U, i, u, I, m, l, M, L" : "U, i, I, l, L", ")");
+    }
+
+    /*!
+    @brief reports that the last read byte is not a UBJSON/BJData length type
+           (parse_error.113)
     @param[in] position  where the length type was expected, e.g. " after '#'"
     @param[in] context   further context information
     @return the result of the SAX parser's parse_error()
@@ -5329,9 +5373,8 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool length_type_error(const char* position, const char* context) const
     {
-        const char* types = input_format == input_format_t::bjdata ? "U, i, u, I, m, l, M, L" : "U, i, I, l, L";
         return last_byte_error(exception_id::invalid_string_or_size,
-                               concat("expected length type specification (", types, ")", position, "; last byte: 0x", get_token_string()), context);
+                               concat("expected ", expected_length_type(), position, "; last byte: 0x", get_token_string()), context);
     }
 
     /*!

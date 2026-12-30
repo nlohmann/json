@@ -849,28 +849,31 @@ TEST_CASE("regression tests 1")
                 file << str;
             }
 
-            std::ifstream stream("test.json", std::ifstream::in);
-            json val;
-
-            size_t i = 0;
-            while (stream.peek() != EOF)
+            // close the stream before removing the file: Windows cannot remove an open file
             {
-                CAPTURE(i)
-                CHECK_NOTHROW(stream >> val);
+                std::ifstream stream("test.json", std::ifstream::in);
+                json val;
 
-                CHECK(i < 2);
-
-                if (i == 0)
+                size_t i = 0;
+                while (stream.peek() != EOF)
                 {
-                    CHECK(val == json({{"one", 1}, {"two", 2}}));
-                }
+                    CAPTURE(i)
+                    CHECK_NOTHROW(stream >> val);
 
-                if (i == 1)
-                {
-                    CHECK(val == json({{"three", 3}}));
-                }
+                    CHECK(i < 2);
 
-                ++i;
+                    if (i == 0)
+                    {
+                        CHECK(val == json({{"one", 1}, {"two", 2}}));
+                    }
+
+                    if (i == 1)
+                    {
+                        CHECK(val == json({{"three", 3}}));
+                    }
+
+                    ++i;
+                }
             }
 
             static_cast<void>(std::remove("test.json"));
@@ -940,7 +943,7 @@ TEST_CASE("regression tests 1")
 
         // original test case
         std::vector<uint8_t> const vec1 {0x87};
-        CHECK_THROWS_WITH_AS(_ = json::from_msgpack(vec1), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing MessagePack string: unexpected end of input", json::parse_error&);
+        CHECK_THROWS_WITH_AS(_ = json::from_msgpack(vec1), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing MessagePack string: unexpected end of input; expected length specification (0xA0-0xBF, 0xD9-0xDB)", json::parse_error&);
 
         // more test cases for MessagePack
         for (auto b :
@@ -982,7 +985,7 @@ TEST_CASE("regression tests 1")
 
         // original test case: empty UTF-8 string (indefinite length)
         std::vector<uint8_t> const vec1 {0x7f};
-        CHECK_THROWS_WITH_AS(_ = json::from_cbor(vec1), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing CBOR string: unexpected end of input", json::parse_error&);
+        CHECK_THROWS_WITH_AS(_ = json::from_cbor(vec1), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing CBOR string: unexpected end of input; expected length specification (0x60-0x7B) or break marker (0xFF)", json::parse_error&);
 
         // related test case: empty array (indefinite length)
         std::vector<uint8_t> const vec2 {0x9f};
@@ -990,7 +993,7 @@ TEST_CASE("regression tests 1")
 
         // related test case: empty map (indefinite length)
         std::vector<uint8_t> const vec3 {0xbf};
-        CHECK_THROWS_WITH_AS(_ = json::from_cbor(vec3), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing CBOR string: unexpected end of input", json::parse_error&);
+        CHECK_THROWS_WITH_AS(_ = json::from_cbor(vec3), "[json.exception.parse_error.110] parse error at byte 2: syntax error while parsing CBOR string: unexpected end of input; expected length specification (0x60-0x7B), indefinite string type (0x7F), or break marker (0xFF)", json::parse_error&);
     }
 
     SECTION("issue #412 - Heap-buffer-overflow (OSS-Fuzz issue 367)")
@@ -1022,7 +1025,7 @@ TEST_CASE("regression tests 1")
 
         // related test case: nonempty UTF-8 string (indefinite length)
         std::vector<uint8_t> const vec1 {0x7f, 0x61, 0x61};
-        CHECK_THROWS_WITH_AS(_ = json::from_cbor(vec1), "[json.exception.parse_error.110] parse error at byte 4: syntax error while parsing CBOR string: unexpected end of input", json::parse_error&);
+        CHECK_THROWS_WITH_AS(_ = json::from_cbor(vec1), "[json.exception.parse_error.110] parse error at byte 4: syntax error while parsing CBOR string: unexpected end of input; expected length specification (0x60-0x7B) or break marker (0xFF)", json::parse_error&);
 
         // related test case: nonempty array (indefinite length)
         std::vector<uint8_t> const vec2 {0x9f, 0x01};
@@ -1030,7 +1033,7 @@ TEST_CASE("regression tests 1")
 
         // related test case: nonempty map (indefinite length)
         std::vector<uint8_t> const vec3 {0xbf, 0x61, 0x61, 0x01};
-        CHECK_THROWS_WITH_AS(_ = json::from_cbor(vec3), "[json.exception.parse_error.110] parse error at byte 5: syntax error while parsing CBOR string: unexpected end of input", json::parse_error&);
+        CHECK_THROWS_WITH_AS(_ = json::from_cbor(vec3), "[json.exception.parse_error.110] parse error at byte 5: syntax error while parsing CBOR string: unexpected end of input; expected length specification (0x60-0x7B), indefinite string type (0x7F), or break marker (0xFF)", json::parse_error&);
     }
 
     SECTION("issue #414 - compare with literal 0)")

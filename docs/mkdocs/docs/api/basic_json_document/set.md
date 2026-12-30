@@ -33,8 +33,9 @@ has `set`; calling it on a read-only `basic_json_document` fails to compile (`#!
    assigned as in 3., and a last reference token of `#!cpp "-"`, or equal to the size of the array, appends `value`
    instead, exactly as [`push_back`](push_back.md) would. A [null](../basic_json_view/is_null.md) parent becomes what
    [`basic_json::operator[]`](../basic_json/operator%5B%5D.md) with a JSON pointer makes of it: an array if the last
-   reference token is `#!cpp "-"` or consists of digits only (for an index beyond 0, the array is first filled with
-   null values up to that index), an object otherwise. An empty `ptr` sets [`root()`](root.md) itself, as in 1.
+   reference token is `#!cpp "-"` or an array index (digits without a leading `0`, or `0` itself; for an index beyond
+   0, the array is first filled with null values up to that index), an object otherwise. An empty `ptr` sets
+   [`root()`](root.md) itself, as in 1.
 
 In every overload, `value` is accepted three ways: a [`basic_json_view`](../basic_json_view/index.md) of *any*
 document — read-only or editable, and it does not have to be `target`'s/`object`'s/`array`'s own document — which
@@ -96,7 +97,9 @@ index beyond 0 already filled with the null values before the index.
 1. Throws [`type_error.302`](../../home/exceptions.md#jsonexceptiontype_error302) if `value` is a
    [discarded](../basic_json_view/is_discarded.md) view, or a [discarded](../basic_json/is_discarded.md)
    `BasicJsonType` value (e.g. `#!cpp BasicJsonType(value_t::discarded)`) — an object or array `value`, of either
-   kind, is fine and is encoded as a whole subtree.
+   kind, is fine and is encoded as a whole subtree. Throws
+   [`type_error.316`](../../home/exceptions.md#jsonexceptiontype_error316) if `value` is or contains a string or an
+   object key that is not valid UTF-8.
 2. Throws [`type_error.305`](../../home/exceptions.md#jsonexceptiontype_error305) if `object` is neither an object
    nor null — the same message [`operator[]`](../basic_json_view/operator%5B%5D.md) throws for a string argument on
    such a value. Throws [`type_error.316`](../../home/exceptions.md#jsonexceptiontype_error316) if `key` is not
@@ -104,7 +107,8 @@ index beyond 0 already filled with the null values before the index.
    Also throws what 1. throws for `value`.
 3. Throws `type_error.305` if `array` is not an array — the same message `operator[]` throws for a numeric argument
    on such a value. Throws [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) if `idx` is
-   negative, or if `#!cpp idx >= array.size()`. Also throws what 1. throws for `value`.
+   negative, cannot be represented as `#!cpp std::size_t`, or if `#!cpp idx >= array.size()`. Also throws what 1.
+   throws for `value`.
 4. Throws what [`at`](../basic_json_view/at.md) throws (overload 3) for resolving `ptr`'s parent, except that a
    missing object member or an array index equal to the array's size at the very last reference token is not an
    error there (it becomes a new member or an appended element) instead of
@@ -135,8 +139,12 @@ document") if `target`/`object`/`array` is a [discarded](../basic_json_view/is_d
    [`root()`](root.md), and then switches to links) — see [Notes](#notes). Once the parent has links, `target` is
    replaced in constant time: setting every element of a large array one after the other is linear overall. To avoid
    the lookup altogether, use 3. (or 2. for an object), which know the parent.
-2. Linear in the number of members of `object`, to find an existing member with `key`, plus the complexity of 1. for
-   `value`.
+2. Linear in the number of members of `object`, to find an existing member with `key` and check for later duplicates,
+   plus the complexity of 1. for `value`. Objects with 128 or more members get a hash index of their keys while
+   parsing (see [`at`](../basic_json_view/at.md#complexity)): while `object` still uses its parsed layout, looking up
+   `key` takes constant time on average, so a missing `key` is found in constant time on average and an existing `key`
+   scans only the members after the first match for duplicates (note that appending a member switches `object` to links,
+   see [Notes](#notes)).
 3. Constant, plus the complexity of 1. for `value`.
 4. Linear in the number of reference tokens of `ptr` and, for each token, in the number of members of the object at
    that level or the index into the array (as [`at`](../basic_json_view/at.md)), plus the complexity of 2. or 3. for

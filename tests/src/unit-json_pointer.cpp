@@ -33,6 +33,7 @@ using nlohmann::json;
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -1161,6 +1162,100 @@ TEST_CASE("unescaping keeps a '~' that does not start an escape sequence")
     s = "~0~1~";
     nlohmann::detail::unescape(s);
     CHECK(s == "~/~");
+}
+
+TEST_CASE("unescaping compacts overlapping runs")
+{
+    const std::vector<std::pair<std::string, std::string>> cases =
+    {
+        {"", ""},
+        {"plain", "plain"},
+        {"~01~10~00", "~1/0~0"},
+        {"~1abcdefgh~0ijklmnop~1", "/abcdefgh~ijklmnop/"},
+        {"~2~1~", "~2/~"},
+        {std::string("~0a\0b~1c", 8), std::string("~a\0b/c", 6)},
+        {"~1" + std::string(256, 'x') + "~0", "/" + std::string(256, 'x') + "~"}
+    };
+    for (const auto& item : cases)
+    {
+        CAPTURE(item.first)
+        auto value = item.first;
+        nlohmann::detail::unescape(value);
+        CHECK(value == item.second);
+    }
+
+    std::wstring wide = L"~1abcdef~0ghijkl";
+    nlohmann::detail::unescape(wide);
+    CHECK(wide == L"/abcdef~ghijkl");
+}
+
+TEST_CASE("escaping reference tokens of every length")
+{
+    // the characters to escape are searched 8 at a time: each one at each
+    // position, together with characters whose bits are close to them
+    const auto reference_escape = [](const std::string & s)
+    {
+        std::string result;
+        for (const char c : s)
+        {
+            if (c == '~')
+            {
+                result += "~0";
+            }
+            else if (c == '/')
+            {
+                result += "~1";
+            }
+            else
+            {
+                result += c;
+            }
+        }
+        return result;
+    };
+
+    std::size_t wrong = 0;
+    const auto check = [&](const std::string & token)
+    {
+        const std::string expected = reference_escape(token);
+        wrong += static_cast<std::size_t>(nlohmann::detail::escape(token) != expected);
+        std::string path = "/";
+        nlohmann::detail::escape_into(path, token);
+        wrong += static_cast<std::size_t>(path != "/" + expected);
+
+        const json j = {{token, 1}};
+        wrong += static_cast<std::size_t>(j.flatten() != json({{"/" + expected, 1}}));
+        const json::json_pointer ptr = json::json_pointer() / token;
+        wrong += static_cast<std::size_t>(ptr.to_string() != "/" + expected);
+        wrong += static_cast<std::size_t>(json::json_pointer("/" + expected).back() != token);
+    };
+
+    const std::string others = ".0}\x7F\x01\xAF\xFE";
+    for (std::size_t length = 0; length <= 26; ++length)
+    {
+        for (std::size_t i = 0; i < others.size(); ++i) // NOLINT(modernize-loop-convert)
+        {
+            std::string token(length, others[i]);
+            token += std::string(1, '\0');
+            check(token.substr(0, length));
+            check(token);
+            for (std::size_t position = 0; position < length; ++position)
+            {
+                token = std::string(length, others[i]);
+                token[position] = '/';
+                check(token);
+                token[position] = '~';
+                check(token);
+                // a second one behind it
+                token[length - 1] = '/';
+                check(token);
+            }
+        }
+    }
+    CHECK(wrong == 0);
+
+    // the path of an error and of a difference
+    CHECK(json::diff(json({{"0123456/", 1}}), json({{"0123456/", 2}})).dump() == R"([{"op":"replace","path":"/0123456~1","value":2}])");
 }
 
 TEST_CASE("flatten of structured values")

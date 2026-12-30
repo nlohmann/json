@@ -102,7 +102,7 @@ inline std::string message(const std::string& id, const std::string& path, std::
     static_cast<void>(end);
 #endif
 #if JSON_DIAGNOSTICS
-    const std::string context = path.empty() ? "" : "(" + path + ") " + positions;
+    const std::string context = (path.empty() ? "" : "(" + path + ") ") + positions;
 #else
     const std::string& context = positions;
     static_cast<void>(path);

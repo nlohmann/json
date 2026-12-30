@@ -50,7 +50,7 @@ def check_structure() -> None:
 
     files = sorted(glob.glob("api/**/*.md", recursive=True))
     for file in files:
-        with open(file) as file_content:
+        with open(file, encoding="utf-8") as file_content:
             section_idx = -1                 # the index of the current h2 section
             existing_sections = []           # the list of h2 sections in the file
             in_initial_code_example = False  # whether we are inside the first code example block
@@ -158,11 +158,13 @@ def check_examples() -> None:
 
     # check if every example file is used in at least one markdown file
     for example_file in example_files:
-        example_file = os.path.join("examples", os.path.basename(example_file))
+        # the documentation includes examples with "/" on every platform, so do not use os.path.join here
+        example_file = "examples/" + os.path.basename(example_file)
 
         found = False
         for markdown_file in markdown_files:
-            content = " ".join(open(markdown_file).readlines())
+            with open(markdown_file, encoding="utf-8") as markdown_content:
+                content = " ".join(markdown_content.readlines())
             if example_file in content:
                 found = True
                 break
@@ -199,7 +201,7 @@ def check_links() -> None:
                 file_with_path[node] = []
             file_with_path[node].append(path)
 
-    with open("../mkdocs.yml") as mkdocs_file:
+    with open("../mkdocs.yml", encoding="utf-8") as mkdocs_file:
         # see https://github.com/yaml/pyyaml/issues/86#issuecomment-1042485535
         yaml.add_multi_constructor("tag:yaml.org,2002:python/name", lambda loader, suffix, node: None, Loader=yaml.SafeLoader)
         yaml.add_multi_constructor("!ENV", lambda loader, suffix, node: None, Loader=yaml.SafeLoader)

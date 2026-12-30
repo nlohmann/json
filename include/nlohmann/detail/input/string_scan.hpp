@@ -16,6 +16,7 @@
 #include <nlohmann/detail/bit_ops.hpp>
 #include <nlohmann/detail/input/simd_scan.hpp>
 #include <nlohmann/detail/macro_scope.hpp>
+#include <nlohmann/detail/meta/cpp_future.hpp>
 
 // Optional SIMD backend for bulk UTF-8 validation. This is an opt-in external
 // dependency: nlohmann/json itself stays header-only and the C++11 scalar
@@ -62,6 +63,19 @@ inline std::uint64_t swar_string_special(std::uint64_t v) noexcept
     // only removes bytes from 0x80, and `v & high` flags those anyway, so it
     // can be dropped. Clang finds this reduction itself; GCC does not.
     return ((q - ones) | (b - ones) | (v - 0x2020202020202020ull) | v) & high;
+}
+
+// SWAR helper: return a word whose high bit is set in every byte of @a v that
+// is a string delimiter ('"', '\\', or control char < 0x20); zero if the 8 bytes
+// can be accepted as part of a string without processing. Non-ASCII bytes
+// (>= 0x80) are let through.
+inline std::uint64_t swar_string_delimiter(std::uint64_t v) noexcept
+{
+    constexpr std::uint64_t ones = 0x0101010101010101ull;
+    constexpr std::uint64_t high = 0x8080808080808080ull;
+    const std::uint64_t q = v ^ 0x2222222222222222ull; // '"'  (0x22)
+    const std::uint64_t b = v ^ 0x5C5C5C5C5C5C5C5Cull; // '\\' (0x5C)
+    return ((q - ones) | (b - ones) | (v - 0x2020202020202020ull)) & ~v & high;
 }
 
 // return the index of the first is_string_special() byte in [data, data+n), or
@@ -223,108 +237,156 @@ inline std::size_t validate_one_utf8(const unsigned char* data, std::size_t avai
     return 0; // invalid, incomplete, or must be diagnosed by the byte path
 }
 
-// Return the length of the longest prefix of [data, data+n) that consists of
-// ASCII characters and complete well-formed UTF-8 sequences; n if all of it is
-// valid UTF-8. Unlike scalar_string_bulk_run(), quotes, escapes, and control
-// characters are ordinary characters here. ASCII is skipped 8 bytes at a time.
-inline std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) noexcept
+// A 256-entry lookup table whose entry c is Entry::at(c), built at compile
+// time from the rule in Entry, so that only the bytes that matter are spelled
+// out (after serializer::make_ascii_copyable()).
+template<typename T, typename Entry, std::size_t... Is>
+constexpr std::array<T, 256> make_byte_table(index_sequence<Is...> /*unused*/) noexcept
 {
-    constexpr std::uint64_t high = 0x8080808080808080ull;
-    std::size_t pos = 0;
-    while (pos < n)
+    return {{ Entry::at(static_cast<unsigned char>(Is))... }};
+}
+
+// The rule of utf8_dfa_table(); the states are described there.
+struct utf8_dfa_entry
+{
+    static constexpr bool in(const unsigned char c, const unsigned lo, const unsigned hi) noexcept
     {
-        if (pos + 8 <= n)
-        {
-            std::uint64_t word = 0;
-            std::memcpy(&word, data + pos, sizeof(word));
-            if ((word & high) == 0)
-            {
-                pos += 8;
-                continue;
-            }
-        }
-
-        if (data[pos] < 0x80u)
-        {
-            ++pos;
-            continue;
-        }
-
-        const std::size_t seq = validate_one_utf8(data + pos, n - pos);
-        if (seq == 0)
-        {
-            break; // ill-formed or truncated
-        }
-        pos += seq;
+        return c >= lo && c <= hi;
     }
-    return pos;
+
+    // NOLINTBEGIN(readability-avoid-nested-conditional-operator): a constant expression of C++11
+    // the state after byte c between sequences (state 6)
+    static constexpr std::uint64_t first(const unsigned char c) noexcept
+    {
+        return c < 0x80 ? 6u
+               : in(c, 0xC2, 0xDF) ? 12u
+               : c == 0xE0 ? 30u
+               : c == 0xED ? 36u
+               : in(c, 0xE1, 0xEF) ? 18u
+               : c == 0xF0 ? 42u
+               : in(c, 0xF1, 0xF3) ? 24u
+               : c == 0xF4 ? 48u
+               : 0u; // 0x80-0xC1 and 0xF5-0xFF
+    }
+
+    // the state after byte c in state s
+    static constexpr std::uint64_t next(const unsigned s, const unsigned char c) noexcept
+    {
+        return s == 6 ? first(c)
+               : s == 12 ? (in(c, 0x80, 0xBF) ? 6u : 0u)
+               : s == 18 ? (in(c, 0x80, 0xBF) ? 12u : 0u)
+               : s == 24 ? (in(c, 0x80, 0xBF) ? 18u : 0u)
+               : s == 30 ? (in(c, 0xA0, 0xBF) ? 12u : 0u)
+               : s == 36 ? (in(c, 0x80, 0x9F) ? 12u : 0u)
+               : s == 42 ? (in(c, 0x90, 0xBF) ? 18u : 0u)
+               : s == 48 ? (in(c, 0x80, 0x8F) ? 18u : 0u)
+               : 0u;
+    }
+    // NOLINTEND(readability-avoid-nested-conditional-operator)
+
+    // the next state of every state s on byte c, at bit offset s (the error
+    // state 0 is absorbing, so its bits stay 0)
+    static constexpr std::uint64_t at(const unsigned char c) noexcept
+    {
+        return (next(6, c) << 6) | (next(12, c) << 12) | (next(18, c) << 18) | (next(24, c) << 24)
+               | (next(30, c) << 30) | (next(36, c) << 36) | (next(42, c) << 42) | (next(48, c) << 48);
+    }
+};
+
+/*!
+@brief the transition table of the UTF-8 DFA of utf8_dfa_run() and utf8_dfa_prefix()
+
+They accept exactly what validate_one_utf8() accepts. This is a shift-based
+DFA (after Per Vognsen; see also https://orlp.net/blog/utf8-dfa/): a state is
+6 times its number, and table[b] holds, for every state s, the next state on
+byte b at bit offset s. One step is a load and a shift without a branch on the
+byte. On CJK text, it made the lexer and the serializer without SSE2/NEON 30%
+faster and the BON8 reader 15% faster than a loop over validate_one_utf8()
+(Apple M, Apple Clang).
+
+The states are 0 (error, absorbing), 6 (between sequences), 12/18/24 (1/2/3
+continuation bytes of 0x80-0xBF missing), and the states after the lead bytes
+that restrict the second byte: 30 (0xE0: 0xA0-0xBF), 36 (0xED: 0x80-0x9F), 42
+(0xF0: 0x90-0xBF), and 48 (0xF4: 0x80-0x8F). The table is built at compile
+time from utf8_dfa_entry. The test "UTF-8 DFA" in unit-class_lexer.cpp checks
+every entry of the table.
+*/
+inline const std::uint64_t* utf8_dfa_table() noexcept
+{
+    // constant-initialized from the rule: no runtime loop, no guard
+    static constexpr std::array<std::uint64_t, 256> table = make_byte_table<std::uint64_t, utf8_dfa_entry>(make_index_sequence<256> {});
+    return table.data();
 }
 
 /*!
-@brief whether [data, data+n) is valid UTF-8, for checking whole strings
+@brief validate a run of non-ASCII bytes as UTF-8
 
-The same answer as valid_utf8_prefix(data, n) == n. Short ASCII strings, the
-most common keys and values, are decided in one test, and long strings are
-checked 16 bytes at a time where the vector check is available.
+Validates [p, e) up to the first byte below 0x80 (see utf8_dfa_table()).
+@return the end of the run (@a e or a byte below 0x80) if it consists of
+        complete well-formed UTF-8 sequences, otherwise nullptr
+
+It stops at the first ill-formed byte: the serializer's error handlers scan
+again after every ill-formed byte, and scanning on to the end of the run would
+make them quadratic. Without the position of the error, it is faster than
+utf8_dfa_prefix(), which made the lexer 15% slower on CJK text.
 */
-inline bool valid_utf8_string(const unsigned char* data, std::size_t n) noexcept
+JSON_HEDLEY_NEVER_INLINE inline const unsigned char* utf8_dfa_run(const unsigned char* p, const unsigned char* e) noexcept
 {
-    constexpr std::uint64_t high = 0x8080808080808080ull;
-    if (n <= 16)
+    const std::uint64_t* const table = utf8_dfa_table();
+    std::uint64_t state = 6;
+    while (p != e && *p >= 0x80u)
     {
-        // two overlapping words cover 8 to 16 bytes, one partial word fewer
-        std::uint64_t first = 0;
-        std::uint64_t last = 0;
-        if (n >= 8)
+        // a shift uses only the low 6 bits of its count on x86-64 and ARM64, so
+        // the mask is free there
+        state = table[*p] >> (state & 63u);
+        ++p;
+        if (JSON_HEDLEY_UNLIKELY((state & 63u) == 0))
         {
-            std::memcpy(&first, data, sizeof(first));
-            std::memcpy(&last, data + n - 8, sizeof(last));
-        }
-        else if (n != 0)
-        {
-            std::memcpy(&first, data, n);
-        }
-        if (((first | last) & high) == 0)
-        {
-            return true;
+            return nullptr;
         }
     }
-#if JSON_SCAN_VECTOR_UTF8
-    else if (n >= 32
-#if JSON_SCAN_SSSE3_DISPATCH
-             && cpu_has_ssse3()
-#endif
-            )
+    return (state & 63u) == 6 ? p : nullptr;
+}
+
+/*!
+@brief the end of the longest well-formed UTF-8 prefix of a run of non-ASCII bytes
+
+Validates [p, e) up to the first byte below 0x80 (see utf8_dfa_table()) and
+returns the end of the longest prefix that consists of complete well-formed
+UTF-8 sequences. The whole run was valid if the result is @a e or points to a
+byte below 0x80; otherwise it points to the lead byte of the first ill-formed or
+incomplete sequence. Like utf8_dfa_run(), it stops at the first ill-formed byte.
+*/
+JSON_HEDLEY_NEVER_INLINE inline const unsigned char* utf8_dfa_prefix(const unsigned char* p, const unsigned char* e) noexcept
+{
+    const std::uint64_t* const table = utf8_dfa_table();
+    std::uint64_t state = 6;
+    const unsigned char* last = p; // the end of the last complete sequence
+    while (p != e && *p >= 0x80u)
     {
-        const unsigned char* block = vector_utf8_valid_blocks(data, data + n);
-        // the rest from the start of a sequence that may be cut at block
-        for (int i = 1; i <= 3 && block - i >= data; ++i)
+        // a shift uses only the low 6 bits of its count on x86-64 and ARM64, so
+        // the mask is free there
+        state = table[*p] >> (state & 63u);
+        ++p;
+        const std::uint64_t current = state & 63u;
+        if (JSON_HEDLEY_UNLIKELY(current == 0))
         {
-            const unsigned char c = block[-i];
-            if (c < 0x80)
-            {
-                break;
-            }
-            if (c >= 0xC0)
-            {
-                block -= i;
-                break;
-            }
+            break;
         }
-        const auto checked = static_cast<std::size_t>(block - data);
-        return checked + valid_utf8_prefix(block, n - checked) == n;
+        last = (current == 6) ? p : last;
     }
-#endif
-    return valid_utf8_prefix(data, n) == n;
+    return last;
 }
 
 #if JSON_SCAN_VECTOR_UTF8
-/// the end of scan_string_vector from block, where the vector loop stopped
-/// (ill-formed UTF-8, or fewer than 16 bytes left): one byte or sequence at a
-/// time, from the start of a sequence that crosses into the block
-inline const unsigned char* scan_string_finish(const unsigned char* p, const unsigned char* block, const unsigned char* e) noexcept
+// Back up @a block to the start of a multi-byte UTF-8 sequence that crosses
+// into @a block (at most 3 bytes), stopping at @a start. A complete sequence
+// ending right at @a block is left untouched. Used after
+// vector_utf8_valid_blocks() and vector_utf8_run() so the caller resumes on a
+// character boundary.
+inline const unsigned char* utf8_block_boundary(const unsigned char* start, const unsigned char* block) noexcept
 {
-    for (int i = 1; i <= 3 && block - i >= p; ++i)
+    for (int i = 1; i <= 3 && block - i >= start; ++i)
     {
         const unsigned char c = block[-i];
         if (c < 0x80)
@@ -341,6 +403,359 @@ inline const unsigned char* scan_string_finish(const unsigned char* p, const uns
             break;
         }
     }
+    return block;
+}
+#endif
+
+// Return whether [data, data+n) (with n <= 16) consists solely of ASCII bytes,
+// using at most two fixed-size overlapping loads and no variable-length memcpy.
+JSON_HEDLEY_ALWAYS_INLINE bool is_short_ascii(const unsigned char* data, std::size_t n) noexcept
+{
+    constexpr std::uint64_t high = 0x8080808080808080ull;
+    if (n >= 8)
+    {
+        std::uint64_t first = 0;
+        std::uint64_t last = 0;
+        std::memcpy(&first, data, sizeof(first));
+        std::memcpy(&last, data + n - sizeof(last), sizeof(last));
+        return ((first | last) & high) == 0;
+    }
+    if (n >= 4)
+    {
+        std::uint32_t first = 0;
+        std::uint32_t last = 0;
+        std::memcpy(&first, data, sizeof(first));
+        std::memcpy(&last, data + n - sizeof(last), sizeof(last));
+        return ((first | last) & 0x80808080u) == 0;
+    }
+    return n == 0 || ((data[0] | data[n >> 1u] | data[n - 1]) & 0x80u) == 0;
+}
+
+// Advance past an ASCII run starting at @a p (< @a end, *p < 0x80), stepping
+// past a single separator byte (e.g. a space between words) before entering
+// the 8-byte SWAR loop.
+JSON_HEDLEY_ALWAYS_INLINE const unsigned char* utf8_skip_ascii_run(const unsigned char* p, const unsigned char* end) noexcept
+{
+    constexpr std::uint64_t high = 0x8080808080808080ull;
+    ++p;
+    if (p < end && *p < 0x80u)
+    {
+        while (end - p >= 8)
+        {
+            const std::uint64_t bad = read_eight_bytes(p) & high;
+            if (bad != 0)
+            {
+                p += static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u;
+                break;
+            }
+            p += 8;
+        }
+        while (p < end && *p < 0x80u)
+        {
+            ++p;
+        }
+    }
+    return p;
+}
+
+// Continue valid_utf8_prefix() after an initial non-ASCII run ended at a
+// multi-byte ASCII run starting at @a p (< @a end, *p < 0x80). Kept out of
+// line so valid_utf8_prefix() stays small when inlined into callers.
+JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_after_non_ascii(const unsigned char* data, const unsigned char* p, const unsigned char* end) noexcept
+{
+    for (;;)
+    {
+        p = utf8_skip_ascii_run(p, end);
+        if (p == end || *p < 0xC2u || *p > 0xF4u)
+        {
+            return static_cast<std::size_t>(p - data);
+        }
+        p = utf8_dfa_prefix(p, end);
+        if (p == end || *p >= 0x80u)
+        {
+            return static_cast<std::size_t>(p - data);
+        }
+    }
+}
+
+// Validate a non-ASCII run starting at @a pos (< @a n) directly with
+// utf8_dfa_prefix(), stepping past a single ASCII separator (e.g. a space
+// between words) inline and delegating multi-byte ASCII runs to
+// valid_utf8_prefix_after_non_ascii().
+JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix_run_non_ascii(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
+{
+    const unsigned char* const end = data + n;
+    const unsigned char* p = data + pos;
+    for (;;)
+    {
+        p = utf8_dfa_prefix(p, end);
+        if (JSON_HEDLEY_LIKELY(p == end || *p >= 0x80u))
+        {
+            return static_cast<std::size_t>(p - data);
+        }
+        ++p;
+        if (p == end)
+        {
+            return n;
+        }
+        if (*p < 0x80u)
+        {
+            return valid_utf8_prefix_after_non_ascii(data, p, end);
+        }
+        if (*p < 0xC2u || *p > 0xF4u)
+        {
+            return static_cast<std::size_t>(p - data);
+        }
+    }
+}
+
+// Stop at an invalid UTF-8 lead byte (e.g. BON8 0xFF) at @a pos, or validate
+// a valid non-ASCII lead byte.
+JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix_at_non_ascii(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
+{
+    if (data[pos] < 0xC2u || data[pos] > 0xF4u)
+    {
+        return pos;
+    }
+    return valid_utf8_prefix_run_non_ascii(data, n, pos);
+}
+
+// Scan ASCII runs longer than 16 bytes (or short <= 16-byte inputs containing
+// a non-ASCII byte after byte 0) with SSE2/NEON/SWAR + CTZ. Kept out of line
+// so valid_utf8_prefix() stays small when inlined into callers.
+JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
+{
+#if JSON_SCAN_SSE2
+    // NOLINTBEGIN(portability-simd-intrinsics)
+    while (pos + 16 <= n)
+    {
+        const __m128i v = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(data + pos))); // NOLINT(bugprone-casting-through-void)
+        const auto mask = static_cast<unsigned int>(_mm_movemask_epi8(v));
+        if (mask != 0)
+        {
+            pos += static_cast<std::size_t>(count_trailing_zeros(static_cast<std::uint64_t>(mask)));
+            return valid_utf8_prefix_at_non_ascii(data, n, pos);
+        }
+        pos += 16;
+    }
+    if (pos == n)
+    {
+        return n;
+    }
+    if (n >= 16)
+    {
+        const __m128i vtail = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(data + n - 16))); // NOLINT(bugprone-casting-through-void)
+        const auto mask = static_cast<unsigned int>(_mm_movemask_epi8(vtail));
+        if (mask == 0)
+        {
+            return n;
+        }
+        pos = (n - 16) + static_cast<std::size_t>(count_trailing_zeros(static_cast<std::uint64_t>(mask)));
+        return valid_utf8_prefix_at_non_ascii(data, n, pos);
+    }
+    // NOLINTEND(portability-simd-intrinsics)
+#elif JSON_SCAN_NEON
+    while (pos + 16 <= n)
+    {
+        const uint8x16_t v = vld1q_u8(data + pos);
+        if (vmaxvq_u8(v) >= 0x80u)
+        {
+            const uint8x16_t hi = vcltq_s8(vreinterpretq_s8_u8(v), vdupq_n_s8(0));
+            const std::uint64_t bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(hi), 4)), 0);
+            pos += static_cast<std::size_t>(count_trailing_zeros(bits) >> 2u);
+            return valid_utf8_prefix_at_non_ascii(data, n, pos);
+        }
+        pos += 16;
+    }
+    if (pos == n)
+    {
+        return n;
+    }
+    if (n >= 16)
+    {
+        const uint8x16_t vtail = vld1q_u8(data + n - 16);
+        if (vmaxvq_u8(vtail) < 0x80u)
+        {
+            return n;
+        }
+        const uint8x16_t hi = vcltq_s8(vreinterpretq_s8_u8(vtail), vdupq_n_s8(0));
+        const std::uint64_t bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(hi), 4)), 0);
+        pos = (n - 16) + static_cast<std::size_t>(count_trailing_zeros(bits) >> 2u);
+        return valid_utf8_prefix_at_non_ascii(data, n, pos);
+    }
+#else
+    constexpr std::uint64_t high = 0x8080808080808080ull;
+    while (pos + 8 <= n)
+    {
+        const std::uint64_t bad = read_eight_bytes(data + pos) & high;
+        if (bad != 0)
+        {
+            pos += static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u;
+            return valid_utf8_prefix_at_non_ascii(data, n, pos);
+        }
+        pos += 8;
+    }
+    if (pos == n)
+    {
+        return n;
+    }
+    if (n >= 8)
+    {
+        const std::uint64_t bad = read_eight_bytes(data + n - 8) & high;
+        if (bad == 0)
+        {
+            return n;
+        }
+        pos = (n - 8) + (static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u);
+        return valid_utf8_prefix_at_non_ascii(data, n, pos);
+    }
+#endif
+    while (pos < n && data[pos] < 0x80u)
+    {
+        ++pos;
+    }
+    return pos == n ? n : valid_utf8_prefix_at_non_ascii(data, n, pos);
+}
+
+// Return the length of the longest prefix of [data, data+n) that consists of
+// ASCII characters and complete well-formed UTF-8 sequences; n if all of it is
+// valid UTF-8. Unlike scalar_string_bulk_run(), quotes, escapes, and control
+// characters are ordinary characters here. Inputs starting with a non-ASCII
+// byte go straight to utf8_dfa_prefix(). Short ASCII inputs (<= 16 bytes) and
+// short BON8 ASCII strings (stopping at 0xFF within the first 16 bytes) finish
+// inline; longer ASCII runs continue in valid_utf8_prefix_ascii_long() with
+// SSE2/NEON/SWAR + CTZ.
+JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) noexcept
+{
+    if (n == 0)
+    {
+        return 0;
+    }
+    std::size_t pos = 0;
+    if (data[0] < 0x80u)
+    {
+        if (n <= 16)
+        {
+            return is_short_ascii(data, n) ? n : valid_utf8_prefix_ascii_long(data, n, 0);
+        }
+#if JSON_SCAN_SSE2
+        // NOLINTBEGIN(portability-simd-intrinsics)
+        const __m128i v = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(data))); // NOLINT(bugprone-casting-through-void)
+        const auto mask = static_cast<unsigned int>(_mm_movemask_epi8(v));
+        if (mask == 0)
+        {
+            return valid_utf8_prefix_ascii_long(data, n, 16);
+        }
+        pos = static_cast<std::size_t>(count_trailing_zeros(static_cast<std::uint64_t>(mask)));
+        // NOLINTEND(portability-simd-intrinsics)
+#else
+        constexpr std::uint64_t high = 0x8080808080808080ull;
+        std::uint64_t bad = read_eight_bytes(data) & high;
+        if (bad != 0)
+        {
+            pos = static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u;
+        }
+        else
+        {
+            bad = read_eight_bytes(data + 8) & high;
+            if (bad == 0)
+            {
+                return valid_utf8_prefix_ascii_long(data, n, 16);
+            }
+            pos = 8u + (static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u);
+        }
+#endif
+        if (data[pos] < 0xC2u || data[pos] > 0xF4u)
+        {
+            return pos;
+        }
+    }
+    return valid_utf8_prefix_run_non_ascii(data, n, pos);
+}
+
+// Continue valid_utf8_string() for inputs longer than 16 bytes or containing
+// non-ASCII bytes. Kept out of line so the short-ASCII fast path stays small.
+// Uses vector_utf8_valid_blocks() for >= 32 bytes where available and
+// utf8_dfa_run() for non-ASCII runs (faster than utf8_dfa_prefix() since only
+// a boolean result is needed).
+JSON_HEDLEY_NEVER_INLINE inline bool valid_utf8_string_slow(const unsigned char* data, std::size_t n) noexcept
+{
+    const unsigned char* const end = data + n;
+    const unsigned char* p = data;
+#if JSON_SCAN_VECTOR_UTF8
+    if (n >= 32
+#if JSON_SCAN_SSSE3_DISPATCH
+            && cpu_has_ssse3()
+#endif
+       )
+    {
+        p = utf8_block_boundary(data, vector_utf8_valid_blocks(data, end));
+        if (p == end)
+        {
+            return true;
+        }
+        if (*p < 0x80u)
+        {
+            const auto tail_len = static_cast<std::size_t>(end - p);
+            if (tail_len <= 16 && is_short_ascii(p, tail_len))
+            {
+                return true;
+            }
+        }
+    }
+    else if (n > 16 && data[0] < 0x80u)
+    {
+        return valid_utf8_prefix(data, n) == n;
+    }
+#else
+    if (n > 16 && data[0] < 0x80u)
+    {
+        return valid_utf8_prefix(data, n) == n;
+    }
+#endif
+    while (p != end)
+    {
+        if (*p >= 0x80u)
+        {
+            p = utf8_dfa_run(p, end);
+            if (p == nullptr)
+            {
+                return false;
+            }
+            continue;
+        }
+        p = utf8_skip_ascii_run(p, end);
+    }
+    return true;
+}
+
+/*!
+@brief whether [data, data+n) is valid UTF-8, for checking whole strings
+
+The same answer as valid_utf8_prefix(data, n) == n. Short ASCII strings, the
+most common keys and values, are decided in one test, and long strings are
+checked 16 bytes at a time where the vector check is available.
+*/
+inline bool valid_utf8_string(const unsigned char* data, std::size_t n) noexcept
+{
+    if (n == 0)
+    {
+        return true;
+    }
+    if (data[0] < 0x80u && n <= 16 && is_short_ascii(data, n))
+    {
+        return true;
+    }
+    return valid_utf8_string_slow(data, n);
+}
+
+#if JSON_SCAN_VECTOR_UTF8
+/// the end of scan_string_vector from block, where the vector loop stopped
+/// (ill-formed UTF-8, or fewer than 16 bytes left): one byte or sequence at a
+/// time, from the start of a sequence that crosses into the block
+inline const unsigned char* scan_string_finish(const unsigned char* p, const unsigned char* block, const unsigned char* e) noexcept
+{
+    block = utf8_block_boundary(p, block);
     for (p = block; p != e;)
     {
         if (*p < 0x80)
@@ -440,18 +855,14 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t scalar_string_bulk_run(const unsigned char
         }
 #endif
 #if !JSON_SCAN_VECTOR_UTF8 || JSON_SCAN_SSSE3_DISPATCH
-        // a run of multi-byte sequences (e.g. CJK text) is validated sequence
-        // by sequence without searching for the next special byte in between
-        do
+        // a run of multi-byte sequences (e.g. CJK text) is validated as a whole
+        const unsigned char* const run_end = utf8_dfa_run(p, e);
+        if (JSON_HEDLEY_UNLIKELY(run_end == nullptr))
         {
-            const std::size_t seq = validate_one_utf8(p, static_cast<std::size_t>(e - p));
-            if (seq == 0)
-            {
-                return static_cast<std::size_t>(p - data); // ill-formed or truncated: let the byte path diagnose it
-            }
-            p += seq;
+            // ill-formed or truncated: let the byte path diagnose it
+            return static_cast<std::size_t>(utf8_dfa_prefix(p, e) - data);
         }
-        while (p != e && *p >= 0x80u);
+        p = run_end;
 #endif
     }
     return static_cast<std::size_t>(p - data);
@@ -462,17 +873,10 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t scalar_string_bulk_run(const unsigned char
 // bytes are *not* stops here - the whole run is handed to simdutf), or n.
 inline std::size_t find_string_delimiter(const unsigned char* data, std::size_t n) noexcept
 {
-    constexpr std::uint64_t ones = 0x0101010101010101ull;
-    constexpr std::uint64_t high = 0x8080808080808080ull;
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8)
     {
-        const std::uint64_t v = read_eight_bytes(data + i);
-        const std::uint64_t q = v ^ 0x2222222222222222ull;
-        const std::uint64_t b = v ^ 0x5C5C5C5C5C5C5C5Cull;
-        const std::uint64_t hit = ((q - ones) & ~q & high)
-                                  | ((b - ones) & ~b & high)
-                                  | ((v - 0x2020202020202020ull) & ~v & high);
+        const std::uint64_t hit = swar_string_delimiter(read_eight_bytes(data + i));
         if (hit != 0)
         {
             // the lowest flagged byte is the first delimiter (see find_string_special())
@@ -546,6 +950,54 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t lexer_string_bulk_run(const unsigned char*
 #endif
 }
 
+struct simple_escape_entry
+{
+    // at most one term is nonzero
+    static constexpr std::uint8_t at(const unsigned char c) noexcept
+    {
+        return static_cast<std::uint8_t>(
+                   (c == '"' ? '"' : 0)
+                   | (c == '\\' ? '\\' : 0)
+                   | (c == '/' ? '/' : 0)
+                   | (c == 'b' ? '\b' : 0)
+                   | (c == 'f' ? '\f' : 0)
+                   | (c == 'n' ? '\n' : 0)
+                   | (c == 'r' ? '\r' : 0)
+                   | (c == 't' ? '\t' : 0));
+    }
+};
+
+// The character that the simple escape backslash-@a c stands for ('"', the
+// backslash, '/', 'b', 'f', 'n', 'r', 't'), or 0 for any other @a c ('u'
+// included). One table lookup instead of a switch: in text made of escapes,
+// the switch's jump mispredicts on most escapes (simdjson's escape_map).
+inline unsigned char simple_escape(const unsigned char c) noexcept
+{
+    // constant-initialized from the rule: no runtime loop, no guard
+    static constexpr std::array<std::uint8_t, 256> simple_escape_table = make_byte_table<std::uint8_t, simple_escape_entry>(make_index_sequence<256> {});
+    return simple_escape_table[c];
+}
+
+// The value of the hex digit @a c ('0'..'9', 'A'..'F', 'a'..'f'), or 0xFF for
+// any other byte.
+struct hex_digit_entry
+{
+    static constexpr std::uint8_t at(const unsigned char c) noexcept
+    {
+        return (c >= '0' && c <= '9') ? static_cast<std::uint8_t>(c - '0') : upper(c);
+    }
+
+    static constexpr std::uint8_t upper(const unsigned char c) noexcept
+    {
+        return (c >= 'A' && c <= 'F') ? static_cast<std::uint8_t>(c - 'A' + 10) : lower(c);
+    }
+
+    static constexpr std::uint8_t lower(const unsigned char c) noexcept
+    {
+        return (c >= 'a' && c <= 'f') ? static_cast<std::uint8_t>(c - 'a' + 10) : 0xFF;
+    }
+};
+
 // Decode the 4 hex digits at [data, data+4) - the digits following a `\u`
 // escape - into a codepoint 0x0000..0xFFFF via one table lookup per byte
 // (after yyjson's read_hex_u16), or return -1 if any of the 4 bytes is not a
@@ -556,27 +1008,8 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t lexer_string_bulk_run(const unsigned char*
 // unaffected by this fast path.
 inline int hex_codepoint(const unsigned char* data) noexcept
 {
-    static const std::array<std::uint8_t, 256> hex_digit_table = // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-    {
-        {
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 00..0F
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 10..1F
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 20..2F
-            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 30..3F ('0'..'9')
-            0xFF, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 40..4F ('A'..'F')
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 50..5F
-            0xFF, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 60..6F ('a'..'f')
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 70..7F
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 80..8F
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // 90..9F
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // A0..AF
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // B0..BF
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // C0..CF
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // D0..DF
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // E0..EF
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF  // F0..FF
-        }
-    };
+    // constant-initialized from the rule: no runtime loop, no guard
+    static constexpr std::array<std::uint8_t, 256> hex_digit_table = make_byte_table<std::uint8_t, hex_digit_entry>(make_index_sequence<256> {});
 
     const std::uint8_t d0 = hex_digit_table[data[0]];
     const std::uint8_t d1 = hex_digit_table[data[1]];

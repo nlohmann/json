@@ -12,9 +12,11 @@
 #include <array> // array
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint32_t, uint64_t
-#include <cstring> // memcpy
-#include <functional> // equal_to
-#include <string> // string
+#include <functional> // equal_to, less
+#include <iterator> // iterator_traits
+#include <map> // map
+#include <string> // char_traits, basic_string, string
+#include <type_traits> // false_type, integral_constant, is_same, true_type
 #include <utility> // move, pair, swap
 #include <vector> // vector
 
@@ -37,47 +39,6 @@ namespace view
 // members with duplicate keys resolved as parse() resolves them (the last
 // value, at the position of the first occurrence), and in document order if
 // the object type keeps an order (ordered_json), by key otherwise.
-
-/// whether n bytes are equal; the short texts of JSON (keys, numbers, most
-/// strings) are compared by two overlapping loads instead of a library call
-NLOHMANN_VIEW_ALWAYS_INLINE bool bytes_equal(const char* x, const char* y, std::size_t n) noexcept
-{
-    const auto load8 = [](const char* p)
-    {
-        std::uint64_t v = 0;
-        std::memcpy(&v, p, sizeof(v));
-        return v;
-    };
-    const auto load4 = [](const char* p)
-    {
-        std::uint32_t v = 0;
-        std::memcpy(&v, p, sizeof(v));
-        return v;
-    };
-    if (n >= 8)
-    {
-        for (std::size_t i = 0; i + 8 < n; i += 8)
-        {
-            if (load8(x + i) != load8(y + i))
-            {
-                return false;
-            }
-        }
-        return load8(x + n - 8) == load8(y + n - 8);
-    }
-    if (n >= 4)
-    {
-        return load4(x) == load4(y) && load4(x + n - 4) == load4(y + n - 4);
-    }
-    for (std::size_t i = 0; i < n; ++i)
-    {
-        if (x[i] != y[i])
-        {
-            return false;
-        }
-    }
-    return true;
-}
 
 /// whether a float node holds the text nan, which an edit writes for a NaN (and records without a digit layout, so
 /// that a parsed float is told apart by one comparison of what the walk has loaded anyway): equal tokens are an
@@ -498,6 +459,34 @@ class view_side
     View m_view;
 };
 
+/// whether the members of an object type are in the order of key_less() already: a std::map of standard strings
+/// with the default comparator
+template<typename ObjectType>
+struct is_sorted_by_bytes : std::false_type {};
+
+template<typename CharAlloc, typename V, typename Compare, typename A>
+struct is_sorted_by_bytes<std::map<std::basic_string<char, std::char_traits<char>, CharAlloc>, V, Compare, A>>
+    : disjunction<std::is_same<Compare, std::less<void>>, std::is_same<Compare, std::less<std::basic_string<char, std::char_traits<char>, CharAlloc>>>> {}; // NOLINT(modernize-use-transparent-functors): names the comparator to detect
+
+/// sort the members from first on by key, if they are not sorted yet
+template<typename Iterator>
+void sort_members(Iterator first, Iterator last, std::false_type /*sorted by bytes*/)
+{
+    using entry = typename std::iterator_traits<Iterator>::value_type;
+    const auto less = [](const entry & a, const entry & b)
+    {
+        return key_less(a.first, b.first);
+    };
+    if (!std::is_sorted(first, last, less))
+    {
+        std::sort(first, last, less);
+    }
+}
+
+template<typename Iterator>
+void sort_members(Iterator /*first*/, Iterator /*last*/, std::true_type /*sorted by bytes*/) noexcept
+{}
+
 /// the other side of a comparison: a basic_json value
 template<typename BasicJsonType, typename StringView>
 class json_side
@@ -595,15 +584,7 @@ class json_side
         }
         if (!ordered)
         {
-            const auto less = [](const std::pair<string_view_t, json_side>& a, const std::pair<string_view_t, json_side>& b)
-            {
-                return key_less(a.first, b.first);
-            };
-            const auto first = out.begin() + static_cast<std::ptrdiff_t>(base);
-            if (!std::is_sorted(first, out.end(), less))
-            {
-                std::sort(first, out.end(), less);
-            }
+            sort_members(out.begin() + static_cast<std::ptrdiff_t>(base), out.end(), is_sorted_by_bytes<typename BasicJsonType::object_t> {});
         }
         return true;
     }

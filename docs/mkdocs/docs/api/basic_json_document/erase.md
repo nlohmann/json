@@ -57,8 +57,8 @@ has `erase`; calling it on a read-only `basic_json_document` fails to compile (`
 1. Throws [`type_error.307`](../../home/exceptions.md#jsonexceptiontype_error307) if `object` is not an object — the
    same message [`BasicJsonType::erase`](../basic_json/erase.md) throws for the same type.
 2. Throws `type_error.307` if `array` is not an array. Throws
-   [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) if `idx` is negative, or if
-   `#!cpp idx >= array.size()`.
+   [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) if `idx` is negative, cannot be
+   represented as `#!cpp std::size_t`, or if `#!cpp idx >= array.size()`.
 3. Throws [`out_of_range.405`](../../home/exceptions.md#jsonexceptionout_of_range405) ("JSON pointer has no parent")
    if `ptr` is empty. Throws what [`at`](../basic_json_view/at.md) throws (overload 3) for resolving `ptr`'s parent.
    For the last reference token itself: if the parent is an array, throws what 2. throws for an index that is out of
@@ -77,7 +77,10 @@ always starts from this document's own [`root()`](root.md).
 
 ## Complexity
 
-1. Linear in the number of members of `object`.
+1. Linear in the number of members of `object` (they are copied and compacted when removed). Objects with 128 or more
+   members get a hash index of their keys while parsing (see [`at`](../basic_json_view/at.md#complexity)), so while
+   `object` still uses its parsed layout, erasing a missing `key` takes constant time on average (without switching
+   `object` to links).
 2. Linear in the number of elements of `array` at or after `idx` (they move one slot over).
 3. Linear in the number of reference tokens of `ptr` and, for each token, in the number of members of the object at
    that level or the index into the array (as [`at`](../basic_json_view/at.md)), plus the complexity of 1. or 2. for

@@ -28,6 +28,7 @@ using nlohmann::json;
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -45,6 +46,38 @@ namespace
 {
 using nlohmann::detail::view::document_data;
 using nlohmann::detail::view::node;
+
+// a base class whose destructor matters: counts the live instances, so a value
+// constructed over another without destroying it shows up
+std::int64_t& live_bases()
+{
+    static std::int64_t count = 0;
+    return count;
+}
+
+struct counted_base
+{
+    counted_base() noexcept
+    {
+        ++live_bases();
+    }
+    counted_base(const counted_base& /*unused*/) noexcept
+    {
+        ++live_bases();
+    }
+    counted_base(counted_base&& /*unused*/) noexcept
+    {
+        ++live_bases();
+    }
+    counted_base& operator=(const counted_base&) = default;
+    counted_base& operator=(counted_base&&) = default;
+    ~counted_base()
+    {
+        --live_bases();
+    }
+};
+
+using counted_json = json::with_base_class_t<counted_base>;
 
 // the node index of a text; a vector input has no terminating NUL, so that
 // AddressSanitizer catches any read past the last byte
@@ -293,6 +326,20 @@ TEST_CASE("json_view string_ref")
     CHECK(o.str() == "abc");
 }
 
+#if defined(JSON_TEST_ASSUME_NO_SSSE3) && defined(__SSSE3__)
+    #error JSON_TEST_ASSUME_NO_SSSE3 requires a build without compile-time SSSE3
+#endif
+
+#if defined(JSON_TEST_ASSUME_NO_SSSE3) && NLOHMANN_VIEW_SSSE3_DISPATCH
+TEST_CASE("json_view builder: SSE2 without SSSE3")
+{
+    CHECK_FALSE(nlohmann::detail::view::cpu_ssse3());
+    // Check both the initial query and the cached result.
+    CHECK_FALSE(nlohmann::detail::view::cpu_has_ssse3());
+    CHECK_FALSE(nlohmann::detail::view::cpu_has_ssse3());
+}
+#endif
+
 TEST_CASE("json_view builder")
 {
     SECTION("scalars and containers")
@@ -404,6 +451,14 @@ TEST_CASE("json_view builder")
         REQUIRE(shallow.ok);
         shallow.data->max_depth = 1;
         CHECK(nlohmann::detail::view::materialize<json, false>(*shallow.data, shallow.data->nodes) == json::parse(nested));
+        // a stack that is already on the heap grows too (the direct path for json and a custom base class, the SAX replay for ordered_json)
+        const std::string forty = std::string(40, '[') + "1" + std::string(40, ']');
+        const built stale = build(forty, false, false, false);
+        REQUIRE(stale.ok);
+        stale.data->max_depth = 17;
+        CHECK(nlohmann::detail::view::materialize<json, false>(*stale.data, stale.data->nodes) == json::parse(forty));
+        CHECK(nlohmann::detail::view::materialize<counted_json, false>(*stale.data, stale.data->nodes) == counted_json::parse(forty));
+        CHECK(nlohmann::detail::view::materialize<nlohmann::ordered_json, false>(*stale.data, stale.data->nodes) == nlohmann::ordered_json::parse(forty));
 
         // the open containers beyond 64 levels live on the heap
         for (const std::size_t depth :
@@ -429,6 +484,47 @@ TEST_CASE("json_view builder")
             CHECK(o.data->max_depth == depth);
             CHECK(!build(std::string(depth, '[') + std::string(depth - 1, ']'), false, false, false).ok);
         }
+    }
+
+    SECTION("a custom base class")
+    {
+        // materialize() destroys every base it constructs, also the one of the
+        // null value each value is constructed over (and of a duplicate key's
+        // earlier value, in an object with containers and in one without)
+        const std::string text = R"({"a":[1,{"b":null},[2,"x"]],"a":true,"c":{"d":1.5,"e":[],"d":"y"}})";
+        const built doc = build(text, false, false, false);
+        REQUIRE(doc.ok);
+        const std::int64_t before = live_bases();
+        {
+            const auto value = nlohmann::detail::view::materialize<counted_json, false>(*doc.data, doc.data->nodes);
+            CHECK(value == counted_json::parse(text));
+        }
+        CHECK(live_bases() == before);
+    }
+
+    SECTION("an array type without reserve()")
+    {
+        using deque_json = json::with_array_t<std::deque>;
+        using deque_document = nlohmann::basic_json_document<deque_json>;
+        using deque_editable_document = nlohmann::basic_json_document<deque_json, nlohmann::view_mode::editable>;
+
+        const std::string text = R"({"a":[1,-2,3.5,true,false,null,"hi",[],{}],"b":{"x":[1,2],"x":[3,[4]]},"empty":[]})";
+        const auto expected = deque_json::parse(text);
+
+        const built raw = build(text, false, false, false);
+        REQUIRE(raw.ok);
+        const auto direct = nlohmann::detail::view::materialize<deque_json, false>(*raw.data, raw.data->nodes);
+        CHECK(direct == expected);
+
+        const auto doc = deque_document::parse(text);
+        CHECK(doc.root().materialize() == expected);
+        CHECK(doc.root().get<deque_json>() == expected);
+
+        auto editable = deque_editable_document::parse(text);
+        editable.push_back(editable.root()["a"], 42);
+        auto expected_edited = expected;
+        expected_edited["a"].push_back(42);
+        CHECK(editable.root().materialize() == expected_edited);
     }
 
     SECTION("generated documents and damaged copies")

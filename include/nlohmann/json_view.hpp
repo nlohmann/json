@@ -455,7 +455,8 @@ class basic_json_view
         return *it;
     }
 
-    /// the last element or member value (linear in the size); a primitive
+    /// the last element or member value (constant for unedited arrays without
+    /// subtrees and for growable edited arrays; otherwise linear); a primitive
     /// value itself. Throws invalid_iterator.214 for null, discarded views,
     /// and empty containers.
     basic_json_view back() const
@@ -585,9 +586,9 @@ class basic_json_view
     /// NLOHMANN_JSON_SERIALIZE_ENUM macros, say) read the view; other types
     /// go through materialize().get<T>()
     template<typename T>
-    NLOHMANN_VIEW_ALWAYS_INLINE T get() const
+    NLOHMANN_VIEW_ALWAYS_INLINE typename std::remove_cv<T>::type get() const
     {
-        return get_impl(detail::view::value_tag<T> {}, detail::priority_tag<2> {});
+        return get_impl(detail::view::value_tag<typename std::remove_cv<T>::type> {}, detail::priority_tag<2> {});
     }
 
     /// as BasicJsonType::get_to(): the types get<T>() converts directly are
@@ -1008,6 +1009,14 @@ class basic_json_view
 
     // --- get_to() dispatch ---
 
+    /// reuse the destination string's storage
+    template<typename Traits, typename Alloc>
+    void get_to_impl(std::basic_string<char, Traits, Alloc>& v, std::integral_constant<int, 2> /*direct*/) const
+    {
+        const string_view_t s = get_string();
+        v.assign(s.data(), s.size());
+    }
+
     template<typename T>
     void get_to_impl(T& v, std::integral_constant<int, 2> /*direct*/) const
     {
@@ -1246,7 +1255,7 @@ class basic_json_document
         // (the decoded strings of a loaded image stay in the image)
         const bool arena_in_use = d.base[1] == d.arena.data();
         const bool shrink_arena = d.arena.capacity() > d.arena.size();
-        std::vector<char> arena(shrink_arena && arena_in_use ? d.arena : std::vector<char>());
+        decltype(d.arena) arena(shrink_arena && arena_in_use ? d.arena : decltype(d.arena)());
         // (edits link to the nodes of the index, which then stays in place)
         const bool shrink_nodes = d.nodes != d.inline_nodes && d.node_count != d.node_capacity && d.edits == nullptr;
         const bool into_header = d.node_count <= d.inline_capacity;
@@ -1488,11 +1497,16 @@ class basic_json_document
         return detail::view::editor<BasicJsonType, view_type>(*m_data);
     }
 
-    /// an index into @a array (out_of_range.401 if negative)
+    /// an index into @a array (out_of_range.401 if negative or too wide for size_t)
     template<typename I>
     static std::size_t index(const view_type& array, I idx)
     {
-        return index(array, idx, std::is_signed<I> {});
+        const auto result = index(array, idx, std::is_signed<I> {});
+        if (static_cast<I>(result) != idx)
+        {
+            detail::view::throw_array_index_out_of_range(detail::view::site_of(array), idx);
+        }
+        return result;
     }
 
     template<typename I>

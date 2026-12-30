@@ -800,6 +800,30 @@ class failing_adapter : public nlohmann::detail::output_adapter_protocol<char>
 } // namespace
 #endif
 
+namespace
+{
+// a string type with only what the adapter of dump() needs, and no reserve()
+struct appending_string
+{
+    std::string str;
+
+    std::size_t size() const noexcept
+    {
+        return str.size();
+    }
+
+    void push_back(char c)
+    {
+        str.push_back(c);
+    }
+
+    void append(const char* s, std::size_t length)
+    {
+        str.append(s, length);
+    }
+};
+} // namespace
+
 TEST_CASE("output adapters")
 {
     SECTION("writing a single character")
@@ -823,6 +847,18 @@ TEST_CASE("output adapters")
         string_adapter.write_character('e');
         string_adapter.write_character('f');
         CHECK(as_string == "ef");
+    }
+
+    SECTION("the adapter of dump() with a string type without reserve()")
+    {
+        // dump() reserves capacity for big outputs only if the string type
+        // has reserve(); without it, the adapter just appends
+        appending_string as_string {std::string()};
+        nlohmann::detail::output_dump_string_adapter<char, appending_string> dump_adapter(as_string);
+        dump_adapter.write_character('g');
+        const std::string block(600, 'h');
+        dump_adapter.write_characters(block.data(), block.size());
+        CHECK(as_string.str == "g" + block);
     }
 
 #if !defined(JSON_NOEXCEPTION)

@@ -64,6 +64,10 @@ so the result can be larger than the value by a factor of its nesting depth (see
 
 ## Notes
 
+Once the output reaches 512 characters, the result reserves 1 MiB, and four times as much whenever that is not enough,
+up to 64 MiB. This saves copies and page faults while the string grows, but the returned string can have a much larger
+`capacity()` than `size()`. Call `shrink_to_fit()` on a result that is kept for long.
+
 Floating-point numbers are written with the fewest digits that read back as the same value (for `#!cpp double`; see
 [number handling](../../features/types/number_handling.md#number-serialization)).
 
@@ -106,3 +110,4 @@ Binary values are serialized as an object containing two keys:
 - Error handler `keep` added in version 3.13.0.
 - Doubles are written with the shortest digits (Żmij instead of Grisu2) since version 3.13.0; about 0.1% of doubles are
   written differently, most of them with fewer digits.
+- The result reserves capacity for outputs of 512 characters or more since version 3.13.0.

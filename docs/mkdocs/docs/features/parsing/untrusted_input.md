@@ -176,25 +176,39 @@ instead of crashing an application that forgot to catch it. See
 
 ## Duplicate object keys
 
-The JSON specification leaves the handling of repeated keys in an object up to the implementation, and this library
-does too: as described in [`object_t`](../../api/basic_json/object_t.md#behavior), it is unspecified which of the
-values for a repeated key ends up in the parsed object. If your application must reject duplicate keys instead of
-silently resolving them one way or another, see the
+The JSON specification leaves the handling of repeated keys in an object up to the implementation. As described in
+[`object_t`](../../api/basic_json/object_t.md#behavior), [`parse`](../../api/basic_json/parse.md) currently keeps the
+last value for a repeated key. A [`json_document`](../../api/basic_json_document/index.md) keeps all members instead,
+and looking up a repeated key in its views finds the **first** one; see
+[Duplicate keys](../json_view/differences.md#duplicate-keys).
+
+Code that reads the same text in another way may therefore see a different value, which an attacker can exploit if one
+part validates the input and another one uses it. This applies to another program, but also to an application that
+validates the input with a `json_document` and then uses the result of `parse`, or the other way round.
+
+If your application must reject duplicate keys instead of silently resolving them one way or another, see the
 [parser callback recipe for rejecting duplicate keys](parser_callbacks.md#recipe-rejecting-duplicate-object-keys).
+`json_document::parse` does not take a parser callback; there, check the members of each object with
+[`items()`](../../api/basic_json_view/items.md), which visits every occurrence of a key, or a single key with
+[`count()`](../../api/basic_json_view/count.md).
 
 ## Objects with many keys in `ordered_json`
 
 [`ordered_json`](../../api/ordered_json.md) keeps the members of an object in a vector in insertion order
-([`ordered_map`](../../api/ordered_map.md)) and finds a key by searching all members. Parsing JSON text into an
-`ordered_json` avoids that search for objects with many keys and takes linear time. The binary readers
+([`ordered_map`](../../api/ordered_map.md)) and finds a key by searching all members. The parsers avoid that search
+for objects with many keys — they find the keys in a hash table instead — so reading an object of `n` keys into an
+`ordered_json` takes linear time, from JSON text and from the binary formats
 ([`from_cbor`](../../api/basic_json/from_cbor.md), [`from_msgpack`](../../api/basic_json/from_msgpack.md),
 [`from_ubjson`](../../api/basic_json/from_ubjson.md), [`from_bjdata`](../../api/basic_json/from_bjdata.md),
-[`from_bson`](../../api/basic_json/from_bson.md), and [`from_bon8`](../../api/basic_json/from_bon8.md)) do not yet:
-reading an object of `n` keys into an `ordered_json` costs time proportional to `n²`. A flat object of 40,000 keys
-(about 300 KB of CBOR) takes about 1.3 s, against a few milliseconds as JSON text or into a `json`
-([#6104](https://github.com/nlohmann/json/issues/6104)). `json` is not affected. If you read untrusted binary input
-into `ordered_json`, bound the input size more tightly, read it into a `json`, or reject objects with many keys in a
-[SAX handler](sax_interface.md).
+[`from_bson`](../../api/basic_json/from_bson.md), and [`from_bon8`](../../api/basic_json/from_bon8.md)) alike.
+
+The hash table is not seeded, though, so keys crafted to share a hash still make every lookup scan them: with
+adversarial keys, reading a large object into `ordered_json` remains slow. If you read untrusted input into
+`ordered_json`, bound the input size more tightly, read it into a `json`, or reject objects with many keys in a
+[SAX handler](sax_interface.md). Versions up to and including 3.12.0 did not index keys at all: reading an object of
+`n` keys into an `ordered_json` cost time proportional to `n²`, for JSON text as well as for the binary formats — a
+flat object of 40,000 keys (about 300 KB of CBOR) took about 1.3 s, against a few milliseconds into a `json`
+([#6104](https://github.com/nlohmann/json/issues/6104)); `json` was not affected.
 
 ## Numbers
 
@@ -223,6 +237,19 @@ index, not with the size of the pointer: on a 64-bit platform, the index `100000
 indices (or the pointer as a whole) before using them, or use [`at`](../../api/basic_json/at.md) or
 [`contains`](../../api/basic_json/contains.md), which never add values.
 
+## JSON Patches
+
+A [JSON Patch](../json_patch.md) can come from untrusted input as well, for instance as the body of an HTTP `PATCH`
+request. Each "copy" operation can double the size of the document, for example when it copies the whole document (an
+empty "from") into a new member of itself, which [RFC 6902](https://tools.ietf.org/html/rfc6902) allows. The time and
+memory used by [`patch`](../../api/basic_json/patch.md) and [`patch_inplace`](../../api/basic_json/patch_inplace.md) can
+therefore grow exponentially with the number of "copy" operations: applied to an empty object, 22 operations that copy
+the document from `""` to `/0`, `/1`, ..., `/21` (805 bytes) create more than four million objects, which take several
+hundred megabytes on a 64-bit platform. Copying alternately between two values (`/a` to `/b/0`, then `/b` to `/a/1`, and
+so on) grows exponentially as well, so it is not enough to reject an empty "from" or copies of a value into itself. The
+library does not limit the number of operations or the size of the result. For patches from untrusted input, reject
+"copy" operations, or limit their number as well as the size of the document and of the patch before applying it.
+
 ## Checklist
 
 - Wrap parsing in a `#!cpp try`/`#!cpp catch` block, or use `allow_exceptions=false`/`accept()` if your environment
@@ -230,8 +257,8 @@ indices (or the pointer as a whole) before using them, or use [`at`](../../api/b
 - If the input's nesting depth matters to you (for example because you pretty-print, log, or flatten it), enforce your
   own limit with a [parser callback](parser_callbacks.md#recipe-max-nesting-depth-via-a-callback) or a
   [SAX handler](sax_interface.md); the library bounds the call stack but not memory use.
-- If you read untrusted binary input into `ordered_json`, mind that objects with many keys are
-  [slow to read](#objects-with-many-keys-in-ordered_json).
+- If you read untrusted input into `ordered_json`, mind that objects with many keys are
+  [slow to read](#objects-with-many-keys-in-ordered_json) when the keys are crafted to share a hash.
 - Bound the size of the input itself before parsing, independent of the library's own bounded allocations for binary
   format lengths.
 - Decide up front how you want a string with invalid UTF-8 — from any source, not only parsing — to be serialized
@@ -240,10 +267,14 @@ indices (or the pointer as a whole) before using them, or use [`at`](../../api/b
   valid UTF-8; by default they are not checked (BON8 always checks).
 - If a stray NUL byte silently truncating trailing input is a problem for your input format, define
   `JSON_STRICT_NUL_HANDLING`.
-- Decide whether duplicate object keys should be an error for your application, and add a callback if so.
+- Decide whether [duplicate object keys](#duplicate-object-keys) should be an error for your application, and add a
+  callback (or, for a `json_document`, a check of the members) if so. Do not validate with `json_document` and then use
+  the result of `parse`, or vice versa, unless duplicate keys are rejected.
 - Do not enable `ignore_comments` or `ignore_trailing_commas` for input that must be strictly conforming JSON.
 - Check the array indices of untrusted JSON Pointers and flattened keys before passing them to the non-const
   `operator[]` or `unflatten()`, which fill arrays with `#!json null` values up to the index.
+- Reject "copy" operations in untrusted JSON Patches, or limit their number as well as the size of the document and of
+  the patch, before passing it to `patch()` or `patch_inplace()`: each of them can double the size of the document.
 
 For the broader design rationale and how it is tested (fuzzing, sanitizers, static analysis), see the
 [assurance case](../../community/assurance_case.md) and [quality assurance](../../community/quality_assurance.md). To

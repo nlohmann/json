@@ -68,7 +68,14 @@ outputs are checked to describe the same value.
 (twitter statuses, citm_catalog performances, and 20,000 synthetic records): `get<T>()` on a view, which reads the
 view directly, against `materialize().get<T>()`, `json::parse` plus `get<T>()`, and `get<T>()` on an already parsed
 `json` value. Only nlohmann/json takes part, as the other libraries have no comparable mapping; all engines are
-checked to decode the same values.
+checked to decode the same values. The synthetic document runs three times, with the members of every object in the
+order of the macro declaration (`synthetic`), reversed (`synthetic/reversed`), and in a fixed pseudo-random order per
+object (`synthetic/shuffled`): mappers that expect the declared order can slow down a lot when the input has another
+one, and these rows show how much the order costs `from_json()`. `from_json()` looks up every member from the
+start of its object, so all orders execute the same number of instructions. A reversed order costs nothing. A
+shuffled order costs about 30 % more cycles in both the parse and the decoding, because the branch predictor can no
+longer learn the sequence of keys and value types; resuming each lookup after the previous match was tried, and was
+slower in every order.
 
 Before anything is timed, all engines must accept each document and agree on the traversal: the number of values, the
 bytes of all strings and keys, and the sum of all numbers. All engines run interleaved in every round, and the best

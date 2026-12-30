@@ -8,9 +8,11 @@
 
 #pragma once
 
-#include <algorithm> // min
+#include <algorithm> // min, reverse
 #include <cstddef> // size_t
+#include <cstdint> // intmax_t, uintmax_t
 #include <string> // string, to_string
+#include <type_traits> // conditional, is_signed
 #include <vector> // vector
 
 #include <nlohmann/json.hpp>
@@ -357,11 +359,43 @@ template<typename Unused = void>
     NLOHMANN_VIEW_THROW(parse_error::create(id, 0, msg, nullptr));
 }
 
+// Promote character indices explicitly, avoiding ambiguous to_string overloads
+// and -Wsign-promo, while preserving the range of standard integer types.
+template<typename Index>
+enable_if_t < (sizeof(Index) <= sizeof(std::uintmax_t)), std::string > array_index_string(Index idx)
+{
+    using promoted = typename std::conditional<std::is_signed<Index>::value, std::intmax_t, std::uintmax_t>::type;
+    return std::to_string(static_cast<promoted>(idx));
+}
+
+// Extended integers (such as __int128 in GNU mode) have no to_string overload.
+// Work with the signed remainder directly so the minimum value is safe too.
+template<typename Index>
+enable_if_t < (sizeof(Index) > sizeof(std::uintmax_t)), std::string > array_index_string(Index idx)
+{
+    const Index zero = 0;
+    const bool negative = idx < zero;
+    std::string result;
+    do
+    {
+        const auto digit = idx % 10;
+        result.push_back(static_cast<char>('0' + static_cast<int>(digit < zero ? -digit : digit)));
+        idx /= 10;
+    }
+    while (idx != zero);
+    if (negative)
+    {
+        result.push_back('-');
+    }
+    std::reverse(result.begin(), result.end());
+    return result;
+}
+
 /// out_of_range.401: the array index @a idx is not below the size
 template<typename Index>
 [[noreturn]] NLOHMANN_VIEW_NOINLINE void throw_array_index_out_of_range(const error_site site, const Index idx)
 {
-    throw_out_of_range(site, exception_id::array_index_out_of_range, concat("array index ", std::to_string(idx), " is out of range"));
+    throw_out_of_range(site, exception_id::array_index_out_of_range, concat("array index ", array_index_string(idx), " is out of range"));
 }
 
 /// out_of_range.402: the JSON Pointer token '-' of an array of @a size elements

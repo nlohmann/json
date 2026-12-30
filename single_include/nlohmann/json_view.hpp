@@ -102,6 +102,9 @@
 
 
 
+#if defined(__linux__)
+    #include <sys/mman.h>
+#endif
 #include <array> // array
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint32_t
@@ -112,6 +115,8 @@
 #include <memory> // unique_ptr
 #include <new> // bad_alloc, operator new, placement new
 #include <string> // string
+#include <type_traits> // is_nothrow_constructible, is_nothrow_default_constructible
+#include <utility> // forward
 #include <vector> // vector
 
 // #include <nlohmann/json.hpp>
@@ -374,6 +379,36 @@ namespace detail
 namespace view
 {
 
+/// An allocator that leaves the elements it is asked to make by default uninitialized instead of zeroing them
+/// (vector::resize() of the decode arena, which the parser writes before it reads it, would otherwise fill what it
+/// is about to overwrite)
+template<typename T>
+struct default_init_allocator : std::allocator<T>
+{
+    template<typename U>
+    struct rebind
+    {
+        using other = default_init_allocator<U>;
+    };
+
+    default_init_allocator() noexcept = default;
+
+    template<typename U>
+    default_init_allocator(const default_init_allocator<U>& /*other*/) noexcept {} // NOLINT(google-explicit-constructor,hicpp-explicit-conversions)
+
+    template<typename U>
+    void construct(U* ptr) noexcept(std::is_nothrow_default_constructible<U>::value)
+    {
+        ::new (static_cast<void*>(ptr)) U;
+    }
+
+    template<typename U, typename... Args>
+    void construct(U* ptr, Args&& ... args) noexcept(std::is_nothrow_constructible<U, Args...>::value)
+    {
+        ::new (static_cast<void*>(ptr)) U(std::forward<Args>(args)...);
+    }
+};
+
 /// storage of a parsed document; heap-allocated (header and an initial node
 /// array in one block) so that views survive moves of the owning document
 struct document_data
@@ -386,7 +421,7 @@ struct document_data
     node* inline_nodes = nullptr; ///< node array allocated together with this header
     std::size_t inline_capacity = 0;
     std::size_t max_depth = 0; ///< deepest nesting of arrays and objects (the root container is depth 1)
-    std::vector<char> arena; ///< decoded strings that contained escapes (no terminator: they are handed out with their length)
+    std::vector<char, default_init_allocator<char>> arena; ///< decoded strings that contained escapes (no terminator: they are handed out with their length)
     std::size_t arena_size = 0; ///< bytes of decoded strings at base[1] (the arena, or those of a loaded image)
     std::string owned; ///< owned copy of the input, if any (a std::string, so that its NUL serves as the parser's sentinel)
     std::vector<std::uint8_t> owned_image; ///< a loaded image the document owns (the text and the decoded strings point into it)
@@ -521,6 +556,52 @@ struct document_data
     [[noreturn]] NLOHMANN_VIEW_NOINLINE static void throw_bad_alloc()
     {
         NLOHMANN_VIEW_THROW(std::bad_alloc());
+    }
+
+    /// a large block: transparent huge pages for its 2 MiB-aligned interior, so that writing it takes one page
+    /// fault per 2 MiB instead of one per 4 KiB (Linux with THP in "madvise" mode, the default of many
+    /// distributions; a no-op otherwise)
+    static NLOHMANN_VIEW_NOINLINE void advise_huge_now(const void* p, std::size_t size) noexcept
+    {
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+        const std::uintptr_t huge = std::uintptr_t {2} << 20u;
+        const auto first = (reinterpret_cast<std::uintptr_t>(p) + huge - 1) & ~(huge - 1); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto last = (reinterpret_cast<std::uintptr_t>(p) + size) & ~(huge - 1); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        if (last > first)
+        {
+            static_cast<void>(::madvise(reinterpret_cast<void*>(first), last - first, MADV_HUGEPAGE)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+        }
+#else
+        static_cast<void>(p);
+        static_cast<void>(size);
+#endif
+    }
+
+    /// the size from which advise_huge() asks for huge pages
+    static constexpr std::size_t huge_min_bytes() noexcept
+    {
+        return std::size_t{4} << 20u;
+    }
+
+    static NLOHMANN_VIEW_ALWAYS_INLINE void advise_huge(const void* p, std::size_t size) noexcept
+    {
+        if (NLOHMANN_VIEW_UNLIKELY(size >= huge_min_bytes()))
+        {
+            advise_huge_now(p, size);
+        }
+    }
+
+    /// reserve() for a large index, before the parse loop starts (which then finds the room it asks for): with
+    /// huge pages where advise_huge() gets them. Out of line and outside the parse loop, so that the loop's code
+    /// stays as it is.
+    NLOHMANN_VIEW_NOINLINE void reserve_huge(std::size_t n)
+    {
+        const node* const before = nodes;
+        reserve(n);
+        if (nodes != before)
+        {
+            advise_huge_now(nodes, node_capacity * sizeof(node));
+        }
     }
 
     /// make room for n nodes; keeps the first node_count nodes (throws
@@ -721,6 +802,8 @@ NLOHMANN_JSON_NAMESPACE_END
 // NLOHMANN_VIEW_NO_TARGET_ATTRIBUTE (set by the GCC module interface, where GCC
 // ignores the target attribute and then rejects the SSSE3 intrinsics) keeps the
 // check portable without disabling the SSE2 code.
+// JSON_TEST_ASSUME_NO_SSSE3 is a test-only override that makes the CPU check
+// return false to exercise SSE2 scanning with scalar UTF-8 validation.
 //
 // The vector UTF-8 check (utf8_lookup4) is adapted from simdjson
 // (https://github.com/simdjson/simdjson, Daniel Lemire, Geoff Langdale, John
@@ -750,8 +833,8 @@ NLOHMANN_JSON_NAMESPACE_END
 #if NLOHMANN_VIEW_SSE2 && !NLOHMANN_VIEW_SSSE3 && !defined(NLOHMANN_VIEW_NO_TARGET_ATTRIBUTE) && ((defined(__clang__) && __clang_major__ >= 4) || (defined(__GNUC__) && !defined(__clang__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9))))
     // (GCC before 4.9 has no SSSE3 intrinsics without -mssse3)
     // <cpuid.h> of GCC before 11 has no include guard, and json.hpp and
-    // json_view.hpp both include it
-    #ifndef NLOHMANN_JSON_CPUID_INCLUDED
+    // json_view.hpp both include it; it also clashes with MinGW's <intrin.h>
+    #if !defined(NLOHMANN_JSON_CPUID_INCLUDED) && !defined(__MINGW32__)
         #define NLOHMANN_JSON_CPUID_INCLUDED
         #include <cpuid.h>
     #endif
@@ -853,10 +936,18 @@ NLOHMANN_VIEW_ALWAYS_INLINE unsigned copy_plain_run16(const unsigned char* p, ch
 /// whether the CPU has SSSE3 (CPUID leaf 1, ECX bit 9)
 inline bool cpu_ssse3() noexcept
 {
-#if defined(_MSC_VER) && !defined(__clang__)
+#if defined(JSON_TEST_ASSUME_NO_SSSE3)
+    // Exercise SSE2 string scanning with scalar UTF-8 checks on newer CPUs.
+    return false;
+#elif defined(_MSC_VER) && !defined(__clang__)
     std::array<int, 4> regs {{}};
     __cpuid(regs.data(), 1);
     return (static_cast<unsigned>(regs[2]) & (1u << 9u)) != 0;
+#elif defined(__MINGW32__)
+#if !defined(__clang__) || __clang_major__ >= 6
+    __builtin_cpu_init();
+#endif
+    return __builtin_cpu_supports("ssse3") != 0;
 #else
     unsigned eax = 0;
     unsigned ebx = 0;
@@ -1294,8 +1385,10 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_fraction_digits(const unsi
     while (e - p >= 16)
     {
         const __m128i in = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
-        // a digit is above '/' and below ':' (signed compares: a byte with the top bit set is negative, and neither)
-        const __m128i digits = _mm_and_si128(_mm_cmpgt_epi8(in, _mm_set1_epi8('/')), _mm_cmplt_epi8(in, _mm_set1_epi8(':')));
+        // a digit is '0' + 0..9: with 0x50 added (wrapping) '0'..'9' are -128..-119, below -118, and no other byte is
+        // (a signed compare: one add and one compare instead of two compares and an and)
+        // NOLINTNEXTLINE(portability-simd-intrinsics)
+        const __m128i digits = _mm_cmplt_epi8(_mm_add_epi8(in, _mm_set1_epi8(0x50)), _mm_set1_epi8(-118));
         const auto not_digit = static_cast<std::uint64_t>(~static_cast<unsigned>(_mm_movemask_epi8(digits)) & 0xFFFFu);
         if (not_digit != 0)
         {
@@ -1964,7 +2057,11 @@ run_found:
             // covers the escapes of a typical document without regrowing it
             wanted = (std::max)(wanted, (std::min)((static_cast<std::size_t>(m_end - m_begin) / 4) + 16, std::size_t{4096}));
         }
-        m_doc.arena.resize((std::max)(m_doc.arena.size() * 2, wanted));
+        const std::size_t size = (std::max)(m_doc.arena.size() * 2, wanted);
+        // (reserved before the resize writes it, so that a large arena gets huge pages)
+        m_doc.arena.reserve(size);
+        document_data::advise_huge(m_doc.arena.data(), m_doc.arena.capacity());
+        m_doc.arena.resize(size);
         m_arena_write = m_doc.arena.data() + used;
         m_arena_end = m_doc.arena.data() + m_doc.arena.size();
     }
@@ -2659,6 +2756,17 @@ template<typename FloatType, bool NulIsEnd>
 inline bool build(document_data& d, const char* src, std::size_t size, bool comments, bool trailing_commas, bool sentinel, bool validate_only,
                   parse_failure& failure)
 {
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+    if (!(validate_only && !comments && !trailing_commas))
+    {
+        // a large index is reserved here, with huge pages (see document_data::reserve_huge())
+        const std::size_t n = estimate_nodes(src, size);
+        if (NLOHMANN_VIEW_UNLIKELY(n >= document_data::huge_min_bytes() / sizeof(node)))
+        {
+            d.reserve_huge(n);
+        }
+    }
+#endif
     if (validate_only && !comments && !trailing_commas)
     {
         // accept() of plain JSON: nothing is stored. The other option sets
@@ -2695,9 +2803,11 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <array> // array
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint32_t, uint64_t
-#include <cstring> // memcpy
-#include <functional> // equal_to
-#include <string> // string
+#include <functional> // equal_to, less
+#include <iterator> // iterator_traits
+#include <map> // map
+#include <string> // char_traits, basic_string, string
+#include <type_traits> // false_type, integral_constant, is_same, true_type
 #include <utility> // move, pair, swap
 #include <vector> // vector
 
@@ -3222,47 +3332,6 @@ namespace view
 // value, at the position of the first occurrence), and in document order if
 // the object type keeps an order (ordered_json), by key otherwise.
 
-/// whether n bytes are equal; the short texts of JSON (keys, numbers, most
-/// strings) are compared by two overlapping loads instead of a library call
-NLOHMANN_VIEW_ALWAYS_INLINE bool bytes_equal(const char* x, const char* y, std::size_t n) noexcept
-{
-    const auto load8 = [](const char* p)
-    {
-        std::uint64_t v = 0;
-        std::memcpy(&v, p, sizeof(v));
-        return v;
-    };
-    const auto load4 = [](const char* p)
-    {
-        std::uint32_t v = 0;
-        std::memcpy(&v, p, sizeof(v));
-        return v;
-    };
-    if (n >= 8)
-    {
-        for (std::size_t i = 0; i + 8 < n; i += 8)
-        {
-            if (load8(x + i) != load8(y + i))
-            {
-                return false;
-            }
-        }
-        return load8(x + n - 8) == load8(y + n - 8);
-    }
-    if (n >= 4)
-    {
-        return load4(x) == load4(y) && load4(x + n - 4) == load4(y + n - 4);
-    }
-    for (std::size_t i = 0; i < n; ++i)
-    {
-        if (x[i] != y[i])
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 /// whether a float node holds the text nan, which an edit writes for a NaN (and records without a digit layout, so
 /// that a parsed float is told apart by one comparison of what the walk has loaded anyway): equal tokens are an
 /// equal value, except for this one
@@ -3682,6 +3751,34 @@ class view_side
     View m_view;
 };
 
+/// whether the members of an object type are in the order of key_less() already: a std::map of standard strings
+/// with the default comparator
+template<typename ObjectType>
+struct is_sorted_by_bytes : std::false_type {};
+
+template<typename CharAlloc, typename V, typename Compare, typename A>
+struct is_sorted_by_bytes<std::map<std::basic_string<char, std::char_traits<char>, CharAlloc>, V, Compare, A>>
+    : disjunction<std::is_same<Compare, std::less<void>>, std::is_same<Compare, std::less<std::basic_string<char, std::char_traits<char>, CharAlloc>>>> {}; // NOLINT(modernize-use-transparent-functors): names the comparator to detect
+
+/// sort the members from first on by key, if they are not sorted yet
+template<typename Iterator>
+void sort_members(Iterator first, Iterator last, std::false_type /*sorted by bytes*/)
+{
+    using entry = typename std::iterator_traits<Iterator>::value_type;
+    const auto less = [](const entry & a, const entry & b)
+    {
+        return key_less(a.first, b.first);
+    };
+    if (!std::is_sorted(first, last, less))
+    {
+        std::sort(first, last, less);
+    }
+}
+
+template<typename Iterator>
+void sort_members(Iterator /*first*/, Iterator /*last*/, std::true_type /*sorted by bytes*/) noexcept
+{}
+
 /// the other side of a comparison: a basic_json value
 template<typename BasicJsonType, typename StringView>
 class json_side
@@ -3779,15 +3876,7 @@ class json_side
         }
         if (!ordered)
         {
-            const auto less = [](const std::pair<string_view_t, json_side>& a, const std::pair<string_view_t, json_side>& b)
-            {
-                return key_less(a.first, b.first);
-            };
-            const auto first = out.begin() + static_cast<std::ptrdiff_t>(base);
-            if (!std::is_sorted(first, out.end(), less))
-            {
-                std::sort(first, out.end(), less);
-            }
+            sort_members(out.begin() + static_cast<std::ptrdiff_t>(base), out.end(), is_sorted_by_bytes<typename BasicJsonType::object_t> {});
         }
         return true;
     }
@@ -4437,9 +4526,11 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 
-#include <algorithm> // min
+#include <algorithm> // min, reverse
 #include <cstddef> // size_t
+#include <cstdint> // intmax_t, uintmax_t
 #include <string> // string, to_string
+#include <type_traits> // conditional, is_signed
 #include <vector> // vector
 
 // #include <nlohmann/json.hpp>
@@ -4463,7 +4554,11 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <array> // array
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint8_t
+#include <map> // map
+#include <type_traits> // false_type, is_same
 #include <string> // string
+#include <tuple> // forward_as_tuple, tuple
+#include <utility> // forward, move, piecewise_construct
 #include <vector> // vector
 
 // #include <nlohmann/json.hpp>
@@ -4677,7 +4772,7 @@ whose last element has none (the end of its closing bracket is found by
 scanning from the end of the last element).
 */
 template<typename BasicJsonType, bool Editable>
-BasicJsonType materialize(const document_data& d, const node* n)
+BasicJsonType materialize_sax(const document_data& d, const node* n)
 {
     using string_t = typename BasicJsonType::string_t;
     using input_t = iterator_input_adapter<const char*>;
@@ -4707,24 +4802,23 @@ BasicJsonType materialize(const document_data& d, const node* n)
 #if !JSON_DIAGNOSTIC_POSITIONS
     // a scalar needs neither the handler nor the stack of open containers
     // (with positions, it goes through the handler, which sets them)
-    switch (static_cast<value_t>(n->kind))
+    switch (n->kind)
     {
-        case value_t::string:
+        case node_kind::string:
             return BasicJsonType(string_t(d.str(*n), n->len));
-        case value_t::number_integer:
+        case node_kind::number_integer:
             return BasicJsonType(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(*n))));
-        case value_t::number_unsigned:
+        case node_kind::number_unsigned:
             return BasicJsonType(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(*n)));
-        case value_t::number_float:
+        case node_kind::number_float:
             return BasicJsonType(float_value<typename BasicJsonType::number_float_t>(d, *n));
-        case value_t::boolean:
+        case node_kind::boolean:
             return BasicJsonType((n->flags & node_flags::is_true) != 0);
-        case value_t::null:
+        case node_kind::null:
             return BasicJsonType(nullptr);
-        case value_t::object:
-        case value_t::array:
-        case value_t::binary:
-        case value_t::discarded:
+        case node_kind::object:
+        case node_kind::array:
+        case node_kind::link: // (never: navigation resolves links)
         default:
             break;
     }
@@ -4764,10 +4858,10 @@ BasicJsonType materialize(const document_data& d, const node* n)
 #endif
         // false positive: n comes from nav::value(), which never returns null for a valid index
         // @infer-ignore NULLPTR_DEREFERENCE
-        switch (static_cast<value_t>(n->kind))
+        switch (n->kind)
         {
-            case value_t::object:
-            case value_t::array:
+            case node_kind::object:
+            case node_kind::array:
             {
                 const bool object = n->kind == node_kind::object;
 #if JSON_DIAGNOSTIC_POSITIONS
@@ -4791,8 +4885,12 @@ BasicJsonType materialize(const document_data& d, const node* n)
                 }
                 if (NLOHMANN_VIEW_UNLIKELY(depth == capacity))
                 {
-                    // (deeper than the recorded nesting, e.g. after edits)
-                    deep.assign(open, open + depth);
+                    // (deeper than the recorded nesting, e.g. after edits; a
+                    // vector cannot be assigned from its own elements)
+                    if (open == shallow.data())
+                    {
+                        deep.assign(open, open + depth);
+                    }
                     deep.resize(depth * 2);
                     open = deep.data();
                     capacity = deep.size();
@@ -4806,27 +4904,26 @@ BasicJsonType materialize(const document_data& d, const node* n)
                                      };
                 break;
             }
-            case value_t::string:
+            case node_kind::string:
             {
                 string_t s(d.str(*n), n->len);
                 sax.string(s);
                 break;
             }
-            case value_t::number_integer:
+            case node_kind::number_integer:
                 sax.number_integer(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(*n))));
                 break;
-            case value_t::number_unsigned:
+            case node_kind::number_unsigned:
                 sax.number_unsigned(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(*n)));
                 break;
-            case value_t::number_float:
+            case node_kind::number_float:
                 sax.number_float(float_value<typename BasicJsonType::number_float_t>(d, *n), no_token);
                 break;
-            case value_t::boolean:
+            case node_kind::boolean:
                 sax.boolean((n->flags & node_flags::is_true) != 0);
                 break;
-            case value_t::null:
-            case value_t::binary:
-            case value_t::discarded:
+            case node_kind::null:
+            case node_kind::link: // (never: navigation resolves links)
             default:
                 // false positive: the parser's frame stack points into its own storage (never null)
                 // @infer-ignore NULLPTR_DEREFERENCE
@@ -4893,6 +4990,292 @@ BasicJsonType materialize(const document_data& d, const node* n)
         }
     }
 }
+
+#if !JSON_DIAGNOSTICS && !JSON_DIAGNOSTIC_POSITIONS
+/// whether materialize() builds the values itself: objects in a std::map with
+/// string_t keys (the default; objects in a vector need the key index of the
+/// SAX handler)
+template<typename ObjectType, typename StringType>
+struct is_std_map_of : std::false_type {};
+
+template<typename K, typename V, typename C, typename A, typename StringType>
+struct is_std_map_of<std::map<K, V, C, A>, StringType> : std::is_same<K, StringType> {};
+
+template<typename BasicJsonType>
+using has_std_map_objects = is_std_map_of<typename BasicJsonType::object_t, typename BasicJsonType::string_t>;
+
+template<typename BasicJsonType>
+struct builds_directly : has_std_map_objects<BasicJsonType> {};
+
+template<typename BasicJsonType>
+using has_default_base = std::is_same<typename BasicJsonType::json_base_class_t, json_default_base>;
+
+template<typename BasicJsonType>
+NLOHMANN_VIEW_ALWAYS_INLINE void destroy_null(BasicJsonType* /*slot*/, std::true_type /*default base*/) noexcept
+{
+}
+
+template<typename BasicJsonType>
+NLOHMANN_VIEW_ALWAYS_INLINE void destroy_null(BasicJsonType* slot, std::false_type /*default base*/) noexcept
+{
+    slot->~BasicJsonType();
+}
+
+/// construct a value over the null value at slot: a custom base class is
+/// destroyed first (the default one has nothing to destroy)
+template<typename BasicJsonType, typename... Args>
+NLOHMANN_VIEW_ALWAYS_INLINE void construct_over_null(BasicJsonType* slot, Args&& ... args)
+{
+    destroy_null(slot, has_default_base<BasicJsonType> {});
+    ::new (static_cast<void*>(slot)) BasicJsonType(std::forward<Args>(args)...);
+}
+
+/// construct the value of a leaf node (a scalar or an empty container) over the
+/// null value at slot
+template<typename BasicJsonType>
+NLOHMANN_VIEW_ALWAYS_INLINE void construct_leaf(BasicJsonType* slot, const document_data& d, const node& e)
+{
+    switch (e.kind)
+    {
+        case node_kind::string:
+        {
+            BasicJsonType value(typename BasicJsonType::string_t(d.str(e), e.len));
+            construct_over_null(slot, std::move(value));
+            break;
+        }
+        case node_kind::number_integer:
+            construct_over_null(slot, static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(e))));
+            break;
+        case node_kind::number_unsigned:
+            construct_over_null(slot, static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(e)));
+            break;
+        case node_kind::number_float:
+            construct_over_null(slot, float_value<typename BasicJsonType::number_float_t>(d, e));
+            break;
+        case node_kind::boolean:
+            construct_over_null(slot, (e.flags & node_flags::is_true) != 0);
+            break;
+        case node_kind::object:
+            construct_over_null(slot, value_t::object);
+            break;
+        case node_kind::array:
+            construct_over_null(slot, value_t::array);
+            break;
+        case node_kind::null:
+        case node_kind::link: // (never: navigation resolves links)
+        default:
+            break; // (the slot is null)
+    }
+}
+
+/// the null value of the member with the n bytes at key as its key. The key is made in the map's node: emplace() then
+/// searches the map once (operator[], and emplace() with a key in C++17, search in libstdc++ and then compare the key
+/// with both neighbors again).
+template<typename BasicJsonType, typename ObjectType>
+NLOHMANN_VIEW_ALWAYS_INLINE BasicJsonType* member_slot(ObjectType& members, const char* key, std::size_t n)
+{
+    BasicJsonType* const slot = &members.emplace(std::piecewise_construct, std::forward_as_tuple(key, n), std::tuple<>()).first->second;
+    if (NLOHMANN_VIEW_UNLIKELY(!slot->is_null()))
+    {
+        *slot = nullptr; // (a duplicate key: the last value wins)
+    }
+    return slot;
+}
+
+/// append the value of a leaf node (a scalar or an empty container) to an array
+template<typename BasicJsonType, typename ArrayType>
+NLOHMANN_VIEW_ALWAYS_INLINE void append_leaf(ArrayType& arr, const document_data& d, const node& e)
+{
+    switch (e.kind)
+    {
+        case node_kind::string:
+            arr.emplace_back(typename BasicJsonType::string_t(d.str(e), e.len));
+            break;
+        case node_kind::number_integer:
+            arr.emplace_back(static_cast<typename BasicJsonType::number_integer_t>(static_cast<std::int64_t>(integer_bits(e))));
+            break;
+        case node_kind::number_unsigned:
+            arr.emplace_back(static_cast<typename BasicJsonType::number_unsigned_t>(integer_bits(e)));
+            break;
+        case node_kind::number_float:
+            arr.emplace_back(float_value<typename BasicJsonType::number_float_t>(d, e));
+            break;
+        case node_kind::boolean:
+            arr.emplace_back((e.flags & node_flags::is_true) != 0);
+            break;
+        case node_kind::object:
+            arr.emplace_back(value_t::object);
+            break;
+        case node_kind::array:
+            arr.emplace_back(value_t::array);
+            break;
+        case node_kind::null:
+        case node_kind::link: // (never: navigation resolves links)
+        default:
+            arr.emplace_back();
+            break;
+    }
+}
+
+/*!
+@brief materialize() without the SAX handler: the values are built in place
+
+Each container gets the place of its elements (the reserved array, the map)
+when it opens, and every element is constructed where it stays. The same
+value as the replay into json_sax_dom_parser (a duplicate key keeps its last
+value).
+*/
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize_direct(const document_data& d, const node* n)
+{
+    static_assert(builds_directly<BasicJsonType>::value, "objects in a std::map keyed by string_t");
+    using array_t = typename BasicJsonType::array_t;
+    using object_t = typename BasicJsonType::object_t;
+    using nav = navigation<Editable>;
+
+    struct frame
+    {
+        const node* pos;
+        const node* end;
+        void* container; ///< the array_t or object_t the elements go to
+        bool object;
+    };
+
+    BasicJsonType result;
+    std::array<frame, 16> shallow; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): filled as containers open
+    std::vector<frame> deep{};
+    frame* open = shallow.data();
+    std::size_t capacity = shallow.size();
+    if (d.max_depth > capacity)
+    {
+        deep.resize(d.max_depth);
+        open = deep.data();
+        capacity = deep.size();
+    }
+    std::size_t depth = 0;
+    BasicJsonType* slot = &result; // the null value to construct the value at n over
+    for (;;)
+    {
+        switch (n->kind)
+        {
+            case node_kind::object:
+            case node_kind::array:
+            {
+                const bool object = n->kind == node_kind::object;
+                void* container = nullptr;
+                if (object)
+                {
+                    construct_over_null(slot, value_t::object);
+                    auto& members = slot->template get_ref<object_t&>();
+                    container = &members;
+                    if (!nav::editable() && n->len != 0 && n->next == (2 * n->len) + 1u)
+                    {
+                        // (a read-only document) the members are the nodes after the object, and no value has members of its own
+                        const node* const last = n + (2 * std::size_t{n->len});
+                        for (const node* k = n + 1; k < last; k += 2)
+                        {
+                            construct_leaf(member_slot<BasicJsonType>(members, d.str(*k), k->len), d, k[1]);
+                        }
+                        break; // (the enclosing container goes on after the object's nodes)
+                    }
+                }
+                else
+                {
+                    construct_over_null(slot, value_t::array);
+                    auto& arr = slot->template get_ref<array_t&>();
+                    detail::reserve_if_possible(arr, n->len, detail::priority_tag<1> {});
+                    container = &arr;
+                    if (!nav::editable() && n->len != 0 && n->next == n->len + 1u)
+                    {
+                        // (a read-only document) the elements are the nodes after the array, and none has elements of its own
+                        const node* const last = n + n->len;
+                        for (const node* e = n + 1; e <= last; ++e)
+                        {
+                            append_leaf<BasicJsonType>(arr, d, *e);
+                        }
+                        break; // (the enclosing container goes on after the array's nodes)
+                    }
+                }
+                if (NLOHMANN_VIEW_UNLIKELY(depth == capacity))
+                {
+                    if (open == shallow.data()) // (a vector cannot be assigned from its own elements)
+                    {
+                        deep.assign(open, open + depth);
+                    }
+                    deep.resize(depth * 2);
+                    open = deep.data();
+                    capacity = deep.size();
+                }
+                open[depth++] = frame{nav::first(d, n), nav::end(d, n), container, object};
+                break;
+            }
+            case node_kind::string:
+            case node_kind::number_integer:
+            case node_kind::number_unsigned:
+            case node_kind::number_float:
+            case node_kind::boolean:
+            case node_kind::null:
+            case node_kind::link: // (never: navigation resolves links)
+            default:
+                construct_leaf(slot, d, *n);
+                break;
+        }
+
+        for (;;)
+        {
+            if (depth == 0)
+            {
+                return result;
+            }
+            frame& f = open[depth - 1];
+            if (f.pos == f.end)
+            {
+                --depth;
+                continue;
+            }
+            const node* entry = f.pos;
+            if (f.object)
+            {
+                slot = member_slot<BasicJsonType>(*static_cast<object_t*>(f.container), d.str(*entry), entry->len);
+                ++entry;
+            }
+            else
+            {
+                auto& elements = *static_cast<array_t*>(f.container);
+                elements.emplace_back();
+                slot = &elements.back();
+            }
+            n = nav::value(entry);
+            f.pos = document_data::after(entry);
+            break;
+        }
+    }
+}
+
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize_dispatch(const document_data& d, const node* n, std::true_type /*direct*/)
+{
+    return materialize_direct<BasicJsonType, Editable>(d, n);
+}
+
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize_dispatch(const document_data& d, const node* n, std::false_type /*direct*/)
+{
+    return materialize_sax<BasicJsonType, Editable>(d, n);
+}
+
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize(const document_data& d, const node* n)
+{
+    return materialize_dispatch<BasicJsonType, Editable>(d, n, builds_directly<BasicJsonType> {});
+}
+#else
+template<typename BasicJsonType, bool Editable>
+BasicJsonType materialize(const document_data& d, const node* n)
+{
+    return materialize_sax<BasicJsonType, Editable>(d, n);
+}
+#endif
 
 }  // namespace view
 }  // namespace detail
@@ -5238,11 +5621,43 @@ template<typename Unused = void>
     NLOHMANN_VIEW_THROW(parse_error::create(id, 0, msg, nullptr));
 }
 
+// Promote character indices explicitly, avoiding ambiguous to_string overloads
+// and -Wsign-promo, while preserving the range of standard integer types.
+template<typename Index>
+enable_if_t < (sizeof(Index) <= sizeof(std::uintmax_t)), std::string > array_index_string(Index idx)
+{
+    using promoted = typename std::conditional<std::is_signed<Index>::value, std::intmax_t, std::uintmax_t>::type;
+    return std::to_string(static_cast<promoted>(idx));
+}
+
+// Extended integers (such as __int128 in GNU mode) have no to_string overload.
+// Work with the signed remainder directly so the minimum value is safe too.
+template<typename Index>
+enable_if_t < (sizeof(Index) > sizeof(std::uintmax_t)), std::string > array_index_string(Index idx)
+{
+    const Index zero = 0;
+    const bool negative = idx < zero;
+    std::string result;
+    do
+    {
+        const auto digit = idx % 10;
+        result.push_back(static_cast<char>('0' + static_cast<int>(digit < zero ? -digit : digit)));
+        idx /= 10;
+    }
+    while (idx != zero);
+    if (negative)
+    {
+        result.push_back('-');
+    }
+    std::reverse(result.begin(), result.end());
+    return result;
+}
+
 /// out_of_range.401: the array index @a idx is not below the size
 template<typename Index>
 [[noreturn]] NLOHMANN_VIEW_NOINLINE void throw_array_index_out_of_range(const error_site site, const Index idx)
 {
-    throw_out_of_range(site, exception_id::array_index_out_of_range, concat("array index ", std::to_string(idx), " is out of range"));
+    throw_out_of_range(site, exception_id::array_index_out_of_range, concat("array index ", array_index_string(idx), " is out of range"));
 }
 
 /// out_of_range.402: the JSON Pointer token '-' of an array of @a size elements
@@ -6068,9 +6483,15 @@ template<bool Editable>
 std::size_t count_members(const document_data& d, const node* object, const char* key, std::size_t n) noexcept
 {
     using nav = navigation<Editable>;
-    std::size_t result = 0;
+    const node* const first = find_member<Editable>(d, object, key, n);
+    if (first == nullptr)
+    {
+        return 0;
+    }
+    // Even with the index, find_member returns the first occurrence.
+    std::size_t result = 1;
     const node* const end = nav::end(d, object);
-    for (const node* m = nav::first(d, object); m != end; m = document_data::after(m + 1))
+    for (const node* m = document_data::after(first + 1); m != end; m = document_data::after(m + 1))
     {
         if (d.key_equals(*m, key, n))
         {
@@ -6125,14 +6546,13 @@ const node* element_at(const document_data& d, const node* array, std::size_t id
 template<bool Editable>
 const node* last_child(const document_data& d, const node* container) noexcept
 {
-    const std::size_t value_offset = container->kind == node_kind::object ? 1 : 0;
+    if (container->kind == node_kind::array)
+    {
+        return element_at<Editable>(d, container, container->len - 1u);
+    }
     const node* const end = navigation<Editable>::end(d, container);
     const node* last = navigation<Editable>::first(d, container);
-    if (value_offset == 0 && container->next == container->len + 1u && (!navigation<Editable>::editable() || (container->flags & node_flags::moved) == 0))
-    {
-        return last + (container->len - 1u); // an array without subtrees: the elements are the nodes after it
-    }
-    for (const node* c = document_data::after(last + value_offset); c != end; c = document_data::after(c + value_offset))
+    for (const node* c = document_data::after(last + 1); c != end; c = document_data::after(c + 1))
     {
         last = c;
     }
@@ -6146,6 +6566,8 @@ NLOHMANN_JSON_NAMESPACE_END
 // #include <nlohmann/detail/view/macro_scope.hpp>
 
 // #include <nlohmann/detail/view/node.hpp>
+
+// #include <nlohmann/detail/view/object_index.hpp>
 
 // #include <nlohmann/detail/view/scan.hpp>
 
@@ -6344,16 +6766,31 @@ class editor
         // lookups, iteration, and materialize() agree)
         node* slot = nullptr;
         bool duplicates = false;
-        for (const node* k = nav::first(m_doc, o), *end = nav::end(m_doc, o); k != end; k = document_data::after(k + 1))
+        const node* cur = nav::first(m_doc, o);
+        const node* const end = nav::end(m_doc, o);
+        if (NLOHMANN_VIEW_UNLIKELY(o->extra != 0) && (o->flags & node_flags::moved) == 0)
         {
-            if (key_equals(*k, key))
+            const node* const found = find_indexed(m_doc, o, key.data(), key.size());
+            if (found == nullptr)
+            {
+                cur = end;
+            }
+            else
+            {
+                slot = const_cast<node*>(nav::value(found + 1)); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to this document
+                cur = document_data::after(found + 1);
+            }
+        }
+        for (; cur != end; cur = document_data::after(cur + 1))
+        {
+            if (key_equals(*cur, key))
             {
                 if (slot != nullptr)
                 {
                     duplicates = true;
                     break;
                 }
-                slot = const_cast<node*>(nav::value(k + 1)); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to this document
+                slot = const_cast<node*>(nav::value(cur + 1)); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to this document
             }
         }
         if (slot != nullptr)
@@ -6445,6 +6882,10 @@ class editor
         if (o->kind != node_kind::object)
         {
             throw_type_error(site_of(object), exception_id::erase_wrong_type, "cannot use erase() with ", object.type_name());
+        }
+        if (NLOHMANN_VIEW_UNLIKELY(o->extra != 0) && (o->flags & node_flags::moved) == 0)
+        {
+            return find_indexed(m_doc, o, key.data(), key.size()) != nullptr ? erase_members(o, key, false) : 0;
         }
         for (const node* k = nav::first(m_doc, o), *end = nav::end(m_doc, o); k != end; k = document_data::after(k + 1))
         {
@@ -7956,8 +8397,17 @@ NLOHMANN_JSON_NAMESPACE_END
 
 #include <algorithm> // max
 #include <cstddef> // size_t
+#include <cstdint> // uint64_t
 #ifndef JSON_NO_IO
-    #include <cstdio> // FILE, fread
+    #include <cstdio> // FILE, fread, ftell
+    #if defined(_WIN32)
+        #include <stdio.h> // _fileno, _ftelli64 // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers)
+        #include <sys/types.h> // (for sys/stat.h)
+        #include <sys/stat.h> // _fstat64, _S_IFMT, _S_IFREG
+    #elif defined(__unix__) || defined(__APPLE__)
+        #include <stdio.h> // fileno // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers)
+        #include <sys/stat.h> // fstat, S_ISREG
+    #endif
 #endif
 #include <istream> // istream, streambuf
 #include <string> // basic_string, char_traits, string
@@ -8078,6 +8528,26 @@ adapter_input<typename std::decay<Adapter>::type> make_adapter_input(Adapter&& i
     return {std::forward<Adapter>(ia)};
 }
 
+/// the size of a read block, and the least room offered to a read: one page,
+/// the usual size of a filesystem block. It is a conventional size, not a tuned
+/// one: it only has to be large enough that a read is never tiny and that the
+/// read which finds the end of the input needs no regrowth of the string
+constexpr std::size_t read_block_size() noexcept
+{
+    return 4096;
+}
+
+/// make room for at least n characters in buf: never asks for less than its
+/// capacity, because before C++20 such a request may shrink the string (as
+/// libstdc++ before GCC 11 does) and move its characters
+inline void reserve_at_least(std::string& buf, std::size_t n)
+{
+    if (n > buf.capacity())
+    {
+        buf.reserve(n);
+    }
+}
+
 /// append the rest of a stream: its characters need no conversion, so they are
 /// read in blocks from the stream buffer, straight into buf (reusing its
 /// capacity). As the library's stream adapter, this reads the stream buffer
@@ -8089,10 +8559,20 @@ inline void append_stream(std::string& buf, std::istream& is)
     {
         return;
     }
+    // room for the rest when the stream buffer knows how much is left (for a
+    // file with libstdc++, the rest of the file), and for the read that finds
+    // the end: the input is then read in one block, without a reallocation and
+    // copy at each doubling of the string (only a hint: the loop below reads
+    // what is there)
+    const std::streamsize rest = sb->in_avail();
+    if (rest > 0 && static_cast<std::size_t>(rest) < buf.max_size() - buf.size() - read_block_size())
+    {
+        reserve_at_least(buf, buf.size() + static_cast<std::size_t>(rest) + read_block_size());
+    }
     for (;;)
     {
         const std::size_t used = buf.size();
-        const std::size_t room = (std::max)(buf.capacity() - used, std::size_t{4096});
+        const std::size_t room = (std::max)(buf.capacity() - used, read_block_size());
         buf.resize(used + room);
         const std::streamsize got = sb->sgetn(&buf[used], static_cast<std::streamsize>(room));
         buf.resize(used + static_cast<std::size_t>((std::max)(got, std::streamsize{0})));
@@ -8115,15 +8595,55 @@ struct is_c_stream
 {};
 
 #ifndef JSON_NO_IO
+/// the number of bytes left in a C stream that is a regular file (from its
+/// size and position), 0 for anything else and on other systems: a hint for
+/// the room to reserve; f is not null
+inline std::uint64_t file_rest(std::FILE* f) noexcept
+{
+#if defined(_WIN32)
+    struct _stat64 st {};
+    if (::_fstat64(_fileno(f), &st) == 0 && (st.st_mode & _S_IFMT) == _S_IFREG)
+    {
+        const auto here = ::_ftelli64(f);
+        if (here >= 0 && st.st_size > here)
+        {
+            return static_cast<std::uint64_t>(st.st_size - here);
+        }
+    }
+#elif defined(__unix__) || defined(__APPLE__)
+    struct stat st {};
+    if (::fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode))
+    {
+        const auto here = std::ftell(f);
+        if (here >= 0 && st.st_size > here)
+        {
+            return static_cast<std::uint64_t>(st.st_size - here);
+        }
+    }
+#else
+    static_cast<void>(f);
+#endif
+    return 0;
+}
+
 /// append the rest of a C stream: in blocks with fread, not character by
-/// character (the library's file adapter reads with fgetc);
-/// f is not null
+/// character (the library's file adapter reads with fgetc), and in one block
+/// when it is a regular file of known size; f is not null
 inline void append_file(std::string& buf, std::FILE* f)
 {
+    // room for the rest of a regular file and the byte that shows its end:
+    // the file is then read in one block, without a reallocation and copy at
+    // each doubling of the string (only a hint: the loop below reads what is
+    // there)
+    const std::uint64_t rest = file_rest(f);
+    if (rest > 0 && rest < buf.max_size() - buf.size() - 1)
+    {
+        reserve_at_least(buf, buf.size() + static_cast<std::size_t>(rest) + 1);
+    }
     for (;;)
     {
         const std::size_t used = buf.size();
-        const std::size_t room = (std::max)(buf.capacity() - used, std::size_t{4096});
+        const std::size_t room = (std::max)(buf.capacity() - used, read_block_size());
         buf.resize(used + room);
         const std::size_t got = std::fread(&buf[used], 1, room, f);
         buf.resize(used + got);
@@ -8284,7 +8804,8 @@ class view_iterator
 /*!
 @brief a (key, value) item of basic_json_view::items()
 
-The key of an array element is its index, as for basic_json::items().
+The key of an array element is its index; a primitive's key is empty, as for
+basic_json::items().
 Supports structured bindings: for (const auto [key, value] : view.items())
 */
 template<typename View>
@@ -8294,18 +8815,24 @@ class view_item
     using string_view_t = typename View::string_view_t;
     using iterator = view_iterator<View>;
 
-    view_item(const iterator& it, std::size_t index)
+    view_item(const iterator& it, std::size_t index, bool array)
         : m_it(it)
         , m_position(index)
+        , m_is_array(array)
     {}
 
-    /// the member key, or the element index for arrays (as text made on the
-    /// first call, so that iterating over the values pays nothing for it)
+    /// the member key, the element index for arrays (as text made on the
+    /// first call, so that iterating over the values pays nothing for it),
+    /// or an empty key for primitive values
     string_view_t key() const
     {
         if (m_it.is_object_iterator())
         {
             return m_it.key();
+        }
+        if (!m_is_array)
+        {
+            return {};
         }
         if (m_index.empty())
         {
@@ -8334,6 +8861,7 @@ class view_item
   private:
     iterator m_it;
     std::size_t m_position; ///< the index of an array element
+    bool m_is_array; ///< whether the element belongs to an array
     mutable std::string m_index{}; ///< the text of m_position, once key() was called // NOLINT(readability-redundant-member-init)
 };
 
@@ -8353,13 +8881,16 @@ class view_items
         using pointer = void;
         using reference = item;
 
-        explicit iterator(const view_iterator<View>& it) noexcept
+        iterator() noexcept = default;
+
+        explicit iterator(const view_iterator<View>& it, bool array) noexcept
             : m_it(it)
+            , m_is_array(array)
         {}
 
         item operator*() const
         {
-            return item(m_it, m_index);
+            return item(m_it, m_index, m_is_array);
         }
 
         iterator& operator++() noexcept
@@ -8387,8 +8918,10 @@ class view_items
         }
 
       private:
-        view_iterator<View> m_it;
+        // Explicit initialization is required by GCC's -Weffc++.
+        view_iterator<View> m_it{}; // NOLINT(readability-redundant-member-init)
         std::size_t m_index = 0;
+        bool m_is_array = false;
     };
 
     explicit view_items(const View& v) noexcept
@@ -8397,12 +8930,12 @@ class view_items
 
     iterator begin() const noexcept
     {
-        return iterator(m_view.begin());
+        return iterator(m_view.begin(), m_view.is_array());
     }
 
     iterator end() const noexcept
     {
-        return iterator(m_view.end());
+        return iterator(m_view.end(), m_view.is_array());
     }
 
   private:
@@ -8739,14 +9272,9 @@ inline std::size_t plain_output_run(const unsigned char* s, std::size_t n) noexc
     }
     // NOLINTEND(portability-simd-intrinsics)
 #endif
-    constexpr std::uint64_t ones = 0x0101010101010101ull;
-    constexpr std::uint64_t high = 0x8080808080808080ull;
     for (; i + 8 <= n; i += 8)
     {
-        const std::uint64_t v = read_eight_bytes(s + i);
-        const std::uint64_t q = v ^ 0x2222222222222222ull; // '"'
-        const std::uint64_t b = v ^ 0x5C5C5C5C5C5C5C5Cull; // '\\'
-        const std::uint64_t stop = (((q - ones) & ~q) | ((b - ones) & ~b) | ((v - 0x2020202020202020ull) & ~v)) & high;
+        const std::uint64_t stop = swar_string_delimiter(read_eight_bytes(s + i));
         if (stop != 0)
         {
             // the lowest flagged byte is the first stop: borrows only flag bytes above a true one
@@ -9400,6 +9928,12 @@ class view_serializer
         std::memcpy(to, from, n);
     }
 
+    bool nonfinite_token(const node& n) const noexcept
+    {
+        const char* const t = m_doc.str(n);
+        return t[0] == 'n' || t[0] == 'i' || (n.len > 1 && t[1] == 'i');
+    }
+
     /// a compile-time option as a runtime condition: testing the template
     /// argument directly makes a condition like `Editable && c` constant when
     /// the option is off, which MSVC reports as C4127
@@ -9439,7 +9973,9 @@ class view_serializer
         char* lim = m_out.limit();
         // (indented output) a line break and 63 indentation characters, from
         // which the line break of a level of up to 63 characters is a copy
-        std::array<char, 64> ruler; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): filled below if used
+        constexpr std::size_t ruler_size = 64;
+        static_assert(ruler_size >= 32, "newline() copies 32 bytes of the ruler");
+        std::array<char, ruler_size> ruler; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): filled below if used
         if (Pretty)
         {
             ruler.fill(m_style.indent_char);
@@ -9483,7 +10019,11 @@ class view_serializer
         {
             const std::size_t count = 1 + (depth * indent);
             room(count);
-            if (count <= ruler.size())
+            if (count <= 32)
+            {
+                std::memcpy(w, ruler.data(), 32); // (the line break and up to 31 indentation characters)
+            }
+            else if (count <= ruler.size())
             {
                 std::memcpy(w, ruler.data(), ruler.size());
             }
@@ -9509,6 +10049,7 @@ class view_serializer
             }
             w = m_out.cursor();
             lim = m_out.limit();
+            room(0); // (the writers above leave no slack, which the comma after a value relies on)
         };
 
         // Read-only documents: the elements of a container follow it in the
@@ -9568,6 +10109,12 @@ class view_serializer
                     {
                         room(n->len);
                         copy(src + n->off, n->len);
+                    }
+                    else if (enabled(SourceNumbers && Editable) && !nonfinite_token(*n))
+                    {
+                        room(n->len);
+                        copy_long(w, m_doc.str(*n), n->len);
+                        w += n->len;
                     }
                     else if (enabled(fast_double::value))
                     {
@@ -9672,7 +10219,8 @@ class view_serializer
                     cur = stack.back();
                     stack.pop_back();
                 }
-                room(1);
+                // (no room(1): every write is preceded by a check that leaves
+                // the 64 bytes of slack, which hold the comma)
                 *w++ = ',';
             }
             if (Pretty)
@@ -10248,6 +10796,11 @@ Map map_value(const View& v)
         throw_type_error(site_of(v), exception_id::type_mismatch, "type must be object, but is ", v.type_name());
     }
     Map r;
+    const auto size = v.size();
+    if (size != 0)
+    {
+        detail::reserve_if_possible(r, size, detail::priority_tag<1> {});
+    }
     for (auto it = v.begin(); it != v.end(); ++it)
     {
         const auto key = it.key();
@@ -10269,7 +10822,7 @@ struct is_non_bool_arithmetic : conjunction<std::is_arithmetic<T>, negation<std:
 /// the default values of value() other than C strings, which have their own
 /// overload (returning string_t)
 template<typename T>
-struct is_non_c_string_default : negation<std::is_same<typename std::decay<T>::type, const char*>> {};
+struct is_non_c_string_default : negation<is_c_string<typename std::decay<T>::type>> {};
 
 /// the integral types accepted as an array index by the edits of a document
 template<typename T>
@@ -10672,7 +11225,8 @@ class basic_json_view
         return *it;
     }
 
-    /// the last element or member value (linear in the size); a primitive
+    /// the last element or member value (constant for unedited arrays without
+    /// subtrees and for growable edited arrays; otherwise linear); a primitive
     /// value itself. Throws invalid_iterator.214 for null, discarded views,
     /// and empty containers.
     basic_json_view back() const
@@ -10802,9 +11356,9 @@ class basic_json_view
     /// NLOHMANN_JSON_SERIALIZE_ENUM macros, say) read the view; other types
     /// go through materialize().get<T>()
     template<typename T>
-    NLOHMANN_VIEW_ALWAYS_INLINE T get() const
+    NLOHMANN_VIEW_ALWAYS_INLINE typename std::remove_cv<T>::type get() const
     {
-        return get_impl(detail::view::value_tag<T> {}, detail::priority_tag<2> {});
+        return get_impl(detail::view::value_tag<typename std::remove_cv<T>::type> {}, detail::priority_tag<2> {});
     }
 
     /// as BasicJsonType::get_to(): the types get<T>() converts directly are
@@ -11225,6 +11779,14 @@ class basic_json_view
 
     // --- get_to() dispatch ---
 
+    /// reuse the destination string's storage
+    template<typename Traits, typename Alloc>
+    void get_to_impl(std::basic_string<char, Traits, Alloc>& v, std::integral_constant<int, 2> /*direct*/) const
+    {
+        const string_view_t s = get_string();
+        v.assign(s.data(), s.size());
+    }
+
     template<typename T>
     void get_to_impl(T& v, std::integral_constant<int, 2> /*direct*/) const
     {
@@ -11463,7 +12025,7 @@ class basic_json_document
         // (the decoded strings of a loaded image stay in the image)
         const bool arena_in_use = d.base[1] == d.arena.data();
         const bool shrink_arena = d.arena.capacity() > d.arena.size();
-        std::vector<char> arena(shrink_arena && arena_in_use ? d.arena : std::vector<char>());
+        decltype(d.arena) arena(shrink_arena && arena_in_use ? d.arena : decltype(d.arena)());
         // (edits link to the nodes of the index, which then stays in place)
         const bool shrink_nodes = d.nodes != d.inline_nodes && d.node_count != d.node_capacity && d.edits == nullptr;
         const bool into_header = d.node_count <= d.inline_capacity;
@@ -11705,11 +12267,16 @@ class basic_json_document
         return detail::view::editor<BasicJsonType, view_type>(*m_data);
     }
 
-    /// an index into @a array (out_of_range.401 if negative)
+    /// an index into @a array (out_of_range.401 if negative or too wide for size_t)
     template<typename I>
     static std::size_t index(const view_type& array, I idx)
     {
-        return index(array, idx, std::is_signed<I> {});
+        const auto result = index(array, idx, std::is_signed<I> {});
+        if (static_cast<I>(result) != idx)
+        {
+            detail::view::throw_array_index_out_of_range(detail::view::site_of(array), idx);
+        }
+        return result;
     }
 
     template<typename I>
@@ -12097,7 +12664,9 @@ class tuple_element<N, ::nlohmann::detail::view::view_item<View>> // NOLINT(cert
 #undef NLOHMANN_VIEW_NEON
 #undef NLOHMANN_VIEW_SSE2
 #undef NLOHMANN_VIEW_SSSE3
-#undef NLOHMANN_VIEW_SSSE3_DISPATCH
+#ifndef JSON_TEST_KEEP_MACROS
+    #undef NLOHMANN_VIEW_SSSE3_DISPATCH
+#endif
 #undef NLOHMANN_VIEW_SSSE3_TARGET
 #undef NLOHMANN_VIEW_VECTOR
 #undef NLOHMANN_VIEW_VECTOR_UTF8
