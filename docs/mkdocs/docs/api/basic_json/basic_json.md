@@ -116,6 +116,9 @@ basic_json(basic_json&& other) noexcept;
     - Otherwise, the conversion does not compile, even though `#!cpp std::is_constructible` reports `#!cpp true`; for
       example, when converting a `basic_json` whose `string_t` is the `alt_string` of the unit tests to `json`.
 
+    The same assertion fails for a binary value if the two types have a different [`binary_t`](binary_t.md). With
+    `NDEBUG`, the value becomes an array of numbers, and its subtype is lost.
+
     This is a known limitation tracked in [issue #3425](https://github.com/nlohmann/json/issues/3425).
 
 5. Creates a JSON value of type array or object from the passed initializer list `init`. In case `type_deduction` is
