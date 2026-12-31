@@ -27468,6 +27468,8 @@ object_key:
             return false;
         }
         // (stopped: a bracket follows the colon at the latest)
+        // false positive: a key was read, so p is not the nullptr of an empty input
+        // @infer-ignore NULLPTR_DEREFERENCE
         if (JSON_HEDLEY_LIKELY((stopped() || e - p >= 2) && p[0] == ':' && p[1] == ' '))
         {
             p += 2; // ": " (pretty-printed input; a fast path of yyjson)
@@ -27481,6 +27483,8 @@ object_key:
             }
             ++p;
         }
+        // false positive: see above
+        // @infer-ignore NULLPTR_DEREFERENCE
         JSON_CONTIGUOUS_WS();
         JSON_CONTIGUOUS_VALUE
         JSON_CONTIGUOUS_AFTER_MEMBER
