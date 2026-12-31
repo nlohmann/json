@@ -37594,13 +37594,8 @@ struct diyfp // f * 2^e
     {
         JSON_ASSERT(x.f != 0);
 
-        while ((x.f >> 63u) == 0)
-        {
-            x.f <<= 1u;
-            x.e--;
-        }
-
-        return x;
+        const int shift = count_leading_zeros(x.f);
+        return {x.f << shift, x.e - shift};
     }
 
     /*!

@@ -1103,3 +1103,41 @@ TEST_CASE("decimals of up to 17 digits")
         CHECK(written(12000000000000000u, -15) == "12.0");
     }
 }
+
+TEST_CASE("diyfp::normalize")
+{
+    using nlohmann::detail::dtoa_impl::diyfp;
+
+    const auto reference_normalize = [](diyfp x) -> diyfp
+    {
+        while ((x.f >> 63u) == 0)
+        {
+            x.f <<= 1u;
+            x.e--;
+        }
+        return x;
+    };
+
+    for (int bit = 0; bit < 64; ++bit)
+    {
+        const std::uint64_t high = std::uint64_t{1} << bit;
+        const std::uint64_t low_mask = high - 1u;
+        const std::uint64_t samples[] =
+        {
+            high,
+            high | (low_mask & 0x5555555555555555u),
+            high | low_mask,
+        };
+        for (const std::uint64_t f : samples)
+        {
+            for (const int e : {-1024, 0, 1024})
+            {
+                const diyfp want = reference_normalize({f, e});
+                const diyfp got = diyfp::normalize({f, e});
+                CHECK(got.f == want.f);
+                CHECK(got.e == want.e);
+                CHECK((got.f >> 63u) == 1u);
+            }
+        }
+    }
+}
