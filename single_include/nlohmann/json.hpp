@@ -8857,7 +8857,6 @@ namespace serde
 struct transient_t {};
 struct flatten_t {};
 struct reflectable_t {};
-struct allow_private_t {};
 }  // namespace serde
 }  // namespace detail
 
@@ -8905,28 +8904,6 @@ class [[=nlohmann::reflectable]] Account {
 @since version 3.12.0
 */
 inline constexpr detail::serde::reflectable_t reflectable;
-
-/*!
-@brief call-site tag: allow serde to reach private/protected members for one call
-
-Pass this as the second argument to @ref basic_json::serialize or to a
-`deserialize` call to grant access to the private and protected data members of
-`T` for that call only, without annotating the type. This is the way to
-(de)serialize a type you do not own, since an attribute can only be attached to
-a type at its definition.
-
-@code{.cpp}
-// Stranger is a third-party type with private members and a public default ctor
-json j = json::serialize(obj, nlohmann::allow_private);
-auto back = j.deserialize<Stranger>(nlohmann::allow_private);
-@endcode
-
-@sa @ref reflectable - the equivalent as a type annotation, when you own the type
-@sa @ref JSON_SERDE_ALLOW_PRIVATE - the equivalent for every type in a translation unit
-
-@since version 3.13.0
-*/
-inline constexpr detail::serde::allow_private_t allow_private;
 
 /*!
 @brief field annotation: use a different JSON key than the member name
@@ -9024,8 +9001,9 @@ consteval std::string_view member_key()
 }
 
 // Whether private/protected members of T may be reached. AllowPrivate is the
-// per-call opt-in (the nlohmann::allow_private tag); it ORs with the reflectable
-// type annotation and the global JSON_SERDE_ALLOW_PRIVATE knob.
+// per-call opt-in (the AllowPrivate template argument of serialize/deserialize);
+// it ORs with the reflectable type annotation and the global
+// JSON_SERDE_ALLOW_PRIVATE knob.
 template<typename T, bool AllowPrivate = false>
 JSON_HEDLEY_WARN_UNUSED_RESULT
 consteval bool is_reflectable_type()
@@ -48614,46 +48592,35 @@ public:
 
 #if JSON_HAS_REFLECTION
     /// @brief map an object to JSON using reflection
+    ///
+    /// Set the @a AllowPrivate template argument to `true` (`serialize<true>(obj)`)
+    /// to reach the private and protected data members of @a T for this call,
+    /// without annotating the type. This is the way to serialize a type you do
+    /// not own, since an attribute can only be attached to a type at its
+    /// definition. It ORs with the [[=nlohmann::reflectable]] annotation and the
+    /// JSON_SERDE_ALLOW_PRIVATE knob.
     /// @sa https://json.nlohmann.me/api/basic_json/serialize/
-    template<detail::serde::serde_struct T>
+    template<bool AllowPrivate = false, detail::serde::serde_struct T>
     JSON_HEDLEY_WARN_UNUSED_RESULT
     static basic_json serialize(const T& obj)
     {
         basic_json result;
-        detail::serde::serialize_struct<false>(result, obj);
-        return result;
-    }
-
-    /// @brief map an object to JSON using reflection, reaching private members
-    /// @sa https://json.nlohmann.me/api/basic_json/serialize/
-    template<detail::serde::serde_struct T>
-    JSON_HEDLEY_WARN_UNUSED_RESULT
-    static basic_json serialize(const T& obj, detail::serde::allow_private_t /*unused*/)
-    {
-        basic_json result;
-        detail::serde::serialize_struct<true>(result, obj);
+        detail::serde::serialize_struct<AllowPrivate>(result, obj);
         return result;
     }
 
     /// @brief map this JSON value into an object using reflection
+    ///
+    /// Set the @a AllowPrivate template argument to `true`
+    /// (`deserialize<T, true>()`) to reach the private and protected data members
+    /// of @a T for this call; see @ref serialize for the rationale.
     /// @sa https://json.nlohmann.me/api/basic_json/deserialize/
-    template<detail::serde::serde_struct T>
+    template<detail::serde::serde_struct T, bool AllowPrivate = false>
     JSON_HEDLEY_WARN_UNUSED_RESULT
     T deserialize() const
     {
         T out{};
-        detail::serde::deserialize_struct<false>(*this, out);
-        return out;
-    }
-
-    /// @brief map this JSON value into an object using reflection, reaching private members
-    /// @sa https://json.nlohmann.me/api/basic_json/deserialize/
-    template<detail::serde::serde_struct T>
-    JSON_HEDLEY_WARN_UNUSED_RESULT
-    T deserialize(detail::serde::allow_private_t /*unused*/) const
-    {
-        T out{};
-        detail::serde::deserialize_struct<true>(*this, out);
+        detail::serde::deserialize_struct<AllowPrivate>(*this, out);
         return out;
     }
 #endif

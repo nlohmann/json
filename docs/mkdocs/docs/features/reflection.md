@@ -211,21 +211,23 @@ To lift this requirement for every type at once, define
 defeats the encapsulation of every serialized type, so prefer the per-type annotation unless you deliberately want the
 global behavior.
 
-### `allow_private` — opt in at the call site
+### `AllowPrivate` — opt in at the call site
 
 The `reflectable` annotation can only be attached to a type at its definition, so it is no help for a third-party type
-you cannot edit. For that case, pass the tag `nlohmann::allow_private` as the second argument to `serialize`, or to any
+you cannot edit. For that case, set the `AllowPrivate` template argument to `true` on `serialize`, or on any
 `deserialize` overload, to reach the private and protected members for that one call:
 
 ```cpp
 // Stranger is a third-party type: private members, a public default constructor,
 // and no annotation we are able to add.
-json j = json::serialize(stranger, nlohmann::allow_private);
-Stranger back = j.deserialize<Stranger>(nlohmann::allow_private);
+json j = json::serialize<true>(stranger);
+Stranger back = j.deserialize<Stranger, true>();
 ```
 
-This grants the same access as the `reflectable` annotation, but scoped to the call rather than the type, and without
-the global reach of `JSON_SERDE_ALLOW_PRIVATE`. Without the tag, an unannotated type exposes only its public members.
+`serialize` deduces its type from the argument, so `AllowPrivate` comes first; `deserialize` has no such argument, so
+the type parameter stays first and `AllowPrivate` follows it. This grants the same access as the `reflectable`
+annotation, but scoped to the call rather than the type, and without the global reach of `JSON_SERDE_ALLOW_PRIVATE`.
+With the default `AllowPrivate = false`, an unannotated type exposes only its public members.
 
 ## Other `basic_json` types
 

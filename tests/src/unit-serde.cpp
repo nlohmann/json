@@ -324,22 +324,24 @@ TEST_CASE("reflection serde")
         CHECK(back.amount() == 100);
     }
 
-    SECTION("allow_private reaches private members of an unannotated type")
+    SECTION("AllowPrivate reaches private members of an unannotated type")
     {
         const Stranger agent("Mamizou Futatsuiwa", 7);
 
-        // Without the tag, the unannotated type exposes no members: the object
-        // is empty and the private state does not round-trip.
+        // Without the opt-in, the unannotated type exposes no members: the
+        // object is empty and the private state does not round-trip.
         const json plain = json::serialize(agent);
         CHECK(plain.is_object());
         CHECK(plain.empty());
 
-        // With the tag, the private members are serialized and read back.
-        const json j = json::serialize(agent, nlohmann::allow_private);
+        // With AllowPrivate=true, the private members are serialized and read
+        // back. serialize deduces T from the argument, so AllowPrivate comes
+        // first; deserialize has no argument to deduce from, so T stays first.
+        const json j = json::serialize<true>(agent);
         CHECK(j.at("codename") == "Mamizou Futatsuiwa");
         CHECK(j.at("clearance") == 7);
 
-        const Stranger back = j.deserialize<Stranger>(nlohmann::allow_private);
+        const Stranger back = j.deserialize<Stranger, /*AllowPrivate*/ true>();
         CHECK(back.name() == "Mamizou Futatsuiwa");
         CHECK(back.level() == 7);
     }

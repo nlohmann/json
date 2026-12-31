@@ -11378,24 +11378,16 @@ class basic_json_view
     /// the view's flat index rather than materializing a basic_json value first
     /// (members whose from_json() does not accept a view still materialize their
     /// own subtree). See the Reflection feature page.
+    ///
+    /// Set the @a AllowPrivate template argument to `true` (`deserialize<T, true>()`)
+    /// to reach the private and protected data members of @a T for this call.
     /// @sa https://json.nlohmann.me/api/basic_json/deserialize/
-    template<detail::serde::serde_struct T>
+    template<detail::serde::serde_struct T, bool AllowPrivate = false>
     NLOHMANN_VIEW_NODISCARD
     T deserialize() const
     {
         T out{};
-        detail::serde::deserialize_struct<false>(*this, out);
-        return out;
-    }
-
-    /// @brief map this view into an object using reflection, reaching private members
-    /// @sa https://json.nlohmann.me/api/basic_json/deserialize/
-    template<detail::serde::serde_struct T>
-    NLOHMANN_VIEW_NODISCARD
-    T deserialize(detail::serde::allow_private_t /*unused*/) const
-    {
-        T out{};
-        detail::serde::deserialize_struct<true>(*this, out);
+        detail::serde::deserialize_struct<AllowPrivate>(*this, out);
         return out;
     }
 #endif
@@ -11952,21 +11944,15 @@ class basic_json_document
     /// Shorthand for root().deserialize<T>(); it reads the members directly from
     /// the document's flat index. Unlike root(), this is also valid on a
     /// temporary document, since it returns an owned T and keeps no view.
+    ///
+    /// Set the @a AllowPrivate template argument to `true` (`deserialize<T, true>()`)
+    /// to reach the private and protected data members of @a T for this call.
     /// @sa https://json.nlohmann.me/api/basic_json/deserialize/
-    template<detail::serde::serde_struct T>
+    template<detail::serde::serde_struct T, bool AllowPrivate = false>
     NLOHMANN_VIEW_NODISCARD
     T deserialize() const
     {
-        return root().template deserialize<T>();
-    }
-
-    /// @brief map this document into an object using reflection, reaching private members
-    /// @sa https://json.nlohmann.me/api/basic_json/deserialize/
-    template<detail::serde::serde_struct T>
-    NLOHMANN_VIEW_NODISCARD
-    T deserialize(detail::serde::allow_private_t tag) const
-    {
-        return root().template deserialize<T>(tag);
+        return root().template deserialize<T, AllowPrivate>();
     }
 #endif
 

@@ -1,13 +1,8 @@
 # <small>nlohmann::basic_json::</small>deserialize
 
 ```cpp
-// (1)
-template<typename T>
+template<typename T, bool AllowPrivate = false>
 T deserialize() const;
-
-// (2)
-template<typename T>
-T deserialize(nlohmann::allow_private_t) const;
 ```
 
 Map this JSON value into an arbitrary C++ object using static reflection, without a hand-written `from_json` and
@@ -15,10 +10,10 @@ without the [`NLOHMANN_DEFINE_TYPE_*`](../macros/nlohmann_define_type_intrusive.
 [`serialize`](serialize.md): each non-static data member of `T` is read from the object key that matches the member's
 name (or its [`rename`](serialize.md#notes) annotation), and members recurse through the normal conversion machinery.
 
-1. Fills the public data members of `T`. A type with private or protected members must opt in with the
-   [`reflectable`](serialize.md#notes) annotation (or [`JSON_SERDE_ALLOW_PRIVATE`](../macros/json_has_reflection.md#notes)).
-2. Same, but also fills the private and protected members of `T` for this call only, by passing the
-   [`nlohmann::allow_private`](serialize.md#notes) tag. This is the way to deserialize into a type you do not own.
+By default this fills the public data members of `T`. A type with private or protected members must opt in with the
+[`reflectable`](serialize.md#notes) annotation (or [`JSON_SERDE_ALLOW_PRIVATE`](../macros/json_has_reflection.md#notes)).
+Setting the `AllowPrivate` template argument to `#!cpp true` (`#!cpp deserialize<T, true>()`) also fills the private and
+protected members of `T` for that call only. This is the way to deserialize into a type you do not own.
 
 This function is only available when [`JSON_HAS_REFLECTION`](../macros/json_has_reflection.md) evaluates to `1`.
 
@@ -27,8 +22,12 @@ This function is only available when [`JSON_HAS_REFLECTION`](../macros/json_has_
 `T`
 :   the type to deserialize into. Must be default-constructible and satisfy the same constraints as for
     [`serialize`](serialize.md) (a class or struct that is not a `basic_json` specialization, string, container, or
-    optional). For overload (1), a type with private or protected members must be annotated
-    [`reflectable`](serialize.md#notes); overload (2) reaches them without any annotation.
+    optional). With the default `#!cpp AllowPrivate == false`, a type with private or protected members must be
+    annotated [`reflectable`](serialize.md#notes).
+
+`AllowPrivate`
+:   when `#!cpp true`, fills the private and protected data members of `T` without any annotation. Defaults to
+    `#!cpp false`. It follows `T` in the template argument list: `#!cpp deserialize<T, true>()`.
 
 ## Return value
 
