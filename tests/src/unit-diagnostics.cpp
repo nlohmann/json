@@ -909,7 +909,12 @@ TEST_CASE("diagnostic path of a deeply nested value is built in one pass")
     {
         leaf = &leaf->begin().value();
     }
-    const std::string expected = "[json.exception.type_error.302] (" + path + ") type must be string, but is number";
+#if JSON_DIAGNOSTIC_POSITIONS
+    const std::string positions = "(bytes " + std::to_string(7 * depth) + "-" + std::to_string(7 * depth + 1) + ") ";
+#else
+    const std::string positions;
+#endif
+    const std::string expected = "[json.exception.type_error.302] (" + path + ") " + positions + "type must be string, but is number";
     std::string s;
     CHECK_THROWS_WITH_AS(s = leaf->get<std::string>(), expected.c_str(), json::type_error);
 }
