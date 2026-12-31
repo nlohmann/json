@@ -2187,10 +2187,10 @@ class serializer
         // convert decimal point to '.'
         if ((decimal_point_len > 1) || (decimal_point_len == 1 && decimal_point[0] != '.'))
         {
-            const auto first = number_buffer.begin();
-            const auto last = first + len;
-            // NOLINTNEXTLINE(readability-qualified-auto,llvm-qualified-auto): std::search returns an iterator, see https://github.com/nlohmann/json/issues/3081
-            const auto dec_pos = std::search(first, last, decimal_point, decimal_point + decimal_point_len);
+            // (pointers: begin() returns one or an iterator, depending on the standard library)
+            char* const first = number_buffer.data();
+            char* const last = first + len;
+            char* const dec_pos = std::search(first, last, decimal_point, decimal_point + decimal_point_len);
             if (dec_pos != last)
             {
                 *dec_pos = '.';

@@ -1155,7 +1155,8 @@ TEST_CASE("equality of nested values of every pair of types")
     {
         const std::vector<json> values = values_to_compare<json>();
         std::size_t wrong = 0;
-        for (const std::size_t depth : std::vector<std::size_t> {0, 1, limit - 1, limit})
+        // (the limit can be 0, where "one level less" is no level)
+        for (const std::size_t depth : std::vector<std::size_t> {0, 1, limit > 0 ? limit - 1 : 0, limit})
         {
             // the values in arrays and objects by turns
             std::vector<json> nested = values;

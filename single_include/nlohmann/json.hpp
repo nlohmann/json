@@ -27495,6 +27495,8 @@ object_key:
             return false;
         }
         // (stopped: a bracket follows the colon at the latest)
+        // false positive: a key was read, so p is not the nullptr of an empty input
+        // @infer-ignore NULLPTR_DEREFERENCE
         if (JSON_HEDLEY_LIKELY((stopped() || e - p >= 2) && p[0] == ':' && p[1] == ' '))
         {
             p += 2; // ": " (pretty-printed input; a fast path of yyjson)
@@ -27508,6 +27510,8 @@ object_key:
             }
             ++p;
         }
+        // false positive: see above
+        // @infer-ignore NULLPTR_DEREFERENCE
         JSON_CONTIGUOUS_WS();
         JSON_CONTIGUOUS_VALUE
         JSON_CONTIGUOUS_AFTER_MEMBER
@@ -42800,10 +42804,10 @@ class serializer
         // convert decimal point to '.'
         if ((decimal_point_len > 1) || (decimal_point_len == 1 && decimal_point[0] != '.'))
         {
-            const auto first = number_buffer.begin();
-            const auto last = first + len;
-            // NOLINTNEXTLINE(readability-qualified-auto,llvm-qualified-auto): std::search returns an iterator, see https://github.com/nlohmann/json/issues/3081
-            const auto dec_pos = std::search(first, last, decimal_point, decimal_point + decimal_point_len);
+            // (pointers: begin() returns one or an iterator, depending on the standard library)
+            char* const first = number_buffer.data();
+            char* const last = first + len;
+            char* const dec_pos = std::search(first, last, decimal_point, decimal_point + decimal_point_len);
             if (dec_pos != last)
             {
                 *dec_pos = '.';
