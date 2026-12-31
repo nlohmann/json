@@ -897,7 +897,8 @@ TEST_CASE_TEMPLATE("update() with merge_objects replaces values that are not obj
     // or an array that an object replaces, and the parent pointers of the
     // objects are used for the path in the message
     const std::size_t limit = nlohmann::detail::recursion_depth_limit();
-    for (const std::size_t depth : std::vector<std::size_t> {0, 1, limit - 1, limit, limit + 2})
+    // (the limit can be 0, where "one level less" is no level)
+    for (const std::size_t depth : std::vector<std::size_t> {0, 1, limit > 0 ? limit - 1 : 0, limit, limit + 2})
     {
         CAPTURE(depth)
         J target = {{"u", 1}, {"v", 1}, {"w", {1}}};
