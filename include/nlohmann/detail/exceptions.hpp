@@ -10,9 +10,6 @@
 
 #include <cstddef> // nullptr_t
 #include <exception> // exception
-#if JSON_DIAGNOSTICS
-    #include <numeric> // accumulate
-#endif
 #include <stdexcept> // runtime_error
 #include <string> // to_string
 #include <vector> // vector
@@ -202,12 +199,19 @@ class exception : public std::exception
         std::string prefix;
         if (!tokens.empty())
         {
-            const auto str = std::accumulate(tokens.rbegin(), tokens.rend(), std::string{},
-                                             [](const std::string & a, const std::string & b)
+            std::size_t length = 3; // "(", ") "
+            for (const auto& token : tokens)
             {
-                return concat(a, '/', detail::escape(b));
-            });
-            prefix = concat('(', str, ") ");
+                length += token.size() + 1;
+            }
+            prefix.reserve(length);
+            prefix.push_back('(');
+            for (auto it = tokens.rbegin(); it != tokens.rend(); ++it)
+            {
+                prefix.push_back('/');
+                detail::escape_into(prefix, *it);
+            }
+            prefix.append(") ", 2);
         }
 
         return concat(prefix, get_byte_positions(leaf_element));
