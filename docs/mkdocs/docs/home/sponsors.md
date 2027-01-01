@@ -5,7 +5,6 @@ supports the project!
 
 ## Priority Sponsors
 
-- [Mercedes-Benz](https://github.com/mercedes-benz)
 - [FastNetMon](https://github.com/FastNetMon)
 
 ## Named Sponsors
