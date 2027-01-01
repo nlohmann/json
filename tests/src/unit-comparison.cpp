@@ -1031,6 +1031,34 @@ TEST_CASE("equality of an object whose comparator treats different keys as equiv
     }
 }
 
+TEST_CASE("equality of an object without a fixed order whose comparator treats different keys as equivalent")
+{
+    // the comparator has a state, so that the order of the entries can differ
+    // and they are looked up; "KEY" is found for "key", but is not equal to it
+    key_case_json lower = key_case_json::object();
+    lower["key"] = 1;
+    key_case_json upper = key_case_json::object();
+    upper["KEY"] = 1;
+
+    for (const std::size_t depth : depths_around_recursion_limit())
+    {
+        CAPTURE(depth)
+
+        const key_case_json x = nest(lower, depth);
+        const key_case_json y = nest(upper, depth);
+        CHECK_FALSE(x == y);
+        CHECK(x == nest(lower, depth));
+
+        key_case_json operation = key_case_json::object();
+        operation["op"] = "test";
+        operation["path"] = "";
+        operation["value"] = x;
+        CHECK_NOTHROW(x.patch(key_case_json::array({operation})));
+        operation["value"] = y;
+        CHECK_THROWS_AS(x.patch(key_case_json::array({operation})), key_case_json::other_error&);
+    }
+}
+
 TEST_CASE("containers are compared element by element")
 {
     // Containers nested deeper than a bound are compared without the call

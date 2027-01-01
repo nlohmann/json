@@ -677,6 +677,10 @@ TEST_CASE("json_view edits: the size of a text arena")
     // what does not fit is an error
     CHECK_THROWS_WITH_AS(text_capacity(100, 90, limit - 89), "[json.exception.out_of_range.416] edits of 4 GiB or more are not supported by json_document", json::out_of_range&);
     CHECK_THROWS_WITH_AS(text_capacity(limit, limit, 1), "[json.exception.out_of_range.416] edits of 4 GiB or more are not supported by json_document", json::out_of_range&);
+#if SIZE_MAX > 0xFFFFFFFF
+    // an arena cannot get this large
+    CHECK_THROWS_WITH_AS(text_capacity(limit + 1, limit + 1, 0), "[json.exception.out_of_range.416] edits of 4 GiB or more are not supported by json_document", json::out_of_range&);
+#endif
 }
 #endif
 

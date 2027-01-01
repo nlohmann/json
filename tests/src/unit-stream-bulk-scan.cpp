@@ -30,6 +30,7 @@ using nlohmann::json;
 #include <sstream>
 #include <streambuf>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -511,5 +512,152 @@ TEST_CASE("parsing from a std::istream scans the get area in bulk")
             CHECK(json::sax_parse(is, &sax, json::input_format_t::json, false));
             CHECK(j == json::parse(R"({"a": [1, "two", 3.5]})"));
         }
+    }
+}
+
+namespace
+{
+// a stream buffer without a get area: every character comes from uflow()
+class no_get_area_streambuf : public std::streambuf
+{
+  public:
+    explicit no_get_area_streambuf(std::string s) : text(std::move(s)) {}
+
+  protected:
+    int_type underflow() override
+    {
+        return position < text.size() ? traits_type::to_int_type(text[position]) : traits_type::eof();
+    }
+
+    int_type uflow() override
+    {
+        return position < text.size() ? traits_type::to_int_type(text[position++]) : traits_type::eof();
+    }
+
+  private:
+    std::string text;
+    std::size_t position = 0;
+};
+} // namespace
+
+TEST_CASE("stream buffer without a get area")
+{
+    const json value = {1, "text", {{"a", nullptr}}, 1.5};
+
+    no_get_area_streambuf text(value.dump());
+    std::istream text_stream(&text);
+    CHECK(json::parse(text_stream) == value);
+
+    const auto cbor = json::to_cbor(value);
+    no_get_area_streambuf binary(std::string(cbor.begin(), cbor.end()));
+    std::istream binary_stream(&binary);
+    CHECK(json::from_cbor(binary_stream) == value);
+
+    no_get_area_streambuf invalid("[1, x]");
+    std::istream invalid_stream(&invalid);
+    json _;
+    CHECK_THROWS_WITH_AS(_ = json::parse(invalid_stream), "[json.exception.parse_error.101] parse error at line 1, column 5: syntax error while parsing value - invalid literal; last read: '1, x'", json::parse_error&);
+}
+
+namespace
+{
+// a stream buffer whose get area exists, but is always empty
+class empty_get_area_streambuf : public no_get_area_streambuf
+{
+  public:
+    using no_get_area_streambuf::no_get_area_streambuf;
+
+  protected:
+    int_type uflow() override
+    {
+        setg(&unused, &unused, &unused);
+        return no_get_area_streambuf::uflow();
+    }
+
+  private:
+    char unused = 'x';
+};
+
+// adapters only keep the token if they can scan a buffer (this depends on the
+// platform and the configuration)
+template<typename Adapter, typename = void>
+struct token_tracking
+{
+    static void check(Adapter& /*unused*/) {}
+};
+
+template<typename Adapter>
+struct token_tracking<Adapter, typename std::enable_if<Adapter::supports_token_tracking>::type>
+{
+    // drive an adapter over "ab" without the lexer
+    static void check(Adapter& adapter)
+    {
+        CHECK(adapter.bulk_remaining() == 0);
+        std::vector<char> token;
+        adapter.copy_token(token, true);
+        CHECK(token.empty());
+
+        CHECK(adapter.get_character() == 'a');
+        adapter.mark_token_start('a');
+        CHECK(adapter.get_character() == 'b');
+        CHECK(adapter.get_character() == std::char_traits<char>::eof());
+        CHECK(adapter.bulk_remaining() == 0);
+        adapter.copy_token(token, false);
+        CHECK(token == std::vector<char>({'a', 'b'}));
+        token.clear();
+        adapter.copy_token(token, true);
+        CHECK(token == std::vector<char>({'a'}));
+
+        // a token that begins when there is nothing left to read
+        adapter.mark_token_start('x');
+        token.clear();
+        adapter.copy_token(token, false);
+        CHECK(token == std::vector<char>({'x'}));
+    }
+};
+
+template<typename Adapter>
+void check_token_tracking(Adapter& adapter)
+{
+    token_tracking<Adapter>::check(adapter);
+}
+} // namespace
+
+TEST_CASE("token tracking of the input adapters")
+{
+    SECTION("stream")
+    {
+        std::istringstream stream("ab");
+        nlohmann::detail::input_stream_adapter adapter(stream);
+        check_token_tracking(adapter);
+    }
+
+    SECTION("stream without a get area")
+    {
+        no_get_area_streambuf buffer("ab");
+        std::istream stream(&buffer);
+        nlohmann::detail::input_stream_adapter adapter(stream);
+        check_token_tracking(adapter);
+    }
+
+    SECTION("stream with an empty get area")
+    {
+        empty_get_area_streambuf buffer("ab");
+        std::istream stream(&buffer);
+        nlohmann::detail::input_stream_adapter adapter(stream);
+        check_token_tracking(adapter);
+    }
+
+    SECTION("file")
+    {
+        std::FILE* const file = std::tmpfile(); // NOLINT(cppcoreguidelines-owning-memory)
+        REQUIRE(file != nullptr);
+        CHECK(std::fwrite("ab", 1, 2, file) == 2);
+        CHECK(std::fseek(file, 0, SEEK_SET) == 0);
+        {
+            nlohmann::detail::file_input_adapter adapter(file);
+            check_token_tracking(adapter);
+        }
+        CHECK(std::fclose(file) == 0); // NOLINT(cppcoreguidelines-owning-memory)
     }
 }

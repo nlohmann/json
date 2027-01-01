@@ -181,6 +181,18 @@ class no_key_compare_map
 
 using no_key_compare_json = nlohmann::json::with_object_t<no_key_compare_map>;
 
+// orders shorter keys before longer ones
+struct shortlex_less
+{
+    bool operator()(const std::string& lhs, const std::string& rhs) const noexcept
+    {
+        return lhs.size() != rhs.size() ? lhs.size() < rhs.size() : lhs < rhs;
+    }
+};
+
+template<class Key, class T, class Compare, class Allocator>
+using shortlex_map = no_key_compare_map<Key, T, shortlex_less, Allocator>;
+
 // An ObjectType whose erase(iterator) returns void rather than the following
 // iterator, as for instance Abseil's hash maps do
 template<class Key, class T, class Compare, class Allocator>
@@ -558,4 +570,20 @@ TEST_CASE("object type with forward-only iterators")
         CHECK(j["o"]["o"]["s"] == 2);
         // destroyed at the end of scope without recursing per level
     }
+}
+
+TEST_CASE("flatten and unflatten with an object type without key_compare")
+{
+    const no_key_compare_json document = no_key_compare_json::parse(R"({"a": {"b": 1, "c": [2, 3]}, "d": 4})");
+    CHECK(document.flatten().unflatten() == document);
+
+    // the members of an object do not follow each other: "/a/b", "/d/e", "/a/bb"
+    using shortlex_json = nlohmann::json::with_object_t<shortlex_map>;
+    shortlex_json flat = shortlex_json::object();
+    flat["/a/b"] = 1;
+    flat["/d/e"] = 2;
+    flat["/a/bb"] = 3;
+    const shortlex_json nested = flat.unflatten();
+    CHECK(nested.dump() == R"({"a":{"b":1,"bb":3},"d":{"e":2}})");
+    CHECK(nested.flatten() == flat);
 }

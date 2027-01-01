@@ -161,3 +161,61 @@ TEST_CASE("object types with capacity() and no fixed member order")
         CHECK(hash_like_json::diff(ascending, descending).empty());
     }
 }
+
+TEST_CASE_TEMPLATE("equivalent keys that are not equal", Json, sorted_json, flat_json)
+{
+    // the comparator ignores case, equality does not
+    Json lower = Json::object();
+    lower["key"] = 1;
+    lower["b"] = 2;
+    Json upper = Json::object();
+    upper["KEY"] = 1;
+    upper["b"] = 2;
+
+    Json operation = Json::object();
+    operation["op"] = "test";
+    operation["path"] = "";
+    operation["value"] = upper;
+    CHECK_THROWS_AS(lower.patch(Json::array({operation})), typename Json::other_error&);
+    operation["value"] = lower;
+    CHECK(lower.patch(Json::array({operation})) == lower);
+
+    // unflatten finds the members with the same comparator
+    Json flat = Json::object();
+    flat["/a/x"] = 1;
+    flat["/a/y"] = 2;
+    flat["/b/x"] = 3;
+    const Json nested = flat.unflatten();
+    CHECK(nested.size() == 2);
+    CHECK(nested["a"]["y"] == 2);
+    CHECK(nested.flatten() == flat);
+
+    // add a member before, between, and after the others, and replace one
+    Json object = Json::object();
+    object["d"] = 1;
+    object["f"] = 2;
+    for (const char* path :
+            {"/a", "/e", "/z", "/d"
+            })
+    {
+        operation = Json::object();
+        operation["op"] = "add";
+        operation["path"] = path;
+        operation["value"] = path;
+        object.patch_inplace(Json::array({operation}));
+        CHECK(object.at(path + 1) == path);
+    }
+    CHECK(object.size() == 5);
+
+    // the same with operator[] for JSON pointers
+    for (const char* path :
+            {"/c", "/zz", "/c/b", "/c/a", "/c/b"
+            })
+    {
+        const typename Json::json_pointer pointer(path);
+        object[pointer] = nullptr;
+        CHECK(object.at(pointer) == nullptr);
+    }
+    CHECK(object.size() == 7);
+    CHECK(object["c"].size() == 2);
+}
