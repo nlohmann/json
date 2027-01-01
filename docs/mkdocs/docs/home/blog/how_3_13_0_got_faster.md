@@ -630,7 +630,7 @@ Clinger's fast path is guarded by more than the two conditions above:
 
 ```cpp
 #if !defined(FLT_EVAL_METHOD) || FLT_EVAL_METHOD == 0
-if (exponent >= -22 && exponent <= 22 && w <= (std::uint64_t{1} << 53))
+if (nearest && exponent >= -22 && exponent <= 22 && w <= (std::uint64_t{1} << 53))
 {
     double value = static_cast<double>(w);
     value = exponent < 0 ? value / exact_power_of_ten(-exponent)
@@ -645,6 +645,10 @@ x87 extended precision.</p>
 
 With x87 arithmetic (`FLT_EVAL_METHOD != 0`), the intermediate result has extended precision and is rounded twice, so
 those targets skip the fast path and take the integer-only route below.
+
+The multiplication or division also follows the calling thread's rounding mode. To keep short and long spellings of
+the same number consistent, the parser checks once whether that mode is round-to-nearest. In other modes it uses the
+integer-only route. A JSON view converts numbers on demand, so it checks the mode when reading a number.
 
 ### Eisel-Lemire
 
@@ -2782,7 +2786,7 @@ all ones, the truncated part of the table entry could still carry into the resul
 next 64 bits of `5^q` decides, which happens for about one input in 512. Mushtak and Lemire showed in 2023 that for up
 to 19 digits these 128 bits always suffice, so the algorithm needs no fallback. Exact ties between two `double`s, the
 only place where rounding half to even matters, can only occur for small exponents, and are handled there. (Clinger's
-fast path, by contrast, uses the floating-point unit and assumes the default rounding mode.)
+fast path uses the floating-point unit only in round-to-nearest mode.)
 
 Numbers with more than 19 digits are rare in JSON. For them, Eisel-Lemire runs on the first 19 digits, `w`, and on
 `w + 1`: the true value lies between the two, so if both give the same `double`, that is the answer. Only if they differ
