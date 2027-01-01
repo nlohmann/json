@@ -268,8 +268,31 @@ target_link_libraries(myproject PRIVATE nlohmann_json_modules)
 target_compile_definitions(myproject PRIVATE NLOHMANN_JSON_BUILD_MODULES)
 ```
 
+If the library is configured with `NLOHMANN_JSON_BUILD_MODULES` and [`JSON_Install`](#json_install), the module is also
+installed, and can be used with `find_package()`:
+
+```cmake
+find_package(nlohmann_json REQUIRED)
+
+add_executable(myproject main.cpp)
+target_link_libraries(myproject PRIVATE nlohmann_json::nlohmann_json_modules)
+```
+
+The namespaced target `nlohmann_json::nlohmann_json_modules` is also available with `add_subdirectory()`. It is missing
+from the installed package if the package was built without `NLOHMANN_JSON_BUILD_MODULES` or if the consuming project
+uses a CMake version before 3.28; the header-only target `nlohmann_json::nlohmann_json` works in both cases.
+
+!!! note "The module is not header-only"
+
+    A package with the module contains a compiled library, so unlike the header-only package, it must be used with the
+    platform and a compiler compatible with the one it was built with.
+
 If `main.cpp` also uses `import std;`, the project needs CMake 4.5 or newer and a Ninja generator; see
 [Modules](../features/modules.md#requirements) for the supported toolchains.
+
+!!! info "Version history"
+
+    The module is installed, and the target `nlohmann_json::nlohmann_json_modules` exists, since version 3.13.0.
 
 ## See also
 

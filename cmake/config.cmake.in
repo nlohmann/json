@@ -13,3 +13,9 @@ if(NOT TARGET @PROJECT_NAME@::@NLOHMANN_JSON_TARGET_NAME@)
         )
     endif()
 endif()
+
+# The C++ module is only part of the package if it was built with
+# NLOHMANN_JSON_BUILD_MODULES, and it needs CMake 3.28 or later.
+if(NOT CMAKE_VERSION VERSION_LESS 3.28 AND NOT TARGET @PROJECT_NAME@::nlohmann_json_modules)
+    include("${CMAKE_CURRENT_LIST_DIR}/@PROJECT_NAME@ModulesTargets.cmake" OPTIONAL)
+endif()
