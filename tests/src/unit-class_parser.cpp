@@ -3495,5 +3495,71 @@ TEST_CASE("parse error message of a long token")
             }
         }
     }
+
+    SECTION("a short token ending inside a multi-byte character")
+    {
+        // #6136 only moved the cuts of a long token to character boundaries;
+        // a short token can still end after the first byte of a multi-byte
+        // character when the lexer stops there (e.g. parsing "€" or "tru€"),
+        // which made what() invalid UTF-8. The incomplete character at the
+        // end is dropped, so the message stays valid UTF-8.
+        const auto ends_with = [](const std::string & m, const std::string & suffix) -> bool
+        {
+            return m.size() >= suffix.size() && m.compare(m.size() - suffix.size(), suffix.size(), suffix) == 0;
+        };
+        const auto utf8 = [](const char32_t c) -> std::string
+        {
+            std::string result;
+            if (c < 0x800)
+            {
+                result.push_back(static_cast<char>(0xC0 | (c >> 6)));
+            }
+            else if (c < 0x10000)
+            {
+                result.push_back(static_cast<char>(0xE0 | (c >> 12)));
+                result.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
+            }
+            else
+            {
+                result.push_back(static_cast<char>(0xF0 | (c >> 18)));
+                result.push_back(static_cast<char>(0x80 | ((c >> 12) & 0x3F)));
+                result.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
+            }
+            result.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+            return result;
+        };
+        // characters of 2, 3, and 4 bytes
+        const std::vector<char32_t> characters = {0xE9, 0x20AC, 0x1F600};
+        for (const char32_t c : characters)
+        {
+            CAPTURE(static_cast<std::uint32_t>(c))
+            const std::string text = utf8(c);
+            // the token is only the first byte of the character
+            for (int kind = 0; kind < 4; ++kind)
+            {
+                CAPTURE(kind)
+                const std::string m = message(text, kind);
+                CHECK(ends_with(m, "last read: ''"));
+                CHECK_NOTHROW(utils::ignore_return_value(json(m).dump()));
+            }
+            // the token is "tru" plus the first byte of the character
+            for (int kind = 0; kind < 4; ++kind)
+            {
+                CAPTURE(kind)
+                const std::string m = message("tru" + text, kind);
+                CHECK(ends_with(m, "last read: 'tru'"));
+                CHECK_NOTHROW(utils::ignore_return_value(json(m).dump()));
+            }
+            // an unterminated string cut after the first byte of the character
+            const std::string cut = "\"" + text.substr(0, 1);
+            for (int kind = 0; kind < 4; ++kind)
+            {
+                CAPTURE(kind)
+                const std::string m = message(cut, kind);
+                CHECK(ends_with(m, "last read: '\"'"));
+                CHECK_NOTHROW(utils::ignore_return_value(json(m).dump()));
+            }
+        }
+    }
 }
 #endif
