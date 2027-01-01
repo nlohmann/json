@@ -136,6 +136,19 @@ double make_double(uint64_t f, int e)
     const uint64_t bits = (f & kSignificandMask) | (biased_exponent << kPhysicalSignificandSize);
     return bit_cast<double>(bits);
 }
+
+// the significant digits and the decimal exponent of a result of Zmij
+std::pair<std::string, int> digits_and_exponent(const nlohmann::detail::zmij::shortest_decimal& d)
+{
+    std::uint64_t digits = d.has_digit ? (d.integral * 10) + d.digit : d.integral;
+    int exponent = d.has_digit ? d.exponent : d.exponent + 1;
+    while (digits % 10 == 0)
+    {
+        digits /= 10;
+        ++exponent;
+    }
+    return {std::to_string(digits), exponent};
+}
 } // namespace
 
 TEST_CASE("digit gen")
@@ -148,13 +161,10 @@ TEST_CASE("digit gen")
             CAPTURE(digits)
             CAPTURE(expected_exponent)
 
-            std::array<char, 32> buf{};
-            int len = 0;
-            int exponent = 0;
-            nlohmann::detail::dtoa_impl::grisu2(buf.data(), len, exponent, number);
+            const auto actual = digits_and_exponent(nlohmann::detail::zmij::to_shortest_of<nlohmann::detail::zmij::binary32_format>(bit_cast<std::uint32_t>(number)));
 
-            CHECK(digits == std::string(buf.data(), buf.data() + len));
-            CHECK(expected_exponent == exponent);
+            CHECK(digits == actual.first);
+            CHECK(expected_exponent == actual.second);
         };
 
         check_float(make_float(0,   0, 0x00000001),        "1", -45); // min denormal
@@ -212,13 +222,10 @@ TEST_CASE("digit gen")
             CAPTURE(digits)
             CAPTURE(expected_exponent)
 
-            std::array<char, 32> buf{};
-            int len = 0;
-            int exponent = 0;
-            nlohmann::detail::dtoa_impl::grisu2(buf.data(), len, exponent, number);
+            const auto actual = digits_and_exponent(nlohmann::detail::zmij::to_shortest(bit_cast<std::uint64_t>(number)));
 
-            CHECK(digits == std::string(buf.data(), buf.data() + len));
-            CHECK(expected_exponent == exponent);
+            CHECK(digits == actual.first);
+            CHECK(expected_exponent == actual.second);
         };
 
         check_double(make_double(0,    0, 0x0000000000000001),                 "5", -324); // min denormal
@@ -325,8 +332,8 @@ TEST_CASE("digit gen")
         // Table 21: Stress Inputs for Converting 56-bit Binary to Decimal, > 1/2 ULP
         check_double(make_double(49517601571415211,  -94) /* 2.4999999999999998e-012 */,                "25",  -13);
         check_double(make_double(49517601571415211,  -95) /* 1.2499999999999999e-012 */,               "125",  -14);
-        check_double(make_double(54390733528642804, -133) /* 4.9949999999999996e-024 */, "49949999999999996",  -40); // shortest: 4995e-27
-        check_double(make_double(71805402319113924, -157) /* 3.9304999999999998e-031 */, "39304999999999998",  -47); // shortest: 39305e-35
+        check_double(make_double(54390733528642804, -133) /* 4.9949999999999996e-024 */,              "4995",  -27);
+        check_double(make_double(71805402319113924, -157) /* 3.9304999999999998e-031 */,             "39305",  -35);
         check_double(make_double(40435277969631694, -179) /* 5.2770499999999992e-038 */,  "5277049999999999",  -53);
         check_double(make_double(57241991568619049, -165) /*           1.223955e-033 */,           "1223955",  -39);
         check_double(make_double(65224162876242886,  +58) /* 1.8799584999999998e+034 */, "18799584999999998",   18);
@@ -786,30 +793,19 @@ TEST_CASE("shortest digits of floats")
         }
     }
 
-    SECTION("where Grisu2 wrote other digits")
+    SECTION("boundaries and ties")
     {
-        // Grisu2 leaves out the decimals on the boundary of the rounding
-        // interval and may take the other one of two equally close decimals;
-        // both read back as the same float either way
         const auto text = [](float v) -> std::string
         {
             std::array<char, 33> buf{};
             char* end = nlohmann::detail::to_chars(buf.data(), buf.data() + 32, v);
             return {buf.data(), end};
         };
-        const auto grisu2_text = [](float v) -> std::string
-        {
-            std::array<char, 33> buf{};
-            char* end = nlohmann::detail::dtoa_impl::write_positive_grisu2(buf.data(), buf.data() + 32, v);
-            return {buf.data(), end};
-        };
         // 134218208 = 2^27 + 32: 1.342182e+08 is the upper end of its rounding interval
         CHECK(text(134218208.0f) == "1.342182e+08");
-        CHECK(grisu2_text(134218208.0f) == "1.3421821e+08");
         check_shortest_float(134218208.0f);
         // 2097156.25 = 2^21 + 4.25: 2097156.2 and 2097156.3 are equally close; the even digit
         CHECK(text(2097156.25f) == "2.0971562e+06");
-        CHECK(grisu2_text(2097156.25f) == "2.0971563e+06");
         check_shortest_float(2097156.25f);
     }
 
@@ -910,12 +906,12 @@ TEST_CASE("choice of the conversion")
 
     SECTION("by the format of the type")
     {
-        // Zmij needs binary64 or binary32 numbers; everything else uses Grisu2
+        // Zmij needs binary64 or binary32 numbers; everything else is not supported
         static_assert(!is_binary64<float>::value, "float is not binary64");
         static_assert(float_conversion<float>::value == (std::numeric_limits<float>::is_iec559 && std::numeric_limits<float>::digits == 24 ? 2 : 0),
                       "float is binary32 where it is IEEE 754 with 24 digits");
-        static_assert(float_conversion<double>::value == (is_binary64<double>::value ? 1 : 0), "double is binary64 or uses Grisu2");
-        static_assert(float_conversion<int>::value == 0, "integers use Grisu2");
+        static_assert(float_conversion<double>::value == (is_binary64<double>::value ? 1 : 0), "double is binary64 where it is IEEE 754 with 53 digits");
+        static_assert(float_conversion<int>::value == 0, "integers are not supported");
         static_assert(is_binary64<double>::value == (std::numeric_limits<double>::is_iec559 && std::numeric_limits<double>::digits == 53),
                       "double is binary64 where it is IEEE 754 with 53 digits");
         static_assert(!is_binary64<int>::value, "integers are not binary64");
@@ -927,35 +923,26 @@ TEST_CASE("choice of the conversion")
 
     SECTION("float and double: Zmij")
     {
-        // 5.3165205877497296e+16 is one of the doubles for which Grisu2 does not find the shortest digits
         constexpr double value = 5.3165205877497296e+16;
         std::array<char, 64> buf{};
         const char* const last = buf.data() + buf.size();
 
         char* end = nlohmann::detail::dtoa_impl::write_magnitude(buf.data(), last, value);
         CHECK(std::string(buf.data(), end) == "5.31652058774973e+16");
-        end = nlohmann::detail::dtoa_impl::write_positive_grisu2(buf.data(), last, value);
-        CHECK(std::string(buf.data(), end) == "5.3165205877497296e+16");
         // the sign is not part of the magnitude
         end = nlohmann::detail::dtoa_impl::write_magnitude(buf.data(), last, -value);
         CHECK(std::string(buf.data(), end) == "5.31652058774973e+16");
-        // nor of what a format without Zmij hands to Grisu2
-        end = nlohmann::detail::dtoa_impl::write_magnitude(buf.data(), last, -value, std::integral_constant<int, 0> {});
-        CHECK(std::string(buf.data(), end) == "5.3165205877497296e+16");
 
-        // 134218208.0f is one of the floats for which Grisu2 does not find the shortest digits
         constexpr float f = 134218208.0f;
         end = nlohmann::detail::dtoa_impl::write_magnitude(buf.data(), last, f);
         CHECK(std::string(buf.data(), end) == "1.342182e+08");
-        end = nlohmann::detail::dtoa_impl::write_positive_grisu2(buf.data(), last, f);
-        CHECK(std::string(buf.data(), end) == "1.3421821e+08");
         end = nlohmann::detail::dtoa_impl::write_magnitude(buf.data(), last, -f);
         CHECK(std::string(buf.data(), end) == "1.342182e+08");
     }
 
     SECTION("long double with the format of a double: Zmij")
     {
-        // (on platforms where long double is wider, Grisu2 does not apply either: the snprintf fallback does)
+        // (on platforms where long double is wider, the snprintf fallback applies)
         // (constant on a given platform)
         DOCTEST_MSVC_SUPPRESS_WARNING_PUSH
         DOCTEST_MSVC_SUPPRESS_WARNING(4127)
