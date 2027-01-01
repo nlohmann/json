@@ -199,11 +199,11 @@ class exception : public std::exception
         }
 
         // the root value has no path, but still has a byte range
-        const std::string positions = get_byte_positions(leaf_element);
         if (tokens.empty())
         {
-            return positions;
+            return get_byte_positions(leaf_element);
         }
+        const std::string positions = get_byte_positions(leaf_element);
 
         std::string prefix;
         prefix.reserve(length + 3 + positions.size()); // "(", ") "
