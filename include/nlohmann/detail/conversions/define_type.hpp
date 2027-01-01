@@ -357,7 +357,7 @@ class define_type_reader<BasicJsonType, Type, N, true>
     {
         return define_type_found_member(m_j, m_object, m_size, m_found[i], key);
     }
-    /// a key that is no literal
+    /// a key that is not a literal
     template<typename Key>
     auto at(Key&& key, const std::size_t /*unused*/) const
     -> decltype(std::declval<const BasicJsonType&>().at(std::forward<Key>(key)))
@@ -371,7 +371,7 @@ class define_type_reader<BasicJsonType, Type, N, true>
     {
         return define_type_value(m_j, m_object, m_size, m_found[i], m_names[i], key, default_value);
     }
-    /// a key that is no literal
+    /// a key that is not a literal
     template<typename Key, typename T>
     auto value(Key&& key, const T& default_value, const std::size_t /*unused*/) const
     -> decltype(std::declval<const BasicJsonType&>().value(std::forward<Key>(key), default_value))
@@ -391,7 +391,7 @@ class define_type_reader<BasicJsonType, Type, N, true>
 // ordered_map searches all its keys before it adds one. A type with distinct names that is
 // written into an empty value cannot repeat a key, so its members are appended instead.
 
-/// whether no name occurs twice (null, a key that is no literal, could be any name)
+/// whether no name occurs twice (null, a key that is not a literal, could be any name)
 JSON_HEDLEY_NEVER_INLINE inline bool define_type_names_distinct(const char* const* names, const std::size_t n) noexcept
 {
     for (std::size_t i = 0; i < n; ++i)
@@ -441,7 +441,7 @@ class define_type_appender
     {
         return m_append ? define_type_append(m_j, key, m_count) : m_j[key];
     }
-    /// a key that is no literal (m_append is false then)
+    /// a key that is not a literal (m_append is false then)
     template<typename Key>
     auto operator[](Key&& key) -> decltype(std::declval<BasicJsonType&>()[std::forward<Key>(key)])
     {
