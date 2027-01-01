@@ -196,7 +196,7 @@ inline node* block_of(document_data& d, node* n, std::size_t extra)
     node* o = h + 1;
     // (the bound on o keeps the copy inside the block even if the elements
     // disagreed with the element count)
-    for (const node* c = d.first_child_edited(n), *e = d.child_end_edited(n), *const full = h + used; c != e && o != full;)
+    for (const node* c = d.first_child_edited(n), *e = d.child_end_edited(n), *const full = h + used; c != e && NLOHMANN_VIEW_ALWAYS(o != full);) // the element count is correct
     {
         if (object)
         {
@@ -224,26 +224,26 @@ inline node* find_parent(const document_data& d, const node* target)
     const node* c = d.nodes;
     if (lt(target, lo) || !lt(target, hi))
     {
-        if (!d.edits)
+        if (NLOHMANN_VIEW_NEVER(!d.edits))
         {
             return nullptr; // LCOV_EXCL_LINE (nodes outside the index exist only after edits)
         }
         auto it = d.edits->regions.upper_bound(target);
-        if (it == d.edits->regions.begin())
+        if (NLOHMANN_VIEW_NEVER(it == d.edits->regions.begin()))
         {
             return nullptr; // LCOV_EXCL_LINE (an array/object with elements is in the index or a new value)
         }
         --it;
         lo = it->first;
         hi = lo + lo->next;
-        if (!lt(target, hi))
+        if (NLOHMANN_VIEW_NEVER(!lt(target, hi)))
         {
             return nullptr; // LCOV_EXCL_LINE (a single-node value, reached through a link)
         }
         // the root of a new value is the element sequence of its owner, or a linked value
         c = it->second != nullptr ? it->second : lo;
     }
-    if (target == lo)
+    if (NLOHMANN_VIEW_NEVER(target == lo))
     {
         return nullptr; // LCOV_EXCL_LINE (the root, or a new value's root, which is linked)
     }
@@ -295,7 +295,7 @@ inline node* find_layout_parent(const document_data& d, const node* target)
     if (lt(target, lo) || !lt(target, d.nodes + d.node_count))
     {
         auto it = d.edits->regions.upper_bound(target);
-        if (it == d.edits->regions.begin())
+        if (NLOHMANN_VIEW_NEVER(it == d.edits->regions.begin()))
         {
             return nullptr; // LCOV_EXCL_LINE (an array/object with elements is in the index or a new value)
         }

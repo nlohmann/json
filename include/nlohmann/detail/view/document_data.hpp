@@ -223,7 +223,7 @@ struct document_data
         const std::uintptr_t huge = std::uintptr_t {2} << 20u;
         const auto first = (reinterpret_cast<std::uintptr_t>(p) + huge - 1) & ~(huge - 1); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         const auto last = (reinterpret_cast<std::uintptr_t>(p) + size) & ~(huge - 1); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-        if (last > first)
+        if (NLOHMANN_VIEW_ALWAYS(last > first)) // the blocks have at least 4 MiB
         {
             static_cast<void>(::madvise(reinterpret_cast<void*>(first), last - first, MADV_HUGEPAGE)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
         }

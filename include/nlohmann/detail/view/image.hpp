@@ -154,9 +154,10 @@ inline void compact_nodes(const document_data& d, std::size_t arena_size, std::v
             case value_t::boolean:
                 r.flags = static_cast<std::uint8_t>(v->flags & (node_flags::is_true | node_flags::is_new));
                 break;
-            case value_t::null:
             case value_t::binary:
             case value_t::discarded:
+                NLOHMANN_VIEW_NEVER_CASE("documents have no binary or discarded values");
+            case value_t::null:
             default:
                 r.flags = is_new;
                 break;
@@ -330,7 +331,7 @@ inline bool plain_float_token(const unsigned char* s, std::size_t len, std::uint
         return false;
     }
     const unsigned char* const p = s + negative;
-    return !(int_digits > 1 && *p == '0') && p[int_digits] == '.' && all_digits(p, int_digits) && all_digits(p + int_digits + 1, frac_digits);
+    return (int_digits <= 1 || *p != '0') && p[int_digits] == '.' && all_digits(p, int_digits) && all_digits(p + int_digits + 1, frac_digits);
 }
 
 /// whether [s, s + len) is a JSON number (the grammar the parser accepts)
@@ -682,7 +683,7 @@ inline bool check_image(const node* nodes, std::size_t count, const unsigned cha
         }
         if (i == count)
         {
-            return stack.empty() && (!full || check_contents(text, arena, source_strings, decoded_strings, floats));
+            return NLOHMANN_VIEW_ALWAYS(stack.empty()) && (!full || check_contents(text, arena, source_strings, decoded_strings, floats)); // no container ends after the last node
         }
         if (i != 0 && stack.empty())
         {

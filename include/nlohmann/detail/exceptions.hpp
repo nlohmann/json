@@ -172,7 +172,7 @@ class exception : public std::exception
             const auto* parent = current->m_parent;
             if (parent->is_array())
             {
-                for (std::size_t i = 0; i < parent->m_data.m_value.array->size(); ++i)
+                for (std::size_t i = 0; JSON_INTERNAL_ALWAYS(i < parent->m_data.m_value.array->size()); ++i) // a parent has the child
                 {
                     if (&parent->m_data.m_value.array->operator[](i) == current)
                     {
@@ -181,7 +181,7 @@ class exception : public std::exception
                     }
                 }
             }
-            else if (parent->is_object())
+            else if (JSON_INTERNAL_ALWAYS(parent->is_object())) // a parent is an array or an object
             {
                 for (const auto& element : *parent->m_data.m_value.object)
                 {
@@ -224,7 +224,7 @@ class exception : public std::exception
     static std::string get_byte_positions(const BasicJsonType* leaf_element)
     {
         // a value-initialized iterator has no value (invalid_iterator.212)
-        if (leaf_element != nullptr && leaf_element->start_pos() != std::string::npos && leaf_element->end_pos() != std::string::npos)
+        if (leaf_element != nullptr && leaf_element->start_pos() != std::string::npos && JSON_INTERNAL_ALWAYS(leaf_element->end_pos() != std::string::npos)) // both positions are set together
         {
             return concat("(bytes ", std::to_string(leaf_element->start_pos()), "-", std::to_string(leaf_element->end_pos()), ") ");
         }

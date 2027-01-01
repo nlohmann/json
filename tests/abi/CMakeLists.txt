@@ -2,6 +2,7 @@
 add_library(abi_compat_common INTERFACE)
 target_compile_definitions(abi_compat_common INTERFACE
     DOCTEST_CONFIG_SUPER_FAST_ASSERTS
+    JSON_TEST_CHECK_CONDITIONS
     JSON_TEST_KEEP_MACROS)
 target_compile_features(abi_compat_common INTERFACE cxx_std_11)
 target_compile_options(abi_compat_common INTERFACE

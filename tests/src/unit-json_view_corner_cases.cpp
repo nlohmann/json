@@ -18,6 +18,7 @@ using nlohmann::json_editable_view;
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <memory>
@@ -666,6 +667,18 @@ TEST_CASE("json_view: number of object indexes")
     nlohmann::detail::view::build_object_index(*data, &object);
     CHECK(data->indexes.size() == 0xFFFFu);
     CHECK(data->index_slots.empty());
+}
+
+TEST_CASE("json_view: integers as index")
+{
+    using nlohmann::detail::view::to_index;
+
+    // with the size_t of a 32-bit platform, a 64-bit integer may not fit
+    constexpr auto none = (std::numeric_limits<std::uint32_t>::max)();
+    CHECK(to_index<std::uint32_t>(std::int64_t{7}) == 7);
+    CHECK(to_index<std::uint32_t>(std::int64_t{-1}) == none);
+    CHECK(to_index<std::uint32_t>(std::int64_t{0x100000007}) == none);
+    CHECK(to_index<std::uint32_t>(std::uint64_t{0x100000007}) == none);
 }
 
 // (the Windows C runtime fails ungetc() before the first read)

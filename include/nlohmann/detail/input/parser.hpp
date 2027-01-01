@@ -432,11 +432,12 @@ class parser
                         return syntax_error(*sax, exception_message(token_type::literal_or_value, "value"));
                     }
                     case token_type::uninitialized:
+                    case token_type::literal_or_value:
+                        JSON_INTERNAL_NEVER_CASE("not a result of scan()");
                     case token_type::end_array:
                     case token_type::end_object:
                     case token_type::name_separator:
                     case token_type::value_separator:
-                    case token_type::literal_or_value:
                     default: // the last token was unexpected
                     {
                         return syntax_error(*sax, exception_message(token_type::literal_or_value, "value"));

@@ -93,7 +93,7 @@ JSON_HEDLEY_ALWAYS_INLINE array_index_status parse_array_index(const StringType&
     // error condition (cf. RFC 6901, Sect. 4); this also covers single-
     // character tokens, so "/x" and "/xy" fail alike; "-" and the empty
     // token are left to the conversion below and are reported as unresolved
-    if (JSON_HEDLEY_UNLIKELY(!s.empty() && !(s.size() == 1 && s[0] == '-') && !(s[0] >= '0' && s[0] <= '9')))
+    if (JSON_HEDLEY_UNLIKELY(!s.empty() && (s.size() != 1 || s[0] != '-') && (s[0] < '0' || s[0] > '9')))
     {
         return array_index_status::not_a_number;
     }
@@ -104,7 +104,7 @@ JSON_HEDLEY_ALWAYS_INLINE array_index_status parse_array_index(const StringType&
     if (!s.empty() && s.size() <= max_fast_digits)
     {
         SizeType acc = 0;
-        for (std::size_t i = 0; i < s.size(); ++i)
+        for (std::size_t i = 0; JSON_INTERNAL_ALWAYS(i < s.size()); ++i) // the last digit returns
         {
             const char c = s[i];
             if (JSON_HEDLEY_UNLIKELY(c < '0' || c > '9'))
@@ -1029,6 +1029,7 @@ class json_pointer
         /// @brief the index of the node of the prefix that ends at the slash (or the end) at @a prefix_size
         std::size_t walk(const char* data, std::size_t key_size, std::size_t prefix_size)
         {
+            JSON_ASSERT(prefix_size <= key_size);
             if (nodes.empty())
             {
                 nodes.emplace_back();
@@ -1053,11 +1054,11 @@ class json_pointer
             }
 
             // walk the tokens that are not walked yet
-            while (chain.back().end < prefix_size && chain.back().end < key_size)
+            while (chain.back().end < prefix_size)
             {
                 const std::size_t start = chain.back().end + 1;
                 const void* const slash = std::memchr(data + start, '/', key_size - start);
-                const std::size_t end = slash == nullptr ? key_size : static_cast<std::size_t>(static_cast<const char*>(slash) - data);
+                const std::size_t end = JSON_INTERNAL_NEVER(slash == nullptr) ? key_size : static_cast<std::size_t>(static_cast<const char*>(slash) - data); // a prefix ends at a slash
                 step next;
                 next.node = child(chain.back().node, data + start, end - start);
                 next.end = end;
@@ -1433,7 +1434,7 @@ class json_pointer
 
         // resume from the deepest step that is also a prefix of this path
         std::size_t depth = 1;
-        if (cache.path != nullptr && !steps.empty() && steps[0].second == root)
+        if (cache.path != nullptr && JSON_INTERNAL_ALWAYS(!steps.empty() && steps[0].second == root)) // reset() clears both, and a patch has one root
         {
             const string_t& previous = *cache.path;
             if (JSON_HEDLEY_UNLIKELY(steps.size() > 16))
@@ -2543,13 +2544,14 @@ class json_pointer
                     an error situation, because primitive values may only occur as
                     a single value; that is, with an empty list of reference tokens.
                     */
+                    case detail::value_t::discarded:
+                        JSON_INTERNAL_NEVER_CASE("unflatten() rejects discarded values before");
                     case detail::value_t::string:
                     case detail::value_t::boolean:
                     case detail::value_t::number_integer:
                     case detail::value_t::number_unsigned:
                     case detail::value_t::number_float:
                     case detail::value_t::binary:
-                    case detail::value_t::discarded:
                     default:
                         JSON_THROW(detail::type_error::create(detail::exception_id::unflatten_invalid_value, "invalid value to unflatten", &result));
                 }
