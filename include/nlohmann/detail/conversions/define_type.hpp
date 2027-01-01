@@ -152,7 +152,7 @@ struct define_type_key
     bool repeated; ///< the same name as the key before
 };
 
-/// sort the @a n names into @a keys, without the null ones (keys that are no literals); returns their number
+/// sort the @a n names into @a keys, without the null ones (keys that are not literals); returns their number
 JSON_HEDLEY_NEVER_INLINE inline std::size_t define_type_sort_keys(const char* const* names, const std::size_t n, define_type_key* keys) noexcept
 {
     std::size_t count = 0;
@@ -215,7 +215,7 @@ JSON_HEDLEY_NEVER_INLINE void define_type_find_members(const BasicJsonType& j, c
     const auto& object = *j.template get_ptr<const typename BasicJsonType::object_t*>();
     if (object.size() > 2 * n)
     {
-        // many keys that are no members: searching for each member is faster
+        // many keys that are not members: searching for each member is faster
         for (; k != end; ++k)
         {
             const auto it = j.find(k->name);
@@ -277,7 +277,7 @@ template<typename BasicJsonType, typename T>
 JSON_HEDLEY_NEVER_INLINE auto define_type_value(const BasicJsonType& j, const typename BasicJsonType::object_t* object, const std::size_t size, const BasicJsonType* found, const char* name, const char* key, const T& default_value)
 -> decltype(j.value(key, default_value))
 {
-    // changed since the pass (throws unless it is an object), or no literal after all
+    // changed since the pass (throws unless it is an object), or not a literal after all
     if (JSON_HEDLEY_UNLIKELY(!define_type_same_object(j, object, size) || (found == nullptr && name == nullptr)))
     {
         return j.value(key, default_value);
@@ -381,7 +381,7 @@ class define_type_reader<BasicJsonType, Type, N, true>
 
   private:
     const BasicJsonType& m_j;
-    const char* const* m_names; ///< null for keys that are no literals
+    const char* const* m_names; ///< null for keys that are not literals
     const typename BasicJsonType::object_t* m_object;
     const std::size_t m_size;
     std::array<const BasicJsonType*, N> m_found {{}};

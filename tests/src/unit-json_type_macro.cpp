@@ -334,7 +334,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT_WITH_NAMES(OldManyDefaults, "b",
 struct NewManyDefaults : ManyMembers {};
 NLOHMANN_JSON_TYPE(NewManyDefaults, options(defaults), (m0, "b"), (m1, ""), (m2, "ab"), (m3, "\xC3\xA4"), (m4, "a"), (m5, "abc"), (m6, "b"))
 
-// keys that are no literals (a pointer and a string) between literals
+// keys that are not literals (a pointer and a string) between literals
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 11
     constexpr const char* pointer_key = "ab";
 #else
@@ -721,7 +721,7 @@ TEST_CASE("NLOHMANN_JSON_TYPE reads from a value that changes")
         CHECK(x.z == "default");
     }
 
-    SECTION("a member that is no object afterwards")
+    SECTION("a member that is not an object afterwards")
     {
         WithJson x;
         x.any = json::parse(R"({"a": 1, "any": null, "y": 2, "z": "s"})");
@@ -860,7 +860,7 @@ struct TwiceNamed
 };
 NLOHMANN_JSON_TYPE(TwiceNamed, a, b, (c, "a"))
 
-// a name that is no literal, which is the name of another member
+// a name that is not a literal, which is the name of another member
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 11
 // this compiler accepts constant keys only
 constexpr const char* name_at_run_time()
