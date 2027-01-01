@@ -119,12 +119,15 @@ exception into account.
 
 #### Coverage
 
-If test coverage decreases, an automatic warning comment will be posted on the pull request. You can access a code
-coverage report as an artifact to the “Ubuntu” workflow.
+Each line, branch, and condition of the library is either covered by a test or excluded with a reason. The job
+`ci_coverage_report` of the “Ubuntu” workflow lists all missed lines, branches, and conditions, and fails if there are any,
+or if a line is excluded without a reason. You can access a code coverage report as an artifact to the workflow.
 
 The line coverage is measured with GCC. The branch coverage is measured with Clang and counts the conditions in the
-source code; see [`tools/branch_coverage`](https://github.com/nlohmann/json/blob/develop/tools/branch_coverage/README.md).
-The job `ci_test_branch_coverage` lists all outcomes that no test covers.
+source code. MC/DC (modified condition/decision coverage) also requires that each condition in a decision with `&&` or
+`||` changes the result on its own; see
+[`tools/branch_coverage`](https://github.com/nlohmann/json/blob/develop/tools/branch_coverage/README.md), which also
+describes how to exclude code that no test can reach.
 
 ### Update the documentation
 

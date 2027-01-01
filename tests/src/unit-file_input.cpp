@@ -195,6 +195,29 @@ TEST_CASE("parsing from a FILE*")
         CHECK(std::string(rest.data()) == "]");
     }
 
+    SECTION("the error message if the file was read before parsing")
+    {
+        const std::string text = "[1, 2, nulx]";
+        std::string expected;
+        json _;
+        try
+        {
+            _ = json::parse(text);
+        }
+        catch (const json::parse_error& e)
+        {
+            expected = e.what();
+        }
+
+        // the first character of the parser is already in the file's buffer
+        const file_ptr f = open_with(name, "x" + text);
+        REQUIRE(f != nullptr);
+        std::array<char, 2> first{};
+        CHECK(std::fgets(first.data(), static_cast<int>(first.size()), f.get()) != nullptr);
+        CHECK(first[0] == 'x');
+        CHECK_THROWS_WITH_AS(_ = json::parse(f.get()), expected.c_str(), json::parse_error&);
+    }
+
 #endif // !defined(JSON_NOEXCEPTION)
 
     SECTION("the file can be parsed again and read with stdio afterwards")

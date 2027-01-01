@@ -45,8 +45,8 @@ LANES = [
         "and object types",
     ]),
     ("Coverage", ["push"], [
-        "unit tests cover all lines",
-        "of the code base",
+        "lines, branches, MC/DC:",
+        "tested or excluded (reason)",
     ]),
     ("Static analysis", ["push", "sched"], [
         "Clang-Tidy, Cppcheck, Infer",

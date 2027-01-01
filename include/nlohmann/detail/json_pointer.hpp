@@ -309,7 +309,7 @@ class json_pointer
         result.reference_tokens.insert(result.reference_tokens.end(), lhs.reference_tokens.begin(), lhs.reference_tokens.end());
         result.reference_tokens.insert(result.reference_tokens.end(), rhs.reference_tokens.begin(), rhs.reference_tokens.end());
         return result;
-    } // LCOV_EXCL_LINE (exception cleanup only)
+    }
 
     /// @brief create a new JSON pointer by appending the unescaped token at the end of the JSON pointer
     /// @sa https://json.nlohmann.me/api/json_pointer/operator_slash/
@@ -320,7 +320,7 @@ class json_pointer
         result.reference_tokens.insert(result.reference_tokens.end(), lhs.reference_tokens.begin(), lhs.reference_tokens.end());
         result.reference_tokens.push_back(std::move(token));
         return result;
-    } // LCOV_EXCL_LINE (exception cleanup only)
+    }
 
     /// @brief create a new JSON pointer by appending the array-index-token at the end of the JSON pointer
     /// @sa https://json.nlohmann.me/api/json_pointer/operator_slash/
@@ -1094,7 +1094,8 @@ class json_pointer
             while (table[i].index != 0)
             {
                 const node& n = nodes[table[i].index];
-                if (n.parent == parent && n.hash == hash && n.token_size == token_size && std::memcmp(n.token, token, token_size) == 0)
+                if (n.parent == parent && n.hash == hash
+                        && n.token_size == token_size && std::memcmp(n.token, token, token_size) == 0) // LCOV_EXCL_BR_LINE (only for a hash collision)
                 {
                     return table[i].index;
                 }
@@ -1205,7 +1206,8 @@ class json_pointer
             std::size_t i = hash & mask;
             while (table[i].data != nullptr)
             {
-                if (table[i].hash == hash && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0)
+                if (table[i].hash == hash
+                        && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0) // LCOV_EXCL_BR_LINE (only for a hash collision)
                 {
                     return;
                 }
@@ -1240,7 +1242,8 @@ class json_pointer
             const std::size_t mask = table.size() - 1;
             for (std::size_t i = hash & mask; table[i].data != nullptr; i = (i + 1) & mask)
             {
-                if (table[i].hash == hash && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0)
+                if (table[i].hash == hash
+                        && table[i].size == prefix_size && std::memcmp(table[i].data, data, prefix_size) == 0) // LCOV_EXCL_BR_LINE (only for a hash collision)
                 {
                     return true;
                 }
@@ -2586,7 +2589,7 @@ class json_pointer
         json_pointer<string_t> result;
         result.reference_tokens = reference_tokens;
         return result;
-    } // LCOV_EXCL_LINE (exception cleanup only)
+    }
 
     json_pointer<string_t> convert()&&
     {

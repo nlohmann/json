@@ -80,6 +80,9 @@ TEST_CASE("wide strings")
         CHECK_THROWS_WITH_AS(_ = json::parse(std::u16string{u'"', 0xDC00, u'a', u'"'}), "[json.exception.parse_error.101] parse error at line 1, column 2: syntax error while parsing value - invalid string: ill-formed UTF-8 byte; last read: '\"\xFF'", json::parse_error&);
         // a valid surrogate pair is still decoded (U+1F600)
         CHECK(json::parse(std::u16string{u'"', 0xD83D, 0xDE00, u'"'}).get<std::string>() == "\xF0\x9F\x98\x80");
+        // the first and the last character that need a pair (U+10000 and U+10FFFF)
+        CHECK(json::parse(std::u16string{u'"', 0xD800, 0xDC00, u'"'}).get<std::string>() == "\xF0\x90\x80\x80");
+        CHECK(json::parse(std::u16string{u'"', 0xDBFF, 0xDFFF, u'"'}).get<std::string>() == "\xF4\x8F\xBF\xBF");
     }
 
     SECTION("U+FFFF in UTF-16")

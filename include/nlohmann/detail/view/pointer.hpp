@@ -55,7 +55,7 @@ template<typename StringType>
         case index_status::not_a_number:
             throw_parse_error(exception_id::pointer_index_not_a_number, concat("array index '", s, "' is not a number"));
         case index_status::exceeds_size_type:
-            throw_out_of_range(exception_id::value_out_of_range, concat("array index ", s, " exceeds size_type")); // LCOV_EXCL_LINE
+            throw_out_of_range(exception_id::value_out_of_range, concat("array index ", s, " exceeds size_type"));
         case index_status::ok:
             NLOHMANN_VIEW_NEVER_CASE("not an error");
         case index_status::unresolved:

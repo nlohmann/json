@@ -11,9 +11,11 @@
 #include <nlohmann/json.hpp>
 using nlohmann::json;
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <sstream>
@@ -327,22 +329,24 @@ void reference_msgpack_integer(std::vector<std::uint8_t>& out, const json& j)
     }
 }
 
-// integers at every boundary of the CBOR and MessagePack sizes, signed and
-// unsigned
+// integers at every boundary of the CBOR and MessagePack sizes and with every
+// number of bits, signed and unsigned
 std::vector<json> boundary_integers()
 {
     std::vector<json> result;
-    const std::array<std::uint64_t, 38> boundaries =
+    std::vector<std::uint64_t> boundaries =
     {
-        {
-            0, 1, 22, 23, 24, 25, 31, 32, 33, 126, 127, 128, 129, 254, 255, 256, 257,
-            32766, 32767, 32768, 32769, 65534, 65535, 65536, 65537,
-            2147483646ULL, 2147483647ULL, 2147483648ULL, 2147483649ULL,
-            4294967294ULL, 4294967295ULL, 4294967296ULL, 4294967297ULL,
-            9223372036854775806ULL, 9223372036854775807ULL, 9223372036854775808ULL,
-            18446744073709551614ULL, 18446744073709551615ULL
-        }
+        0, 1, 22, 23, 24, 25, 31, 32, 33, 126, 127, 128, 129, 254, 255, 256, 257,
+        32766, 32767, 32768, 32769, 65534, 65535, 65536, 65537,
+        2147483646ULL, 2147483647ULL, 2147483648ULL, 2147483649ULL,
+        4294967294ULL, 4294967295ULL, 4294967296ULL, 4294967297ULL,
+        9223372036854775806ULL, 9223372036854775807ULL, 9223372036854775808ULL,
+        18446744073709551614ULL, 18446744073709551615ULL
     };
+    for (unsigned int bits = 1; bits < 64; ++bits)
+    {
+        boundaries.push_back(std::uint64_t{1} << bits);
+    }
     for (const std::uint64_t u : boundaries)
     {
         result.emplace_back(u);
@@ -881,6 +885,127 @@ TEST_CASE("output adapters")
 #endif
 }
 
+namespace
+{
+// what follows the space that exact_sink provides
+constexpr std::size_t behind_size = 64;
+constexpr std::uint8_t behind_value = 0xA5;
+
+// an output that provides exactly the space that a writer asks for, and checks
+// that nothing is written behind it
+struct exact_output
+{
+    std::vector<std::uint8_t> data{}; // NOLINT(readability-redundant-member-init)
+    std::vector<std::uint8_t> space{}; // NOLINT(readability-redundant-member-init)
+    std::size_t reserved = 0;
+};
+
+// (binary_writer keeps a copy of its sink)
+class exact_sink
+{
+  public:
+    explicit exact_sink(exact_output& output) : m_output(&output) {}
+
+    void write_character(std::uint8_t c)
+    {
+        m_output->data.push_back(c);
+    }
+
+    void write_characters(const std::uint8_t* s, std::size_t length)
+    {
+        m_output->data.insert(m_output->data.end(), s, s + length);
+    }
+
+    std::uint8_t* reserve(std::size_t length)
+    {
+        m_output->reserved = length;
+        m_output->space.assign(length + behind_size, behind_value);
+        return m_output->space.data();
+    }
+
+    void commit(std::size_t length)
+    {
+        REQUIRE(length <= m_output->reserved);
+        const auto end = m_output->space.begin() + static_cast<std::ptrdiff_t>(m_output->reserved);
+        CHECK(std::all_of(end, m_output->space.end(), [](std::uint8_t c)
+        {
+            return c == behind_value;
+        }));
+        m_output->data.insert(m_output->data.end(), m_output->space.begin(), m_output->space.begin() + static_cast<std::ptrdiff_t>(length));
+    }
+
+    void overwrite(std::size_t pos, std::uint32_t value)
+    {
+        REQUIRE(pos + sizeof(value) <= m_output->data.size());
+        std::memcpy(&m_output->data[pos], &value, sizeof(value));
+    }
+
+    void rewind(std::size_t pos)
+    {
+        m_output->data.resize(pos);
+    }
+
+    std::size_t written() const
+    {
+        return m_output->data.size();
+    }
+
+  private:
+    exact_output* m_output;
+};
+} // namespace
+
+TEST_CASE("binary writers do not write behind the space they reserve")
+{
+    using writer = nlohmann::detail::binary_writer<json, std::uint8_t, exact_sink>;
+
+    // runs of numbers with the longest encoding, and all the other values
+    std::vector<json> values = test_values();
+    values.emplace_back(std::vector<double>(1000, 0.1));
+    values.emplace_back(std::vector<std::int64_t>(1000, (std::numeric_limits<std::int64_t>::min)()));
+    values.emplace_back(std::vector<std::int64_t>(1000, (std::numeric_limits<std::int64_t>::max)()));
+    values.push_back({{"_ArrayType_", "double"}, {"_ArraySize_", {10, 100}}, {"_ArrayData_", std::vector<double>(1000, 0.1)}});
+    values.push_back({{"_ArrayType_", "uint8"}, {"_ArraySize_", {10, 100}}, {"_ArrayData_", std::vector<int>(1000, 1)}});
+
+    for (const auto& j : values)
+    {
+        {
+            exact_output output;
+            writer(exact_sink(output)).write_cbor(j);
+            CHECK((output.data == json::to_cbor(j)));
+        }
+        {
+            exact_output output;
+            writer(exact_sink(output)).write_msgpack(j);
+            CHECK((output.data == json::to_msgpack(j)));
+        }
+        if (bon8_representable(j))
+        {
+            exact_output output;
+            writer(exact_sink(output)).write_bon8(j);
+            CHECK((output.data == json::to_bon8(j)));
+        }
+        for (const bool optimized :
+                {
+                    false, true
+                })
+        {
+            exact_output ubjson;
+            writer(exact_sink(ubjson)).write_ubjson(j, optimized, optimized);
+            CHECK((ubjson.data == json::to_ubjson(j, optimized, optimized)));
+            exact_output bjdata;
+            writer(exact_sink(bjdata)).write_ubjson(j, optimized, optimized, true, true);
+            CHECK((bjdata.data == json::to_bjdata(j, optimized, optimized)));
+        }
+        {
+            const json document = {{"value", j}};
+            exact_output output;
+            writer(exact_sink(output)).write_bson(document);
+            CHECK((output.data == json::to_bson(document)));
+        }
+    }
+}
+
 TEST_CASE("binary writers: values that do not take the common path")
 {
     SECTION("top-level values that BSON cannot store")
@@ -938,6 +1063,67 @@ TEST_CASE("binary writers: values that do not take the common path")
         CHECK(json::from_cbor(json::to_cbor(j, json::error_handler_t::strict)) == j);
         CHECK(json::from_msgpack(json::to_msgpack(j, json::error_handler_t::strict)) == j);
         CHECK(json::from_ubjson(json::to_ubjson(j, false, false, json::error_handler_t::strict)) == j);
+    }
+
+    SECTION("MessagePack strings of every short length with each error handler")
+    {
+        for (std::size_t length = 0; length <= 40; ++length)
+        {
+            const json j = std::string(length, 'x');
+            const auto expected = json::to_msgpack(j);
+            CHECK(expected.size() == length + (length <= 31 ? 1 : 2));
+            for (const auto error_handler :
+                    {
+                        json::error_handler_t::strict, json::error_handler_t::replace, json::error_handler_t::ignore
+                    })
+            {
+                CHECK(json::to_msgpack(j, error_handler) == expected);
+            }
+        }
+    }
+
+    SECTION("BSON: the limits of the integer types with short and long names")
+    {
+        // (short and long names take different paths)
+        for (const std::string& name :
+                {
+                    std::string("n"), std::string(5000, 'n')
+                })
+        {
+            const auto check = [&](const json & value, const std::uint8_t type, const std::size_t size)
+            {
+                CAPTURE(value)
+                const json j = {{name, value}};
+                const auto v = json::to_bson(j);
+                CHECK(v[4] == type);
+                // the size and the end of the document, the type, and the name
+                CHECK(v.size() == 4 + 1 + 1 + name.size() + 1 + size);
+                CHECK(json::from_bson(v) == j);
+
+                // a stream cannot be changed afterwards: the size is calculated first
+                std::ostringstream stream;
+                json::to_bson(j, stream);
+                CHECK(to_bytes(stream.str()) == v);
+            };
+            check(nullptr, 0x0A, 0);
+            check((std::numeric_limits<std::int32_t>::min)(), 0x10, 4);
+            check((std::numeric_limits<std::int32_t>::max)(), 0x10, 4);
+            check(std::int64_t{(std::numeric_limits<std::int32_t>::min)()} - 1, 0x12, 8);
+            check(std::int64_t{(std::numeric_limits<std::int32_t>::max)()} + 1, 0x12, 8);
+            check(2147483647u, 0x10, 4);
+            check(2147483648u, 0x12, 8);
+            check(9223372036854775807u, 0x12, 8);
+            check(9223372036854775808u, 0x11, 8);
+        }
+    }
+
+    SECTION("BJData: ND-array with the largest and smallest float")
+    {
+        constexpr auto max = static_cast<double>((std::numeric_limits<float>::max)());
+        const json j = {{"_ArrayType_", "single"}, {"_ArraySize_", {2, 1}}, {"_ArrayData_", {max, -max}}};
+        const auto v = json::to_bjdata(j, true, true);
+        CHECK(v[0] == '[');
+        CHECK(json::from_bjdata(v) == j);
     }
 
     SECTION("BJData: typed array of large unsigned numbers")

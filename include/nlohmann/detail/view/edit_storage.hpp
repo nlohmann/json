@@ -10,7 +10,7 @@
 
 #include <algorithm> // max, min
 #include <cstddef> // size_t
-#include <cstdint> // uint8_t, uint32_t
+#include <cstdint> // uint8_t, uint32_t, uintptr_t
 #include <cstring> // memcpy
 #include <functional> // less
 #include <memory> // unique_ptr
@@ -127,17 +127,31 @@ inline std::size_t moved_capacity(const document_data& d, const node* n) noexcep
     return d.edits->moved_cap[n->off];
 }
 
+/// throw if the index of one more moved container does not fit node::off
+inline void check_moved_count(const std::size_t count)
+{
+    if (count >= 0xFFFFFFFFu)
+    {
+        throw_out_of_range(exception_id::document_too_large, "more than 4294967295 edited arrays and objects are not supported by json_document");
+    }
+}
+
+/// whether p is one of the n nodes at first; p can point into another
+/// allocation, so the addresses are compared as integers
+inline bool in_nodes(const node* p, const node* first, const std::size_t n) noexcept
+{
+    return reinterpret_cast<std::uintptr_t>(p) - reinterpret_cast<std::uintptr_t>(first) < n * sizeof(node);
+}
+
 /// Make room for one more moved container. This is the part of set_moved()
 /// that can throw: a caller that changes a node before it calls set_moved()
 /// calls this first, so that a failure leaves the node as it was.
 inline void reserve_moved(document_data& d)
 {
     document_data::edit_state& e = edit_state_of(d);
-    if (e.moved.size() >= 0xFFFFFFFFu)
-    {
-        throw_out_of_range(exception_id::document_too_large, "more than 4294967295 edited arrays and objects are not supported by json_document"); // LCOV_EXCL_LINE
-    }
-    if (e.moved.size() == e.moved.capacity() || e.moved_cap.size() == e.moved_cap.capacity())
+    check_moved_count(e.moved.size());
+    if (e.moved.size() == e.moved.capacity()
+            || e.moved_cap.size() == e.moved_cap.capacity())
     {
         // both grow before either changes, so that the push_backs cannot throw
         // (both conditions are needed: reserve() may allocate more than asked,
@@ -251,7 +265,7 @@ inline node* find_parent(const document_data& d, const node* target)
     {
         if (!is_container(*c))
         {
-            return nullptr; // LCOV_EXCL_LINE (the value is inside c)
+            return nullptr;
         }
         const bool object = c->kind == node_kind::object;
         const node* down = nullptr;
@@ -263,7 +277,7 @@ inline node* find_parent(const document_data& d, const node* target)
             {
                 return const_cast<node*>(c); // NOLINT(cppcoreguidelines-pro-type-const-cast): the nodes belong to the document
             }
-            if (is_container(*v) && !lt(v, lo) && lt(v, target) && lt(target, v + v->next))
+            if (is_container(*v) && in_nodes(v, lo, static_cast<std::size_t>(target - lo)) && in_nodes(target, v, v->next))
             {
                 down = v;
                 break;
@@ -292,7 +306,7 @@ inline node* find_layout_parent(const document_data& d, const node* target)
 {
     const std::less<const node*> lt{};
     const node* lo = d.nodes;
-    if (lt(target, lo) || !lt(target, d.nodes + d.node_count))
+    if (!in_nodes(target, lo, d.node_count))
     {
         auto it = d.edits->regions.upper_bound(target);
         if (NLOHMANN_VIEW_NEVER(it == d.edits->regions.begin()))

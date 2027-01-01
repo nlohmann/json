@@ -374,9 +374,9 @@ struct diagnostic_positions
                     // skip setting the values here.
                     break;
                 }
-                default: // LCOV_EXCL_LINE
+                default: // LCOV_EXCL_LINE (not a value_t)
                     // Handle all possible types discretely, default handler should never be reached.
-                    JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
+                    JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE (see above)
             }
         }
     }
@@ -1165,7 +1165,7 @@ class json_sax_dom_parser : public json_sax_dom_error_state
         ordered_data.members[f.ordered.dest_member].second = std::move(value);
     }
 
-    static void place_member(const frame& /*f*/, BasicJsonType&& /*value*/, std::false_type /*indexed*/) noexcept {} // LCOV_EXCL_LINE
+    static void place_member(const frame& /*f*/, BasicJsonType&& /*value*/, std::false_type /*indexed*/) noexcept {} // LCOV_EXCL_LINE (not called without an index, but must compile)
 
     /// store the members of a new object directly in it
     bool start_stored_object(std::size_t len)

@@ -20,8 +20,12 @@ using nlohmann::json;
 using nlohmann::ordered_json;
 
 #include <map>
+#include <memory>
+#include <stdexcept>
 #include <unordered_map>
 #include <sstream>
+#include <utility>
+#include <vector>
 
 TEST_CASE("Better diagnostics")
 {
@@ -890,3 +894,90 @@ TEST_CASE("patch_inplace() with a patch that is stored inside the patched value"
     CHECK(j["patch"].size() == 1);
     CHECK(j["patch"][0]["op"] == "remove");
 }
+
+#if !defined(JSON_NOEXCEPTION)
+namespace
+{
+// called for each increment of an iterator of hooked_vector
+void (*increment_hook)() = nullptr;
+
+int increments = 0;
+
+void throw_in_second_increment()
+{
+    ++increments;
+    if (increments == 2)
+    {
+        throw std::runtime_error("increment");
+    }
+}
+
+// an array type whose iterators can throw
+template<typename T, typename Allocator = std::allocator<T>>
+class hooked_vector : public std::vector<T, Allocator>
+{
+    using base_type = std::vector<T, Allocator>;
+
+public:
+    using base_type::base_type;
+
+    struct iterator : base_type::iterator
+    {
+        using base_iterator = typename base_type::iterator;
+
+        iterator() = default;
+        iterator(base_iterator it) : base_iterator(it) {} // NOLINT(google-explicit-constructor,hicpp-explicit-conversions)
+
+        iterator& operator++()
+        {
+            if (increment_hook != nullptr)
+            {
+                increment_hook();
+            }
+            base_iterator::operator++();
+            return *this;
+        }
+    };
+
+    iterator begin()
+    {
+        return base_type::begin();
+    }
+
+    iterator end()
+    {
+        return base_type::end();
+    }
+
+    typename base_type::const_iterator begin() const
+    {
+        return base_type::begin();
+    }
+
+    typename base_type::const_iterator end() const
+    {
+        return base_type::end();
+    }
+};
+} // namespace
+
+TEST_CASE("An iterator that throws while the parent pointers are checked")
+{
+    using hooked_json = nlohmann::basic_json<std::map, hooked_vector>;
+    hooked_json j = hooked_json::array();
+    j.push_back(1);
+
+    // the move constructor sets the parent pointers (first increment), and
+    // assert_invariant() checks them (second increment, only if assertions are
+    // enabled) and must not throw
+    increment_hook = throw_in_second_increment;
+    const hooked_json moved(std::move(j));
+    increment_hook = nullptr;
+#if defined(NDEBUG)
+    CHECK(increments == 1);
+#else
+    CHECK(increments == 2);
+#endif
+    CHECK(moved.size() == 1);
+}
+#endif

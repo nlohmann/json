@@ -48,6 +48,8 @@ TEST_CASE("serialization")
             ss << std::setw(4) << j;
             CHECK(ss.str() ==
                   "[\n    \"foo\",\n    1,\n    2,\n    3,\n    false,\n    {\n        \"one\": 1\n    }\n]");
+            // the width is only for one value
+            CHECK(ss.width() == 0);
         }
 
         SECTION("given fill")

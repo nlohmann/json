@@ -389,6 +389,58 @@ TEST_CASE("json_view large objects")
         }
     }
 
+    SECTION("a key at the end of the probe window is found")
+    {
+        // The home slot of the first 65 keys is the first slot, so the last of them is as far
+        // from it as a key may be; the home slots of the other keys are behind them.
+        constexpr std::size_t members = 128;
+        constexpr std::size_t table_size = 256; // the table size for 128 members: the next power of two >= 256
+        constexpr std::size_t window = nlohmann::detail::view::index_max_displacement + 1;
+        for (const std::size_t prefix_length :
+                {
+                    std::size_t{0}, std::size_t{20}
+                })
+        {
+            CAPTURE(prefix_length)
+            std::vector<std::string> same_slot;
+            std::vector<std::string> others;
+            for (std::uint64_t counter = 0; same_slot.size() < window || others.size() < members - window; ++counter)
+            {
+                std::string key(prefix_length, 'p');
+                std::uint64_t x = counter;
+                for (std::size_t i = 0; i < 8; ++i, x /= 26)
+                {
+                    key += static_cast<char>('a' + (x % 26));
+                }
+                const std::size_t slot = nlohmann::detail::conditional_static_cast<std::size_t>(nlohmann::detail::view::key_hash(key.data(), key.size())) & (table_size - 1);
+                if (slot == 0 && same_slot.size() < window)
+                {
+                    same_slot.push_back(key);
+                }
+                else if (slot >= window && slot < members && others.size() < members - window)
+                {
+                    others.push_back(key);
+                }
+            }
+            std::vector<std::string> keys = same_slot;
+            keys.insert(keys.end(), others.begin(), others.end());
+            std::string text = "{";
+            for (std::size_t i = 0; i < members; ++i)
+            {
+                text += (i != 0 ? ",\"" : "\"") + keys[i] + "\":" + std::to_string(i);
+            }
+            text += "}";
+            const json_document d = json_document::parse(text);
+            const json_view v = d.root();
+            for (std::size_t i = 0; i < members; ++i)
+            {
+                CAPTURE(i)
+                REQUIRE(v.contains(keys[i]));
+                CHECK(v[keys[i]].get<std::size_t>() == i);
+            }
+        }
+    }
+
     SECTION("keys that differ in their last bytes are spread over the table")
     {
         // The hash must spread the usual families of keys (numbered names, hex
@@ -535,6 +587,29 @@ TEST_CASE("json_view large objects")
         }
     }
 
+    SECTION("short keys with the same first character")
+    {
+        // half of all keys of two characters: the others are not found
+        std::string text = "{";
+        for (int i = 0; i < 26 * 26; i += 2)
+        {
+            text += (i != 0 ? ",\"" : "\"") + std::string{static_cast<char>('a' + (i / 26)), static_cast<char>('a' + (i % 26))} + "\":" + std::to_string(i);
+        }
+        text += "}";
+        const json_document d = json_document::parse(text);
+        const json_view v = d.root();
+        for (int i = 0; i < 26 * 26; ++i)
+        {
+            const std::string key{static_cast<char>('a' + (i / 26)), static_cast<char>('a' + (i % 26))};
+            CAPTURE(key)
+            REQUIRE(v.contains(key) == (i % 2 == 0));
+            if (i % 2 == 0)
+            {
+                CHECK(v[key].get<int>() == i);
+            }
+        }
+    }
+
     SECTION("shrink_to_fit releases the tables' spare capacity")
     {
         const auto make_text = [](int objects, int members)
@@ -575,6 +650,26 @@ TEST_CASE("json_view large objects")
                 CHECK(v[std::to_string(i)].get<int>() == i);
             }
         }
+    }
+
+    SECTION("shrink_to_fit releases the memory of decoded strings")
+    {
+        // a document with long decoded strings is used for one with a short one
+        std::string large = "[";
+        for (int i = 0; i < 1000; ++i)
+        {
+            large += (i != 0 ? ",\"\\n" : "\"\\n") + std::string(100, 'x') + '"';
+        }
+        large += "]";
+        const std::string small = R"(["\n and a few more characters than a short string has"])";
+        json_document d = json_document::parse(large);
+        d.read(small);
+        CHECK(d.memory_usage() >= 100000);
+        d.shrink_to_fit();
+        json_document fresh = json_document::parse(small);
+        fresh.shrink_to_fit();
+        CHECK(d.memory_usage() <= fresh.memory_usage());
+        CHECK(d.root() == json::parse(small));
     }
 
     SECTION("nested, reused, and in arrays")

@@ -1024,6 +1024,20 @@ TEST_CASE("MessagePack")
                 CHECK(json::from_msgpack(result, true, false) == j);
             }
 
+            SECTION("array 16 (largest)")
+            {
+                json const j(65535, nullptr);
+                std::vector<uint8_t> expected(j.size() + 3, 0xc0); // all null
+                expected[0] = 0xdc; // array 16
+                expected[1] = 0xff; // size (0xffff), byte 0
+                expected[2] = 0xff; // size (0xffff), byte 1
+                const auto result = json::to_msgpack(j);
+                CHECK((result == expected));
+
+                // roundtrip
+                CHECK((json::from_msgpack(result) == j));
+            }
+
             SECTION("array 32")
             {
                 json j(65536, nullptr);
@@ -1112,6 +1126,23 @@ TEST_CASE("MessagePack")
                 // roundtrip
                 CHECK(json::from_msgpack(result) == j);
                 CHECK(json::from_msgpack(result, true, false) == j);
+            }
+
+            SECTION("map 16 (largest)")
+            {
+                json j;
+                for (auto i = 0; i < 65535; ++i)
+                {
+                    j.emplace(std::to_string(i), nullptr);
+                }
+
+                const auto result = json::to_msgpack(j);
+                CHECK(result[0] == 0xde); // map 16
+                CHECK(result[1] == 0xff); // byte 0 of size (0xffff)
+                CHECK(result[2] == 0xff); // byte 1 of size (0xffff)
+
+                // roundtrip
+                CHECK((json::from_msgpack(result) == j));
             }
 
             SECTION("map 32")

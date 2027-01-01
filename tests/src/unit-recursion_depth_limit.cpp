@@ -524,6 +524,44 @@ TEST_CASE("walks over values nested around the recursion depth limit")
         });
     }
 
+    SECTION("the patch operation \"test\" with members in another order")
+    {
+        // the comparison looks up each member, as their order does not matter
+        using nlohmann::ordered_json;
+        for (const int depth :
+                {
+                    1, 100, 100000
+                })
+        {
+            CAPTURE(depth)
+            ordered_json a = 1;
+            ordered_json b = 1;
+            ordered_json c = 2;
+            for (int i = 0; i < depth; ++i)
+            {
+                ordered_json outer_a = ordered_json::object();
+                outer_a["x"] = 0;
+                outer_a["y"] = std::move(a);
+                a = std::move(outer_a);
+                ordered_json outer_b = ordered_json::object();
+                outer_b["y"] = std::move(b);
+                outer_b["x"] = 0;
+                b = std::move(outer_b);
+                ordered_json outer_c = ordered_json::object();
+                outer_c["y"] = std::move(c);
+                outer_c["x"] = 0;
+                c = std::move(outer_c);
+            }
+            ordered_json operation = {{"op", "test"}, {"path", ""}};
+            operation["value"] = std::move(b);
+            ordered_json patch = ordered_json::array();
+            patch.push_back(std::move(operation));
+            CHECK_NOTHROW(a.patch_inplace(patch));
+            patch[0]["value"] = std::move(c);
+            CHECK_THROWS_AS(a.patch_inplace(patch), ordered_json::other_error&);
+        }
+    }
+
     SECTION("flatten and unflatten")
     {
         for_each_value([](const std::string & kinds)

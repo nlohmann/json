@@ -1513,7 +1513,7 @@ class view_serializer
     {
         const string_t dumped = BasicJsonType(string_t(reinterpret_cast<const char*>(s), n)).dump(); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         static_cast<void>(dumped);
-    } // LCOV_EXCL_LINE (dump() throws: the callers pass only ill-formed UTF-8)
+    }
 
     /// write the escape sequence of a quote, a backslash or a control
     /// character (the only bytes a run of plain output stops at)

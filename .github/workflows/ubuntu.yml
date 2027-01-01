@@ -246,6 +246,8 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path-to-lcov: ${{ github.workspace }}/build/coverage.info
           fail-on-error: false
+      - name: Check that all lines and branches are covered
+        run: cmake --build build --target ci_coverage_check
 
   ci_test_compilers_gcc_old:
     runs-on: ubuntu-26.04

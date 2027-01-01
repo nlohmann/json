@@ -148,7 +148,7 @@ std::size_t hash(const BasicJsonType& j, const std::size_t depth = 0)
             return seed;
         }
 
-        default:                   // LCOV_EXCL_LINE
+        default:                   // LCOV_EXCL_LINE (not a value_t)
             JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
             return 0;              // LCOV_EXCL_LINE
     }

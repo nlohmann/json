@@ -112,6 +112,14 @@
     #define NLOHMANN_VIEW_NEVER_CASE(reason) NLOHMANN_VIEW_FALL_THROUGH
 #endif
 
+// allow accessing some private functions (needed by the test suite), as
+// JSON_PRIVATE_UNLESS_TESTED, which json.hpp undefines at its end
+#if defined(JSON_TESTS_PRIVATE)
+    #define NLOHMANN_VIEW_PRIVATE_UNLESS_TESTED public
+#else
+    #define NLOHMANN_VIEW_PRIVATE_UNLESS_TESTED private
+#endif
+
 // the parser stores a node's first word at once where the layout of `node` is
 // known to be little-endian (MSVC targets are); elsewhere field by field
 #if (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) || defined(_MSC_VER)

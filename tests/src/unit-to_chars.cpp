@@ -1120,3 +1120,16 @@ TEST_CASE("decimals of up to 17 digits")
         CHECK(written(12000000000000000u, -15) == "12.0");
     }
 }
+
+// (the library does not use std::from_chars on MinGW)
+#if defined(JSON_HAS_CPP_17) && defined(__cpp_lib_to_chars) && !defined(__MINGW32__)
+TEST_CASE("std::from_chars must read the whole token")
+{
+    // the lexer only passes complete numbers
+    const std::string token = "1.5x";
+    double value = 0;
+    CHECK(nlohmann::detail::parse_float_from_chars(token.data(), token.data() + 3, value));
+    CHECK(value == 1.5);
+    CHECK_FALSE(nlohmann::detail::parse_float_from_chars(token.data(), token.data() + token.size(), value));
+}
+#endif

@@ -183,7 +183,7 @@ class exception : public std::exception
             }
             else if (JSON_INTERNAL_ALWAYS(parent->is_object())) // a parent is an array or an object
             {
-                for (const auto& element : *parent->m_data.m_value.object)
+                for (const auto& element : *parent->m_data.m_value.object) // LCOV_EXCL_BR_LINE (a parent has the child)
                 {
                     if (&element.second == current)
                     {

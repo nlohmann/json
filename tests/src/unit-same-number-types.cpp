@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,22 @@ TEST_CASE_TEMPLATE("same type for number_integer_t and number_unsigned_t", Json,
         CHECK(j[2].template get<integer_t>() == -1);
         CHECK(j[3].template get<integer_t>() == 2147483647);
         CHECK(j[4].template get<std::int64_t>() == -2147483648LL);
+    }
+
+    SECTION("zero is an integer for every kind of input")
+    {
+        // a string is read by another function than a stream
+        for (const std::string text :
+                {"0", "[0]", "[0,1]", "{\"a\":0}"
+                })
+        {
+            CAPTURE(text)
+            std::istringstream stream(text);
+            const Json j = Json::parse(stream);
+            CHECK(j == Json::parse(text));
+            const Json& zero = j.is_structured() ? *j.begin() : j;
+            CHECK(zero.is_number_integer());
+        }
     }
 
     SECTION("integers above the maximum are parsed as floats")

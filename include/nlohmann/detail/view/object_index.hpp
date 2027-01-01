@@ -142,7 +142,7 @@ inline void build_object_index(document_data& d, node* obj)
 {
     if (d.indexes.size() >= 0xFFFFu)
     {
-        return; // LCOV_EXCL_LINE (the number must fit `extra`; more large objects are searched linearly)
+        return; // (the number must fit `extra`; more large objects are searched linearly)
     }
     std::size_t cap = 16;
     while (cap < 2 * static_cast<std::size_t>(obj->len))

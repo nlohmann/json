@@ -186,6 +186,15 @@ TEST_CASE("regression test - diff() must account for ordered_json member order")
         CHECK(a.patch(p) == b);
     }
 
+    SECTION("new keys at the end produce a minimal patch")
+    {
+        const ordered_json a = {{"b", 1}, {"a", 2}};
+        const ordered_json b = {{"b", 1}, {"a", 2}, {"d", 3}, {"c", 4}};
+        const auto p = ordered_json::diff(a, b);
+        CHECK(p == ordered_json::parse(R"([{"op":"add","path":"/d","value":3},{"op":"add","path":"/c","value":4}])"));
+        CHECK(a.patch(p) == b);
+    }
+
     SECTION("plain json (std::map-backed) is unaffected by same-key-different-insertion-order")
     {
         json a;

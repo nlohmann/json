@@ -330,6 +330,16 @@ TEST_CASE("JSON pointers")
         }
     }
 
+    SECTION("an element behind the end of an array that receives members")
+    {
+        // the index is the size of the array, or larger
+        json j = {1};
+        j["/1/a"_json_pointer] = 2;
+        CHECK(j == json({1, {{"a", 2}}}));
+        j["/3/b"_json_pointer] = 3;
+        CHECK(j == json({1, {{"a", 2}}, nullptr, {{"b", 3}}}));
+    }
+
     SECTION("array access")
     {
         SECTION("nonconst access")

@@ -833,7 +833,7 @@ class binary_writer
         while (n != 0);
         std::reverse(result.begin(), result.end());
         return result;
-    } // LCOV_EXCL_LINE (exception cleanup only)
+    }
 
     /*!
     @brief the decimal digits of the integer @a n, with a leading '-' if it
@@ -860,7 +860,7 @@ class binary_writer
         }
         std::reverse(result.begin(), result.end());
         return result;
-    } // LCOV_EXCL_LINE (exception cleanup only)
+    }
 
     /*!
     @brief throws because the integer @a j is too large for @a format
@@ -1784,7 +1784,7 @@ class binary_writer
             case value_t::discarded:
                 throw_on_discarded(j, input_format_t::bson);
 
-            // LCOV_EXCL_START
+            // LCOV_EXCL_START (the callers handle containers)
             case value_t::object:
             case value_t::array:
             default:
@@ -1807,7 +1807,7 @@ class binary_writer
     void store_little_endian(CharType* out, const NumberType n) const noexcept
     {
         std::memcpy(out, &n, sizeof(NumberType));
-        if (!is_little_endian)
+        if (!is_little_endian) // LCOV_EXCL_BR_LINE (big-endian targets only)
         {
             std::reverse(out, out + sizeof(NumberType)); // LCOV_EXCL_LINE (big-endian hosts only)
         }
@@ -2014,7 +2014,7 @@ class binary_writer
             case value_t::discarded:
                 throw_on_discarded(j, input_format_t::bson);
 
-            // LCOV_EXCL_START
+            // LCOV_EXCL_START (the callers handle containers)
             case value_t::object:
             case value_t::array:
             default:
@@ -2393,10 +2393,10 @@ class binary_writer
         const std::size_t size = oa.written() - pos;
         if (JSON_HEDLEY_UNLIKELY(!value_in_range_of<std::int32_t>(size)))
         {
-            return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
+            return false;
         }
         const auto le_size = static_cast<std::uint32_t>(size);
-        oa.overwrite(pos, is_little_endian ? le_size : byteswap(le_size));
+        oa.overwrite(pos, is_little_endian ? le_size : byteswap(le_size)); // LCOV_EXCL_BR_LINE (big-endian targets only)
         return true;
     }
 
@@ -2420,7 +2420,9 @@ class binary_writer
     {
         const auto limit = static_cast<std::size_t>((std::numeric_limits<std::int32_t>::max)());
         const std::size_t written = oa.written() - start;
-        return written <= limit && entry_size <= limit - written && open_containers <= limit - written - entry_size;
+        return written <= limit
+               && entry_size <= limit - written
+               && open_containers <= limit - written - entry_size;
     }
 
     /*!
@@ -2521,7 +2523,7 @@ class binary_writer
                     {
                         if (JSON_HEDLEY_UNLIKELY(!close_bson_container(nested_size_pos)))
                         {
-                            return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
+                            return false;
                         }
                         continue;
                     }
@@ -2536,7 +2538,7 @@ class binary_writer
 
             if (JSON_HEDLEY_UNLIKELY(!close_bson_container(current.size_slot)))
             {
-                return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
+                return false;
             }
             if (parents.empty())
             {
@@ -2778,7 +2780,7 @@ class binary_writer
     {
         out[0] = to_char_type(first_byte);
         const unsigned unused_bits = 64u - ((8u << size_class) >> 1u);
-        const std::uint64_t tail = is_little_endian ? byteswap(value) >> unused_bits : value << unused_bits;
+        const std::uint64_t tail = is_little_endian ? byteswap(value) >> unused_bits : value << unused_bits; // LCOV_EXCL_BR_LINE (big-endian targets only)
         std::memcpy(out + 1, &tail, sizeof(tail));
         return ((std::size_t{1} << size_class) >> 1u) + 1;
     }
@@ -3589,11 +3591,11 @@ class binary_writer
         std::uint64_t tail = 0;
         if (use_bjdata)
         {
-            tail = is_little_endian ? raw : byteswap(raw);
+            tail = is_little_endian ? raw : byteswap(raw); // LCOV_EXCL_BR_LINE (big-endian targets only)
         }
         else
         {
-            tail = is_little_endian ? byteswap(raw) >> unused_bits : raw << unused_bits;
+            tail = is_little_endian ? byteswap(raw) >> unused_bits : raw << unused_bits; // LCOV_EXCL_BR_LINE (big-endian targets only)
         }
         std::memcpy(out, &tail, sizeof(tail));
         return out + (std::size_t{1} << size_class);
@@ -4410,7 +4412,7 @@ class binary_writer
             const auto dim = el.template get<std::uint64_t>();
             if (!value_in_range_of<std::size_t>(dim))
             {
-                return true; // LCOV_EXCL_LINE (size_t is narrower than 64 bits)
+                return true;
             }
             const auto dim_size = static_cast<std::size_t>(dim);
 

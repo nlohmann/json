@@ -916,12 +916,10 @@ bool parse_contiguous(InputAdapterType& adapter, BasicJsonType& result, const bo
     }
     // (what was read up to the error)
     result = BasicJsonType();
-    if (report_contiguous_error<BasicJsonType>(adapter, allow_exceptions))
-    {
-        result = BasicJsonType(value_t::discarded);
-        return true;
-    }
-    return false; // LCOV_EXCL_LINE (only if the two parsers disagree: a bug)
+    // (false only if the two parsers disagree, which is a bug: the caller then
+    // parses the input again and overwrites the result)
+    result = BasicJsonType(value_t::discarded);
+    return report_contiguous_error<BasicJsonType>(adapter, allow_exceptions);
 }
 
 template<typename BasicJsonType, typename InputAdapterType>

@@ -165,6 +165,48 @@ TEST_CASE("json_view comparison")
         }
     }
 
+    SECTION("objects with the same repeated key that differ in one value")
+    {
+        // n different keys, one of which repeats at the end; the value of one
+        // member is changed, which makes a difference unless it is repeated later
+        const auto object = [](int n, int repeated, int times, int changed)
+        {
+            std::string s = "{";
+            for (int i = 0; i < n + times; ++i)
+            {
+                s += (i != 0 ? ",\"k" : "\"k") + std::to_string(100 + (i < n ? i : repeated)) + "\":" + std::to_string(i == changed ? 1000 : i);
+            }
+            return s + "}";
+        };
+        for (const int n :
+                {
+                    3, 16, 17
+                })
+        {
+            for (int repeated = 0; repeated < n; ++repeated)
+            {
+                for (int times = 1; times <= 2; ++times)
+                {
+                    const std::string x = object(n, repeated, times, -1);
+                    const ordered_json_document dx = ordered_json_document::parse(x);
+                    const json_document ux = json_document::parse(x);
+                    for (int changed = 0; changed < n + times; ++changed)
+                    {
+                        const std::string y = object(n, repeated, times, changed);
+                        CAPTURE(x)
+                        CAPTURE(y)
+                        const bool equal = ordered_json::parse(x) == ordered_json::parse(y);
+                        CHECK(equal == (changed == repeated || (changed >= n && changed < n + times - 1)));
+                        const ordered_json_document dy = ordered_json_document::parse(y);
+                        CHECK((dx.root() == dy.root()) == equal);
+                        const json_document uy = json_document::parse(y);
+                        CHECK((ux.root() == uy.root()) == equal);
+                    }
+                }
+            }
+        }
+    }
+
     SECTION("numbers, duplicate keys, member order")
     {
         const auto same = [](const char* x, const char* y)

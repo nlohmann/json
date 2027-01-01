@@ -1534,7 +1534,64 @@ TEST_CASE("parser class")
         CHECK(accept_helper("\"\\uD80C\\uFFFF\"") == false);
     }
 
+    SECTION("any character in the indentation after a newline")
+    {
+        // the indentation is skipped eight characters at a time, unless the
+        // input is read character by character
+        for (std::size_t position = 0; position < 16; ++position)
+        {
+            for (int c = 0; c < 256; ++c)
+            {
+                CAPTURE(position)
+                CAPTURE(c)
+                std::string input = "[\n" + std::string(16, ' ') + "1]";
+                input[2 + position] = static_cast<char>(c);
+                const std::list<char> characters(input.begin(), input.end());
+                for (const bool comments :
+                        {
+                            false, true
+                        })
+                {
+                    CHECK(json::accept(input, comments) == json::accept(characters.begin(), characters.end(), comments));
+                }
+            }
+        }
+    }
+
 #if !defined(JSON_NOEXCEPTION)
+    SECTION("a long token is not cut inside a character in a message")
+    {
+        // U+00E4, U+0E01, U+20AC, and U+1F600, at every offset
+        for (const std::string& character :
+                {
+                    std::string("\xC3\xA4"), std::string("\xE0\xB8\x81"), std::string("\xE2\x82\xAC"), std::string("\xF0\x9F\x98\x80")
+                })
+        {
+            for (std::size_t offset = 0; offset < 4; ++offset)
+            {
+                std::string input = "\"" + std::string(offset, 'a');
+                for (int i = 0; i < 5000; ++i)
+                {
+                    input += character;
+                }
+                input += '\x01'; // not allowed in a string
+                std::string message;
+                try
+                {
+                    const json j = json::parse(input);
+                }
+                catch (const json::parse_error& e)
+                {
+                    message = e.what();
+                }
+                CHECK(message.find("...") != std::string::npos);
+                // throws if the message is not valid UTF-8
+                std::string dumped;
+                CHECK_NOTHROW(dumped = json(message).dump());
+            }
+        }
+    }
+
     SECTION("issue #5412 - whitespace skipping bookkeeping (compact vs. pretty-printed)")
     {
         // lexer::skip_whitespace() reads its first character with get() (to
