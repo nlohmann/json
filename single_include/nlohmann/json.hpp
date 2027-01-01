@@ -26449,24 +26449,36 @@ JSON_HEDLEY_NEVER_INLINE inline const unsigned char* last_bracket_end(const unsi
     for (;;)
     {
         // (stops at the opening bracket at p at the latest)
-        while (p[size - 1] == ' ' || p[size - 1] == '\n' || p[size - 1] == '\r' || p[size - 1] == '\t')
+        switch (p[size - 1])
         {
-            --size;
-        }
-        if (JSON_HEDLEY_LIKELY(p[size - 1] == ']' || p[size - 1] == '}'))
-        {
-            return p + size;
-        }
+            case ' ':
+            case '\n':
+            case '\r':
+            case '\t':
+            {
+                --size;
+                break;
+            }
+
+            case ']':
+            case '}':
+                return p + size;
+
+            default:
+            {
 #if JSON_STRICT_NUL_HANDLING
-        return nullptr;
+                return nullptr;
 #else
-        const auto* const nul = static_cast<const unsigned char*>(std::memchr(p, 0, size));
-        if (nul == nullptr)
-        {
-            return nullptr;
-        }
-        size = static_cast<std::size_t>(nul - p);
+                const auto* const nul = static_cast<const unsigned char*>(std::memchr(p, 0, size));
+                if (nul == nullptr)
+                {
+                    return nullptr;
+                }
+                size = static_cast<std::size_t>(nul - p);
+                break;
 #endif
+            }
+        }
     }
 }
 
