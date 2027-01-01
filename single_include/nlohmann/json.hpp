@@ -41261,10 +41261,12 @@ private:
     */
     void shift_down(iterator first, typename Container::difference_type count)
     {
+        // otherwise, std::next(it, count) would skip end()
+        JSON_ASSERT(count >= 0 && count <= std::distance(first, Container::end()));
         for (auto it = first; std::next(it, count) != Container::end(); ++it)
         {
             const auto next = std::next(it, count);
-            key_type key(next->first); // may throw, so before the destruction
+            key_type key(next->first); // may throw, so copy before the destruction
             // false positive: Infer's model of std::string keeps the buffer of a
             // moved-from string, so it assumes a buffer is destroyed twice
             // @infer-ignore USE_AFTER_DELETE
