@@ -172,6 +172,30 @@ constexpr bool define_type_name_in(const char* s, const char* n, Names... names)
     return define_type_same_name(s, n) || define_type_name_in(s, names...);
 }
 
+// ---- plain keys (struct writer) ---------------------------------------------------
+// Is a key given as (member, "key") a literal of printable ASCII characters without a quote or a
+// backslash? The struct writer then copies it like the name of a member. (Context makes the call
+// dependent, see define_type_has_name(); C++11 needs a recursion, which long keys don't start.)
+constexpr bool define_type_plain_chars(const char* s, const std::size_t n) noexcept
+{
+    return n == 0 || (*s >= 0x20 && *s < 0x7F && *s != '"' && *s != '\\' && define_type_plain_chars(s + 1, n - 1));
+}
+template<typename Context, std::size_t N>
+constexpr bool define_type_plain_key(const char (&key)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    return N <= 128 && define_type_plain_chars(key, N - 1);
+}
+template<typename Context, std::size_t N>
+constexpr bool define_type_plain_key(char (& /*unused*/)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    return false; // an array that may change
+}
+template<typename Context, typename Key>
+constexpr bool define_type_plain_key(const Key& /*unused*/) noexcept
+{
+    return false;
+}
+
 // is s one of the names of T or its bases (ADL finds the function the macros generate)
 template<typename T, typename = void>
 struct define_type_has_names : std::false_type {};
@@ -265,6 +289,18 @@ void define_enum_from_unknown(std::true_type /*strict*/, const BasicJsonType& j,
 {
     templated_json_throw<out_of_range>(out_of_range::create(exception_id::value_out_of_range, concat(exception_prefix(j), "enum value out of range for ", name, ": ", from_json_dump(j)), exception_context(j)));
 }
+// struct writer: a mapped value; most are strings, which need no look at the type in the writer
+template<typename Writer, typename BasicJsonType>
+void define_enum_write_mapped(Writer& w, const BasicJsonType& j)
+{
+    const auto* const s = j.template get_ptr<const typename BasicJsonType::string_t*>();
+    if (JSON_HEDLEY_LIKELY(s != nullptr))
+    {
+        w.json_string(*s);
+        return;
+    }
+    w.value(j);
+}
 // struct writer: the mapped value from the table of write_json(), or what to_json() does for a value without one
 template<typename Writer, typename Enum, typename Pair, std::size_t N, bool Strict>
 void define_enum_write(Writer& w, const Enum& e, const Pair (&m)[N], std::integral_constant<bool, Strict> strict, const char* name) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
@@ -273,7 +309,7 @@ void define_enum_write(Writer& w, const Enum& e, const Pair (&m)[N], std::integr
     {
         if (ej_pair.first == e)
         {
-            w.value(ej_pair.second);
+            define_enum_write_mapped(w, ej_pair.second);
             return;
         }
     }

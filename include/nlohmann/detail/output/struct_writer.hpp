@@ -281,6 +281,11 @@ struct write_bound<BasicJsonType, std::optional<T>, write_kind::optional>
 // NOLINTEND(readability-avoid-nested-conditional-operator)
 #endif
 
+/// the bytes write() and write_to() collect on the stack before they use a string
+constexpr std::size_t write_stack_size = 4096;
+/// the bytes collected before write_to() passes them on to a stream
+constexpr std::size_t write_buffer_size = 16384;
+
 /*!
 @brief writes JSON text into a string_t, which it grows as needed
 
@@ -319,13 +324,23 @@ class basic_json_writer
         {
             resize_uninitialized(start + 256);
         }
-        m_pos = &m_out[0] + start;
+        m_begin = &m_out[0];
+        m_end = m_begin + m_out.size();
+        m_pos = m_begin + start;
     }
 
     /// passes the output on to @a sink in chunks; @a buffer holds what is not
     /// passed on yet (at least the last two bytes, until finish_sink())
     basic_json_writer(string_t& buffer, output_adapter_protocol<char>& sink)
-        : m_out(buffer), m_pos(&buffer[0]), m_sink(&sink)
+        : m_out(buffer), m_begin(&buffer[0]), m_end(m_begin + buffer.size()), m_pos(m_begin), m_sink(&sink)
+    {}
+
+    /// appends to @a out, but collects the output in @a buffer (whose
+    /// bytes need no value) until it is full. With a @a sink, @a out is an empty
+    /// string that then becomes the buffer, with write_buffer_size bytes
+    template<std::size_t N>
+    basic_json_writer(std::array<char, N>& buffer, string_t& out, output_adapter_protocol<char>* sink = nullptr)
+        : m_out(out), m_begin(buffer.data()), m_end(m_begin + N), m_pos(m_begin), m_prefix(out.size()), m_outside(true), m_sink(sink)
     {}
 
     basic_json_writer(const basic_json_writer&) = delete;
@@ -340,11 +355,22 @@ class basic_json_writer
         m_out.resize(static_cast<std::size_t>(m_pos - m_out.data()));
     }
 
+    /// append what is in the caller's buffer, or finish()
+    void finish_outside()
+    {
+        if (m_outside)
+        {
+            m_out.append(m_begin, static_cast<std::size_t>(m_pos - m_begin));
+            return;
+        }
+        finish();
+    }
+
     /// pass on the rest of the output
     void finish_sink()
     {
-        m_sink->write_characters(m_out.data(), static_cast<std::size_t>(m_pos - m_out.data()));
-        m_pos = &m_out[0];
+        m_sink->write_characters(m_begin, static_cast<std::size_t>(m_pos - m_begin));
+        m_pos = m_begin;
     }
 
     /// write @a v
@@ -353,6 +379,14 @@ class basic_json_writer
     {
         cursor c(*this);
         c.value(v);
+        c.done();
+    }
+
+    /// write a string as it is in a basic_json value (whatever conversion the string type has)
+    void json_string(const string_t& s)
+    {
+        cursor c(*this);
+        c.json_string(s, std::is_same<string_t, std::string>());
         c.done();
     }
 
@@ -387,26 +421,35 @@ private:
     /// growing stores and loads)
     JSON_HEDLEY_NEVER_INLINE char* grow(const char* p, const std::size_t n)
     {
-        auto used = static_cast<std::size_t>(p - m_out.data());
-        if (m_sink != nullptr && can_flush(used))
+        auto used = static_cast<std::size_t>(p - m_begin);
+        const auto size = static_cast<std::size_t>(m_end - m_begin);
+        if (m_sink != nullptr && !m_outside && can_flush(used))
         {
             const std::size_t k = used - 2;
-            m_sink->write_characters(m_out.data(), k);
-            m_out[0] = m_out[k];
-            m_out[1] = m_out[k + 1];
+            m_sink->write_characters(m_begin, k);
+            m_begin[0] = m_begin[k];
+            m_begin[1] = m_begin[k + 1];
             used = 2;
             for (auto* b = m_base_start; b != nullptr; b = b->enclosing)
             {
                 b->is_object = b->is_object || b->start < k;
                 b->start -= b->is_object ? 0 : k;
             }
-            if (m_out.size() - used >= n)
+            if (size - used >= n)
             {
-                return &m_out[0] + used;
+                return m_begin + used;
             }
         }
-        resize_uninitialized((std::max)(m_out.size() * 2, used + n + 256));
-        return &m_out[0] + used;
+        const std::size_t larger = m_outside && m_sink != nullptr ? write_buffer_size : size * 2;
+        if (m_outside)
+        {
+            m_out.append(m_begin, used);
+            m_outside = false;
+        }
+        resize_uninitialized(m_prefix + (std::max)(larger, used + n + 256));
+        m_begin = &m_out[0] + m_prefix;
+        m_end = &m_out[0] + m_out.size();
+        return m_begin + used;
     }
 
     /// whether all but the last two of the @a used bytes can be passed on: not if
@@ -419,7 +462,7 @@ private:
         }
         for (const auto* b = m_base_start; b != nullptr; b = b->enclosing)
         {
-            if (!b->is_object && b->start < used - 2 && m_out[b->start] != '{')
+            if (!b->is_object && b->start < used - 2 && m_begin[b->start] != '{')
             {
                 return false;
             }
@@ -443,7 +486,11 @@ private:
     }
 
     string_t& m_out;
+    char* m_begin = nullptr; ///< the buffer: the end of m_out from m_prefix on, or the caller's
+    char* m_end = nullptr;
     char* m_pos = nullptr;
+    std::size_t m_prefix = 0; ///< the bytes in m_out before the buffer
+    bool m_outside = false;   ///< whether the buffer is the caller's
     output_adapter_protocol<char>* m_sink = nullptr; ///< where full buffers go (none: the buffer is the output)
     base_start* m_base_start = nullptr;
 };
@@ -512,6 +559,18 @@ class basic_json_writer<BasicJsonType>::cursor
         value(v);
     }
 
+    template<typename Key, typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void member_named(const Key& key, const T& v, std::false_type /*plain*/)
+    {
+        member_named(key, v);
+    }
+    /// the same with a literal that needs no escaping
+    template<std::size_t N, typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void member_named(const char (&key)[N], const T& v, std::true_type /*plain*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        member(plain_key<N> {key}, v, is_bounded<T>(), kind<T>());
+    }
+
     /*!
     @brief begin the object of @a t with the members of its base class @a b
 
@@ -523,16 +582,16 @@ class basic_json_writer<BasicJsonType>::cursor
     template<typename Base, typename Derived>
     JSON_INTERNAL_SERIALIZER_INLINE bool base(const Base& b, const Derived& t)
     {
-        typename writer::base_start start = {static_cast<std::size_t>(m_pos - m_w.m_out.data()), false, m_w.m_base_start};
+        typename writer::base_start start = {static_cast<std::size_t>(m_pos - m_w.m_begin), false, m_w.m_base_start};
         m_w.m_base_start = &start;
         value(b);
         m_w.m_base_start = start.enclosing;
-        if (JSON_HEDLEY_UNLIKELY(!start.is_object && m_w.m_out[start.start] != '{'))
+        if (JSON_HEDLEY_UNLIKELY(!start.is_object && m_w.m_begin[start.start] != '{'))
         {
             // a base whose to_json() makes no object (null, a string, ...):
             // the whole value as to_json() makes it, which also throws what
             // to_json() throws; the caller writes no members then
-            m_pos = &m_w.m_out[0] + start.start;
+            m_pos = m_w.m_begin + start.start;
             done();
             m_w.json_value(BasicJsonType(t));
             reload();
@@ -552,29 +611,48 @@ class basic_json_writer<BasicJsonType>::cursor
     }
 
   private:
-    template<std::size_t N, typename T, write_kind K>
-    JSON_INTERNAL_SERIALIZER_INLINE void member(const char (&key)[N], const T& v, std::true_type /*bounded*/, write_kind_tag<K> k) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    /// a key without its comma, quotes and colon that needs no escaping
+    template<std::size_t N>
+    struct plain_key
+    {
+        const char* text;
+    };
+
+    /// the bytes put_key() writes
+    template<std::size_t N>
+    static constexpr std::size_t key_size(const char (& /*unused*/)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        return N - 1;
+    }
+    template<std::size_t N>
+    static constexpr std::size_t key_size(const plain_key<N>& /*unused*/) noexcept
+    {
+        return N - 1 + 4;
+    }
+
+    template<typename Key, typename T, write_kind K>
+    JSON_INTERNAL_SERIALIZER_INLINE void member(const Key& key, const T& v, std::true_type /*bounded*/, write_kind_tag<K> k)
     {
         // one room check for the key and the value
-        reserve(N - 1 + bound<T>::value + 1);
+        reserve(key_size(key) + bound<T>::value + 1);
         put_key(key);
         put(v, k);
         JSON_ASSERT(m_pos <= m_end);
     }
 
-    template<std::size_t N, typename T>
-    JSON_INTERNAL_SERIALIZER_INLINE void member(const char (&key)[N], const T& v, std::false_type /*bounded*/, write_kind_tag<write_kind::string> /*unused*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    template<typename Key, typename T>
+    JSON_INTERNAL_SERIALIZER_INLINE void member(const Key& key, const T& v, std::false_type /*bounded*/, write_kind_tag<write_kind::string> /*unused*/)
     {
         // the key and at most six bytes per byte of the string
-        reserve(N - 1 + (6 * v.size()) + 8 + 1);
+        reserve(key_size(key) + (6 * v.size()) + 8 + 1);
         put_key(key);
         put_string(v.data(), v.size());
     }
 
-    template<std::size_t N, typename T, write_kind K>
-    JSON_INTERNAL_SERIALIZER_INLINE void member(const char (&key)[N], const T& v, std::false_type /*bounded*/, write_kind_tag<K> k) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    template<typename Key, typename T, write_kind K>
+    JSON_INTERNAL_SERIALIZER_INLINE void member(const Key& key, const T& v, std::false_type /*bounded*/, write_kind_tag<K> k)
     {
-        reserve(N - 1);
+        reserve(key_size(key));
         put_key(key);
         value(v, k, std::false_type());
     }
@@ -590,6 +668,17 @@ class basic_json_writer<BasicJsonType>::cursor
             m_first = false;
         }
         m_pos += N - 1;
+    }
+
+    template<std::size_t N>
+    JSON_INTERNAL_SERIALIZER_INLINE void put_key(const plain_key<N>& key) noexcept
+    {
+        m_pos[0] = separator();
+        m_pos[1] = '"';
+        std::memcpy(m_pos + 2, key.text, N - 1);
+        m_pos[N + 1] = '"';
+        m_pos[N + 2] = ':';
+        m_pos += N + 3;
     }
 
     JSON_INTERNAL_SERIALIZER_INLINE char separator() noexcept
@@ -948,14 +1037,14 @@ class basic_json_writer<BasicJsonType>::cursor
         if (JSON_HEDLEY_UNLIKELY(static_cast<std::size_t>(m_end - m_pos) < n))
         {
             m_pos = m_w.grow(m_pos, n);
-            m_end = &m_w.m_out[0] + m_w.m_out.size();
+            m_end = m_w.m_end;
         }
     }
 
     JSON_INTERNAL_SERIALIZER_INLINE void reload()
     {
         m_pos = m_w.m_pos;
-        m_end = &m_w.m_out[0] + m_w.m_out.size();
+        m_end = m_w.m_end;
     }
 
     JSON_INTERNAL_SERIALIZER_INLINE void open(const char bracket)
@@ -1013,10 +1102,6 @@ class write_output_guard
             m_out.resize(m_size);
         }
     }
-    std::size_t size() const noexcept
-    {
-        return m_size;
-    }
     void complete() noexcept
     {
         m_completed = true;
@@ -1028,13 +1113,37 @@ class write_output_guard
     bool m_completed = false;
 };
 
+/// appends to @a out by writing into the string itself, which grows as needed
+template<typename BasicJsonType, typename T>
+void write_text(const T& v, typename BasicJsonType::string_t& out, std::true_type /*in place*/)
+{
+    basic_json_writer<BasicJsonType> w(out, out.size());
+    w.value(v);
+    w.finish();
+}
+
+/// collects the text on the stack and appends it to @a out in one go
+template<typename BasicJsonType, typename T>
+void write_text(const T& v, typename BasicJsonType::string_t& out, std::false_type /*in place*/)
+{
+    std::array<char, write_stack_size> buffer; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): not read before it is written
+    basic_json_writer<BasicJsonType> w(buffer, out);
+    w.value(v);
+    w.finish_outside();
+}
+
 template<typename BasicJsonType, typename T>
 void write_value(const T& v, typename BasicJsonType::string_t& out, std::true_type /*supported*/)
 {
     write_output_guard<typename BasicJsonType::string_t> guard(out);
-    basic_json_writer<BasicJsonType> w(out, guard.size());
-    w.value(v);
-    w.finish();
+    // growing the string sets the new bytes to zero, which takes longer than
+    // writing the few bytes of an enumerator or a number; for a small struct,
+    // the copy from the stack would take longer
+#if JSON_WRITER_RESIZE_AND_OVERWRITE
+    write_text<BasicJsonType>(v, out, std::true_type());
+#else
+    write_text<BasicJsonType>(v, out, std::is_class<T>());
+#endif
     guard.complete();
 }
 
@@ -1045,15 +1154,13 @@ void write_value(const T& v, typename BasicJsonType::string_t& out, std::false_t
 }
 
 #ifndef JSON_NO_IO
-/// the bytes collected before write_to() passes them on to a stream
-constexpr std::size_t write_buffer_size = 16384;
-
 template<typename BasicJsonType, typename T>
 void write_value(const T& v, std::ostream& o, std::true_type /*supported*/)
 {
-    typename BasicJsonType::string_t buffer(write_buffer_size, '\0');
+    std::array<char, write_stack_size> buffer; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): not read before it is written
+    typename BasicJsonType::string_t larger;
     output_stream_adapter<char> sink(o);
-    basic_json_writer<BasicJsonType> w(buffer, sink);
+    basic_json_writer<BasicJsonType> w(buffer, larger, &sink);
     w.value(v);
     w.finish_sink();
 }

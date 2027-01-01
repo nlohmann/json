@@ -191,6 +191,30 @@ enum class Color
 };
 NLOHMANN_JSON_ENUM(Color, (Color::red, "red"), (Color::green, "green"))
 
+// an enum with mapped values of all types
+enum class Mapped
+{
+    text,
+    escaped,
+    number,
+    real,
+    nothing,
+    yes,
+    list,
+    members,
+    unmapped
+};
+NLOHMANN_JSON_ENUM(Mapped, (Mapped::text, "text"), (Mapped::escaped, "\"\n\xC3\xA9"), (Mapped::number, -1), (Mapped::real, 0.1),
+                   (Mapped::nothing, nullptr), (Mapped::yes, true), (Mapped::list, nlohmann::json({1, "two"})),
+(Mapped::members, nlohmann::json({{"k", "v"}})))
+struct MappedMembers
+{
+    Mapped a = Mapped::text;
+    Mapped b = Mapped::number;
+    Mapped c = Mapped::list;
+};
+NLOHMANN_JSON_TYPE(MappedMembers, a, b, c)
+
 enum Plain // NOLINT(cppcoreguidelines-use-enum-class) unscoped on purpose
 {
     p0,
@@ -297,6 +321,43 @@ struct All // NOLINT(clang-analyzer-optin.performance.Padding) one member of eac
 NLOHMANN_JSON_TYPE(All, b, n, i8, u8, i16, u16, i, u, ll, ull, f, d, big, tiny, nan, ld, c, cs, (s, "the \"string\""),
                    vi, empty_v, vb, ad, dq, li, m, empty_m, mi, um, pr, tu, vv, col, cols, pl, leg, sp, tree, two, nb, priv,
                    j, oj, js, extra)
+
+// keys that are copied as they are, and keys that must be escaped (one of each kind
+// of character), around the length up to which the compiler looks at them
+constexpr char key_constant[] = "constant"; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+constexpr const char* key_pointer = "a \"pointer\"";
+struct RenamedKeys
+{
+    int a = 1;
+    std::string b = "text \n";
+    std::vector<int> c = {1, 2};
+    double d = 0.1;
+    int e = 2;
+    std::string f = std::string(300, '\x01');
+    bool g = true;
+    int h = 3;
+    int i = 4;
+    std::string j = "x";
+    std::vector<std::string> l = {"y"};
+    int m = 6;
+    int n = 7;
+};
+NLOHMANN_JSON_TYPE(RenamedKeys, (a, ""), (b, "plain key"), (c, "~ !#[]/'"), (d, "back\\slash"), (e, "\"quoted\""), (f, "tab\t"),
+                   (g, "\xC3\xA9"), (h, "\x7F"), (i, "null\0character"), (j, key_constant), (l, "\x1F"), // NOLINT(bugprone-string-literal-with-embedded-nul)
+                   (m, "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"),
+                   (n, "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"))
+// (keys that are no arrays may repeat a name, so this type is written through to_json())
+struct PointerKey
+{
+    int k = 5;
+};
+NLOHMANN_JSON_TYPE(PointerKey, (k, key_pointer))
+struct OnlyPlainKeys
+{
+    std::string first = "1";
+    int second = 2;
+};
+NLOHMANN_JSON_TYPE(OnlyPlainKeys, (first, "1st"), (second, "2nd"))
 // NOLINTEND(misc-use-internal-linkage)
 }  // namespace json_write_test
 
@@ -471,6 +532,27 @@ TEST_CASE("write() chooses a path for each type")
 #endif
 }
 
+TEST_CASE_TEMPLATE("write() with enums that are not mapped to strings", Json, nlohmann::json, nlohmann::ordered_json)
+{
+    using json_write_test::Mapped;
+    using json_write_test::MappedMembers;
+    using json_write_test::written;
+    const std::vector<Mapped> all =
+    {
+        Mapped::text, Mapped::escaped, Mapped::number, Mapped::real, Mapped::nothing, Mapped::yes, Mapped::list, Mapped::members, Mapped::unmapped
+    };
+    CHECK(Json::write(all) == Json(all).dump());
+    for (const auto e : all)
+    {
+        CHECK(Json::write(e) == Json(e).dump());
+        MappedMembers members;
+        members.a = e;
+        CHECK(written<Json>(members) == Json(members).dump());
+    }
+    CHECK(Json::write(Mapped::number) == "-1");
+    CHECK(Json::write(Mapped::list) == R"([1,"two"])");
+}
+
 TEST_CASE("write() with other number types writes what dump() writes")
 {
     using small_json = nlohmann::basic_json<std::map, std::vector, std::string, bool, std::int32_t, std::uint32_t, float>;
@@ -481,6 +563,21 @@ TEST_CASE("write() with other number types writes what dump() writes")
     CHECK(small_json::write(ints) == small_json(ints).dump());
     CHECK(small_json::parse(small_json::write(Inner{})) == small_json(Inner{}));
     CHECK(nlohmann::json::parse(small_json::write(OnBase{})) == nlohmann::json::parse(small_json(OnBase{}).dump()));
+}
+
+TEST_CASE_TEMPLATE("write() with renamed keys", Json, nlohmann::json, nlohmann::ordered_json)
+{
+    using json_write_test::OnlyPlainKeys;
+    using json_write_test::RenamedKeys;
+    using json_write_test::written;
+    CHECK(written<Json>(RenamedKeys()) == Json(RenamedKeys()).dump());
+    CHECK(Json::write(json_write_test::PointerKey()) == Json(json_write_test::PointerKey()).dump());
+    CHECK(Json::write(OnlyPlainKeys()) == R"({"1st":"1","2nd":2})");
+    // all alignments of the output, which grows on the way
+    const std::vector<RenamedKeys> many(50);
+    CHECK(written<Json>(many) == Json(many).dump());
+    const std::vector<OnlyPlainKeys> many_plain(1000);
+    CHECK(written<Json>(many_plain) == Json(many_plain).dump());
 }
 
 DOCTEST_CLANG_SUPPRESS_WARNING_POP
