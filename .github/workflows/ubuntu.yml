@@ -175,6 +175,44 @@ jobs:
         run: cmake --build build --target ${{ matrix.target }}
 
   ci_test_coverage:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-26.04
+    strategy:
+      matrix:
+        include:
+          - target: ci_test_coverage
+            tracefile: lines.info
+          - target: ci_test_branch_coverage
+            tracefile: branches.info
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ps_AF has a decimal point of more than one byte
+      - name: Install dependencies and locales
+        run: |
+          sudo apt-get clean
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang cmake lcov llvm ninja-build make locales gcc-multilib g++-multilib
+          sudo locale-gen de_DE ps_AF
+          sudo update-locale
+      - name: Run CMake
+        run: cmake -S . -B build -DJSON_CI=On
+      - name: Build
+        run: cmake --build build --target ${{ matrix.target }}
+      - name: Archive tracefile
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.tracefile }}
+          path: ${{ github.workspace }}/build/${{ matrix.tracefile }}
+
+  ci_coverage_report:
+    needs: ci_test_coverage
     runs-on: ubuntu-26.04
     steps:
       - name: Harden Runner
@@ -185,17 +223,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install dependencies and de_DE locale
-        run: |
-          sudo apt-get clean
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake lcov ninja-build make locales gcc-multilib g++-multilib
-          sudo locale-gen de_DE
-          sudo update-locale
+      - name: Install lcov
+        run: sudo apt-get update ; sudo apt-get install -y lcov
       - name: Run CMake
         run: cmake -S . -B build -DJSON_CI=On
-      - name: Build
-        run: cmake --build build --target ci_test_coverage
+      - name: Download tracefiles
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '*.info'
+          merge-multiple: true
+          path: ${{ github.workspace }}/build
+      - name: Create report
+        run: cmake --build build --target ci_coverage_report
       - name: Archive coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -205,7 +244,7 @@ jobs:
         uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          path-to-lcov: ${{ github.workspace }}/build/json.info.filtered.noexcept
+          path-to-lcov: ${{ github.workspace }}/build/coverage.info
           fail-on-error: false
 
   ci_test_compilers_gcc_old:

@@ -401,6 +401,10 @@ add_custom_target(ci_test_recursion_depth_limit_0
 # Coverage.
 ###############################################################################
 
+# The line coverage is measured with GCC and gcov. The branch coverage is measured with Clang, because gcov counts a
+# branch once per inlined copy and per template instance; see tools/branch_coverage/branch_coverage.py. On CI, both
+# targets run in separate jobs, and a third job combines their results with ci_coverage_report.
+
 add_custom_target(ci_test_coverage
     COMMAND CXX=g++ ${CMAKE_COMMAND}
         -DCMAKE_BUILD_TYPE=Debug -GNinja -DCMAKE_CXX_FLAGS="--coverage;-fprofile-arcs;-ftest-coverage;-fvar-tracking-assignments"
@@ -416,12 +420,52 @@ add_custom_target(ci_test_coverage
     COMMAND ${CMAKE_COMMAND} --build ${PROJECT_BINARY_DIR}/build_coverage32
     COMMAND cd ${PROJECT_BINARY_DIR}/build_coverage32 && ${CMAKE_CTEST_COMMAND} --parallel ${N} --output-on-failure
 
-    COMMAND ${LCOV_TOOL} --directory . --capture --output-file json.info --rc branch_coverage=1 --ignore-errors mismatch --ignore-errors unused --ignore-errors inconsistent
-    COMMAND ${LCOV_TOOL} -e json.info ${SRC_FILES} --output-file json.info.filtered --rc branch_coverage=1 --ignore-errors unused --ignore-errors inconsistent
-    COMMAND ${CMAKE_SOURCE_DIR}/tests/thirdparty/imapdl/filterbr.py json.info.filtered > json.info.filtered.noexcept
-    COMMAND ${GENHTML_TOOL} --title "JSON for Modern C++" --legend --demangle-cpp --output-directory html --show-details --branch-coverage --ignore-errors inconsistent json.info.filtered.noexcept
+    COMMAND ${LCOV_TOOL} --directory . --capture --output-file json.info --ignore-errors mismatch --ignore-errors unused --ignore-errors inconsistent
+    COMMAND ${LCOV_TOOL} -e json.info ${SRC_FILES} --output-file lines.info --ignore-errors unused --ignore-errors inconsistent
 
-    COMMENT "Compile and test with coverage"
+    COMMENT "Compile and test with line coverage"
+)
+
+set(BRANCH_COVERAGE_TOOL ${PROJECT_SOURCE_DIR}/tools/branch_coverage/branch_coverage.py)
+# the version of these tools must match the version of Clang
+execute_process(COMMAND ${CLANG_TOOL} --print-prog-name=llvm-cov OUTPUT_VARIABLE LLVM_COV_TOOL OUTPUT_STRIP_TRAILING_WHITESPACE)
+execute_process(COMMAND ${CLANG_TOOL} --print-prog-name=llvm-profdata OUTPUT_VARIABLE LLVM_PROFDATA_TOOL OUTPUT_STRIP_TRAILING_WHITESPACE)
+
+# CMAKE_TEST_LAUNCHER requires CMake 3.29; VERBATIM is needed to pass it as list
+add_custom_target(ci_test_branch_coverage
+    COMMAND ${Python3_EXECUTABLE} ${BRANCH_COVERAGE_TOOL} overlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay
+
+    COMMAND ${CMAKE_COMMAND}
+        -DCMAKE_BUILD_TYPE=Debug -GNinja -DCMAKE_CXX_COMPILER=${CLANG_TOOL}
+        "-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping -ivfsoverlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay/overlay.json"
+        "-DCMAKE_TEST_LAUNCHER=${Python3_EXECUTABLE}$<SEMICOLON>${BRANCH_COVERAGE_TOOL}$<SEMICOLON>run$<SEMICOLON>${PROJECT_BINARY_DIR}/profiles"
+        -DJSON_BuildTests=ON
+        -S${PROJECT_SOURCE_DIR} -B${PROJECT_BINARY_DIR}/build_branch_coverage
+    COMMAND ${CMAKE_COMMAND} --build ${PROJECT_BINARY_DIR}/build_branch_coverage
+    COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${PROJECT_BINARY_DIR}/build_branch_coverage --parallel ${N} --output-on-failure
+
+    COMMAND ${CMAKE_COMMAND}
+        -DCMAKE_BUILD_TYPE=Debug -GNinja -DCMAKE_CXX_COMPILER=${CLANG_TOOL}
+        "-DCMAKE_CXX_FLAGS=-m32 -fprofile-instr-generate -fcoverage-mapping -ivfsoverlay ${PROJECT_BINARY_DIR}/branch_coverage_overlay/overlay.json"
+        "-DCMAKE_TEST_LAUNCHER=${Python3_EXECUTABLE}$<SEMICOLON>${BRANCH_COVERAGE_TOOL}$<SEMICOLON>run$<SEMICOLON>${PROJECT_BINARY_DIR}/profiles32"
+        -DJSON_BuildTests=ON -DJSON_32bitTest=ONLY
+        -S${PROJECT_SOURCE_DIR} -B${PROJECT_BINARY_DIR}/build_branch_coverage32
+    COMMAND ${CMAKE_COMMAND} --build ${PROJECT_BINARY_DIR}/build_branch_coverage32
+    COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${PROJECT_BINARY_DIR}/build_branch_coverage32 --parallel ${N} --output-on-failure
+
+    COMMAND ${Python3_EXECUTABLE} ${BRANCH_COVERAGE_TOOL} report
+        --llvm-cov ${LLVM_COV_TOOL} --llvm-profdata ${LLVM_PROFDATA_TOOL} --output branches.info profiles profiles32
+
+    COMMENT "Compile and test with branch coverage"
+    VERBATIM
+)
+
+# combine lines.info (ci_test_coverage) and branches.info (ci_test_branch_coverage)
+add_custom_target(ci_coverage_report
+    COMMAND ${Python3_EXECUTABLE} ${BRANCH_COVERAGE_TOOL} combine --output coverage.info lines.info branches.info
+    COMMAND ${GENHTML_TOOL} --title "JSON for Modern C++" --legend --demangle-cpp --output-directory html --show-details --branch-coverage --ignore-errors inconsistent coverage.info
+
+    COMMENT "Create coverage report"
 )
 
 ###############################################################################
