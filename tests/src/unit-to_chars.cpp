@@ -786,24 +786,6 @@ TEST_CASE("shortest digits of floats")
         }
     }
 
-    SECTION("around the smallest exponent of the fast path")
-    {
-        // to_shortest_of() takes biased exponents from 64 on, except powers of
-        // two, apart; the others go through to_shortest_general()
-        for (std::uint32_t raw_exp = 60; raw_exp <= 68; ++raw_exp)
-        {
-            for (const std::uint32_t sig :
-                    {
-                        0u, 1u, 2u, 0x400000u, 0x555555u, 0x7FFFFEu, 0x7FFFFFu
-                    })
-            {
-                CAPTURE(raw_exp)
-                CAPTURE(sig)
-                check_shortest_float(bit_cast<float>((raw_exp << 23u) | sig));
-            }
-        }
-    }
-
     SECTION("where Grisu2 wrote other digits")
     {
         // Grisu2 leaves out the decimals on the boundary of the rounding
@@ -841,6 +823,24 @@ TEST_CASE("shortest digits of floats")
             if (std::isfinite(v) && bits != 0)
             {
                 check_shortest_float(v);
+            }
+        }
+    }
+
+    SECTION("around the smallest exponent of the fast path")
+    {
+        // to_shortest_of() takes biased exponents from 64 on, except powers of
+        // two, apart; the others go through to_shortest_general()
+        for (std::uint32_t raw_exp = 60; raw_exp <= 68; ++raw_exp)
+        {
+            for (const std::uint32_t sig :
+                    {
+                        0u, 1u, 2u, 0x400000u, 0x555555u, 0x7FFFFEu, 0x7FFFFFu
+                    })
+            {
+                CAPTURE(raw_exp)
+                CAPTURE(sig)
+                check_shortest_float(bit_cast<float>((raw_exp << 23u) | sig));
             }
         }
     }
