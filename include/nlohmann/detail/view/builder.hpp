@@ -78,7 +78,7 @@ class builder
         : m_doc(d)
         , m_begin(reinterpret_cast<const unsigned char*>(src))
         , m_end(m_begin + size)
-        , m_shallow()
+        , m_shallow() // NOLINT(readability-redundant-member-init)
     {}
 
     /// returns false and fills `failure` on error
@@ -110,7 +110,7 @@ class builder
     // accept(), which writes no nodes, keeps a flag for each (is it an object?) on a stack that is inline for the
     // first 64 levels, filled as containers open (zeroing them costs up to 30 % on small documents)
     uninitialized_array<bool, 64> m_shallow;
-    std::vector<unsigned char> m_deep{}; // (not std::vector<bool>: one byte per flag)
+    std::vector<unsigned char> m_deep{}; // NOLINT(readability-redundant-member-init) (not std::vector<bool>: one byte per flag)
 
     /// remember an object to index after parsing (out of line, so that the
     /// parse loop only has a call for it)
