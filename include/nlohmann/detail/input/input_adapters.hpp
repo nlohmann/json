@@ -537,15 +537,25 @@ class input_stream_adapter
         {
 #if JSON_PRECISE_STREAM_POSITION
             // consume the character last returned by get_character() unless it
-            // was given back with release_lookahead()
-            commit_lookahead();
+            // was given back with release_lookahead(); a destructor must not
+            // throw, but the streambuf may
+            JSON_TRY
+            {
+                commit_lookahead();
+            }
+            JSON_INTERNAL_CATCH (...) {} // NOLINT(bugprone-empty-catch)
 #endif
             // only call clear() if there is something to clear: it throws
             // std::ios_base::failure if the stream has exceptions() enabled
-            // for a state bit that remains set, and a destructor must not throw
+            // for a state bit that remains set (here: eofbit); the state is
+            // set before that
             if ((is->rdstate() & ~std::ios::eofbit) != 0)
             {
-                is->clear(is->rdstate() & std::ios::eofbit);
+                JSON_TRY
+                {
+                    is->clear(is->rdstate() & std::ios::eofbit);
+                }
+                JSON_INTERNAL_CATCH (...) {} // NOLINT(bugprone-empty-catch)
             }
         }
     }
@@ -593,11 +603,8 @@ class input_stream_adapter
     // Until then, release_lookahead() can leave it in the input.
     std::char_traits<char>::int_type get_character()
     {
-        if (lookahead)
-        {
-            // step over the character returned by the previous call
-            sb->sbumpc();
-        }
+        // step over the character returned by the previous call
+        commit_lookahead();
 
 #if !JSON_DISABLE_STREAM_BULK_SCAN
         // sgetc() refills the get area if it is exhausted
@@ -938,7 +945,8 @@ class input_stream_adapter
 #if JSON_PRECISE_STREAM_POSITION
     // Step over the character last returned by get_character(). The character
     // has already been peeked successfully, so for every streambuf with a get
-    // area this is a pointer increment that cannot fail.
+    // area this is a pointer increment that cannot fail. If the streambuf
+    // throws nevertheless, the character is not stepped over again.
     void commit_lookahead()
     {
         if (lookahead)
@@ -1251,15 +1259,18 @@ struct wide_string_input_helper<BaseInputAdapter, 2>
         }
         else
         {
-            // get the current character
-            const auto wc = input.get_character();
+            // get the current code unit; not with get_character(), because
+            // std::char_traits<char16_t>::to_int_type() of libstdc++ replaces
+            // U+FFFF (the value of eof()) by U+FFFD
+            const auto wc = static_cast<std::uint32_t>(*input.current);
+            std::advance(input.current, 1);
 
             if (0xD800 > wc || wc >= 0xE000)
             {
                 // a UTF-16 code unit outside the surrogate range is a valid
                 // code point (at most U+FFFF) on its own
                 utf8_bytes_filled = 0;
-                encode_utf8(static_cast<std::uint32_t>(wc), [&utf8_bytes, &utf8_bytes_filled](std::uint32_t byte)
+                encode_utf8(wc, [&utf8_bytes, &utf8_bytes_filled](std::uint32_t byte)
                 {
                     utf8_bytes[utf8_bytes_filled++] = static_cast<std::char_traits<char>::int_type>(byte);
                 });
@@ -1281,7 +1292,7 @@ struct wide_string_input_helper<BaseInputAdapter, 2>
                     if (0xDC00 <= wc2 && wc2 <= 0xDFFF)
                     {
                         input.get_character();
-                        const auto charcode = 0x10000u + (((static_cast<unsigned int>(wc) & 0x3FFu) << 10u) | (wc2 & 0x3FFu));
+                        const auto charcode = 0x10000u + (((wc & 0x3FFu) << 10u) | (wc2 & 0x3FFu));
                         utf8_bytes_filled = 0;
                         encode_utf8(charcode, [&utf8_bytes, &utf8_bytes_filled](std::uint32_t byte)
                         {
