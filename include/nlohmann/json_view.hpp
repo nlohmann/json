@@ -1720,7 +1720,8 @@ class basic_json_document
     /// append the text of an input to buf: a contiguous byte input as one
     /// block, a stream in blocks, an input adapter (made here for any other
     /// input) character by character; a null pointer appends nothing, so that
-    /// it is an empty input as for a document that borrows
+    /// it is an empty input as for a document that borrows: parsing it then
+    /// fails with parse_error.101 (or gives a discarded document)
     template<typename T>
     static void append_input(std::string& buf, T&& input)
     {
