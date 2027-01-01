@@ -335,11 +335,12 @@ class basic_json_writer
         : m_out(buffer), m_begin(&buffer[0]), m_end(m_begin + buffer.size()), m_pos(m_begin), m_sink(&sink)
     {}
 
-    /// appends to @a out, but collects the output in the @a size bytes at @a buffer
-    /// (which need no value) until they are full. With a @a sink, @a out is an empty
+    /// appends to @a out, but collects the output in @a buffer (whose
+    /// bytes need no value) until it is full. With a @a sink, @a out is an empty
     /// string that then becomes the buffer, with write_buffer_size bytes
-    basic_json_writer(char* buffer, const std::size_t size, string_t& out, output_adapter_protocol<char>* sink = nullptr)
-        : m_out(out), m_begin(buffer), m_end(buffer + size), m_pos(buffer), m_prefix(out.size()), m_outside(true), m_sink(sink)
+    template<std::size_t N>
+    basic_json_writer(std::array<char, N>& buffer, string_t& out, output_adapter_protocol<char>* sink = nullptr)
+        : m_out(out), m_begin(buffer.data()), m_end(m_begin + N), m_pos(m_begin), m_prefix(out.size()), m_outside(true), m_sink(sink)
     {}
 
     basic_json_writer(const basic_json_writer&) = delete;
@@ -1112,7 +1113,7 @@ class write_output_guard
     bool m_completed = false;
 };
 
-/// writes into the string itself, which grows as needed
+/// appends to @a out by writing into the string itself, which grows as needed
 template<typename BasicJsonType, typename T>
 void write_text(const T& v, typename BasicJsonType::string_t& out, std::true_type /*in place*/)
 {
@@ -1121,12 +1122,12 @@ void write_text(const T& v, typename BasicJsonType::string_t& out, std::true_typ
     w.finish();
 }
 
-/// collects the text on the stack and appends it in one go
+/// collects the text on the stack and appends it to @a out in one go
 template<typename BasicJsonType, typename T>
 void write_text(const T& v, typename BasicJsonType::string_t& out, std::false_type /*in place*/)
 {
     std::array<char, write_stack_size> buffer; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): not read before it is written
-    basic_json_writer<BasicJsonType> w(buffer.data(), buffer.size(), out);
+    basic_json_writer<BasicJsonType> w(buffer, out);
     w.value(v);
     w.finish_outside();
 }
@@ -1159,7 +1160,7 @@ void write_value(const T& v, std::ostream& o, std::true_type /*supported*/)
     std::array<char, write_stack_size> buffer; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): not read before it is written
     typename BasicJsonType::string_t larger;
     output_stream_adapter<char> sink(o);
-    basic_json_writer<BasicJsonType> w(buffer.data(), buffer.size(), larger, &sink);
+    basic_json_writer<BasicJsonType> w(buffer, larger, &sink);
     w.value(v);
     w.finish_sink();
 }
