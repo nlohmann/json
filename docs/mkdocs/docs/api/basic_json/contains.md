@@ -67,6 +67,9 @@ Strong exception safety: if an exception occurs, the original value stays intact
    O(*n* log *m*) for *n* reference tokens and containers of size at most *m*.
 4. Deleted; a call with an integral argument does not compile.
 
+For [`ordered_json`](../ordered_json.md), looking up a key is linear in the size of the object, because
+[`ordered_map`](../ordered_map.md#complexity) searches all members.
+
 ## Notes
 
 - Overloads (1) and (2) always return `#!cpp false` when executed on a JSON type that is not an object. Overload (3)
