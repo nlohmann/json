@@ -223,4 +223,6 @@ jobs:
         run: cmake -S . -B build -G "Visual Studio 17 2022" -DJSON_CI=ON -DCMAKE_CXX_FLAGS="/permissive- /std:c++latest /utf-8 /EHsc /W4 /WX"
       - name: Build
         run: cmake --build build --config Debug --target ci_module_cpp20
+      - name: Use the module of an installed package
+        run: cmake --build build --config Debug --target ci_module_cpp20_installed
         

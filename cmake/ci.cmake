@@ -835,6 +835,50 @@ add_custom_target(ci_module_cpp20
     VERBATIM
 )
 
+# install the package with the module
+set(JSON_MODULE_INSTALL_DIR ${PROJECT_BINARY_DIR}/ci_module_cpp20_install)
+add_custom_target(ci_module_cpp20_package
+    COMMAND ${CMAKE_COMMAND}
+        -DCMAKE_BUILD_TYPE=Debug -GNinja
+        -DNLOHMANN_JSON_BUILD_MODULES=ON -DJSON_Install=ON -DJSON_BuildTests=OFF
+        "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
+        -DCMAKE_INSTALL_PREFIX=${JSON_MODULE_INSTALL_DIR}
+        -S${PROJECT_SOURCE_DIR} -B${PROJECT_BINARY_DIR}/ci_module_cpp20_package
+    COMMAND ${CMAKE_COMMAND} --build ${PROJECT_BINARY_DIR}/ci_module_cpp20_package
+    COMMAND ${CMAKE_COMMAND} --install ${PROJECT_BINARY_DIR}/ci_module_cpp20_package
+    COMMENT "Install the package with the C++ module"
+    VERBATIM
+)
+
+# use the module of the installed package
+add_custom_target(ci_module_cpp20_installed
+    COMMAND ${CMAKE_COMMAND}
+        -DCMAKE_BUILD_TYPE=Debug -GNinja
+        -DJSON_TestInstalledModule=ON
+        "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
+        -Dnlohmann_json_DIR=${JSON_MODULE_INSTALL_DIR}/share/cmake/nlohmann_json
+        -S${PROJECT_SOURCE_DIR}/tests/module_cpp20 -B${PROJECT_BINARY_DIR}/ci_module_cpp20_installed
+    COMMAND ${CMAKE_COMMAND} --build ${PROJECT_BINARY_DIR}/ci_module_cpp20_installed
+    COMMENT "Use the C++ module of the installed package"
+    VERBATIM
+)
+add_dependencies(ci_module_cpp20_installed ci_module_cpp20_package)
+
+# a package with the module must still provide the header-only target to CMake
+# versions without support for modules
+ci_get_cmake(3.27.9 CMAKE_3_27_9_BINARY)
+add_custom_target(ci_module_cpp20_installed_old_cmake
+    COMMAND ${CMAKE_3_27_9_BINARY}
+        -DCMAKE_BUILD_TYPE=Debug
+        -Dnlohmann_json_DIR=${JSON_MODULE_INSTALL_DIR}/share/cmake/nlohmann_json
+        -S${PROJECT_SOURCE_DIR}/tests/cmake_import/project -B${PROJECT_BINARY_DIR}/ci_module_cpp20_installed_old_cmake
+    COMMAND ${CMAKE_3_27_9_BINARY} --build ${PROJECT_BINARY_DIR}/ci_module_cpp20_installed_old_cmake
+    DEPENDS ${CMAKE_3_27_9_BINARY}
+    COMMENT "Use the headers of the installed package with CMake 3.27.9"
+    VERBATIM
+)
+add_dependencies(ci_module_cpp20_installed_old_cmake ci_module_cpp20_package)
+
 ###############################################################################
 # Intel C++ Compiler
 ###############################################################################

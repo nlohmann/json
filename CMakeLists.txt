@@ -293,5 +293,32 @@ if(JSON_Install)
         FILES "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.pc"
         DESTINATION ${NLOHMANN_JSON_PKGCONFIG_INSTALL_DIR}
     )
+
+    # The C++ module gets its own export files: CMake before 3.28 fails to read
+    # them, and must still be able to use the header-only target. They are
+    # included by the package config file if the CMake version supports them.
+    if (TARGET nlohmann_json_modules)
+        export(
+            TARGETS nlohmann_json_modules
+            NAMESPACE ${PROJECT_NAME}::
+            FILE ${NLOHMANN_JSON_CMAKE_CONFIG_DIR}/${PROJECT_NAME}ModulesTargets.cmake
+            CXX_MODULES_DIRECTORY cxx-modules
+        )
+        install(
+            TARGETS nlohmann_json_modules
+            EXPORT ${PROJECT_NAME}ModulesTargets
+            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+            FILE_SET CXX_MODULES DESTINATION ${NLOHMANN_JSON_INCLUDE_INSTALL_DIR}/nlohmann/modules
+        )
+        install(
+            EXPORT ${PROJECT_NAME}ModulesTargets
+            NAMESPACE ${PROJECT_NAME}::
+            DESTINATION ${NLOHMANN_JSON_CONFIG_INSTALL_DIR}
+            CXX_MODULES_DIRECTORY cxx-modules
+        )
+    endif()
+
     include(CPack)
 endif()

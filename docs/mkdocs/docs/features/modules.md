@@ -11,7 +11,8 @@ The `nlohmann.json` module requires that the build system is configured to build
 
 To enable building the `nlohmann.json` module (which is not done by default), set the CMake option
 [`NLOHMANN_JSON_BUILD_MODULES`](../integration/cmake.md#nlohmann_json_build_modules) and link the
-`nlohmann_json_modules` target.
+`nlohmann_json_modules` target. The module can be built as part of your project (`add_subdirectory()` or `FetchContent`) or
+used from an installed package (`find_package()`).
 
 With CMake, building the module needs:
 

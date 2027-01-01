@@ -384,6 +384,12 @@ jobs:
         run: cmake -S . -B build -DJSON_CI=On
       - name: Build
         run: cmake --build build --target ci_module_cpp20
+      - name: Use the module of an installed package
+        run: cmake --build build --target ci_module_cpp20_installed
+      # the header-only target of that package must work without module support
+      - name: Use the installed package with CMake 3.27 (GCC)
+        if: matrix.container == 'gcc:latest'
+        run: cmake --build build --target ci_module_cpp20_installed_old_cmake
 
   ci_icpc:
     runs-on: ubuntu-26.04
