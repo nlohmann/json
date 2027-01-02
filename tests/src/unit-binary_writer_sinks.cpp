@@ -805,7 +805,7 @@ namespace
 // a string type with only what the adapter of dump() needs, and no reserve()
 struct appending_string
 {
-    std::string str;
+    std::string str{}; // NOLINT(readability-redundant-member-init)
 
     std::size_t size() const noexcept
     {
@@ -889,7 +889,7 @@ TEST_CASE("output adapters")
     {
         // dump() reserves capacity for big outputs only if the string type
         // has reserve(); without it, the adapter just appends
-        appending_string as_string {std::string()};
+        appending_string as_string;
         nlohmann::detail::output_dump_string_adapter<char, appending_string> dump_adapter(as_string);
         dump_adapter.write_character('g');
         const std::string block(600, 'h');
