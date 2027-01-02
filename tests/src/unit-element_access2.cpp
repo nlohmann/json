@@ -9,6 +9,11 @@
 #include "doctest_compatibility.h"
 
 #include <nlohmann/json.hpp>
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
 #ifdef JSON_TEST_NO_GLOBAL_UDLS
     using namespace nlohmann::literals; // NOLINT(google-build-using-namespace)
 #endif
@@ -1945,6 +1950,93 @@ TEST_CASE_TEMPLATE("element access 2 (additional value() tests)", Json, nlohmann
     }
 }
 
+TEST_CASE_TEMPLATE("lookups with C strings find the same members as a search by hand", Json, nlohmann::json, nlohmann::ordered_json)
+{
+    // libstdc++ (C++14): the keys are compared by their first eight bytes as one
+    // number, then by the rest, then by their lengths. So: keys of every length
+    // around 4 and 8 that share a prefix, are prefixes of each other, end with
+    // or contain NUL bytes, or have bytes above 0x7F.
+    std::vector<std::string> keys = {""};
+    for (std::size_t length = 1; length <= 19; ++length)
+    {
+        const std::string prefix(length - 1, 'k');
+        for (const char last :
+                {
+                    '\0', '\x01', 'a', 'k', 'z', '\x7F', '\x80', '\xFF'
+                })
+        {
+            keys.push_back(prefix + last);
+            if (length > 1)
+            {
+                keys.push_back(last + prefix); // differs in the first byte
+            }
+        }
+    }
+
+    const auto find_by_hand = [](const Json & j, const std::string & key) -> typename Json::const_iterator
+    {
+        typename Json::const_iterator it = j.begin();
+        while (it != j.end() && it.key() != key)
+        {
+            ++it;
+        }
+        return it;
+    };
+
+    // objects with all keys, with every other key, with three, and with none
+    for (const std::size_t step :
+            {
+                std::size_t{1}, std::size_t{2}, std::size_t{100}, keys.size() + 1
+            })
+    {
+        CAPTURE(step)
+        Json j = Json::object();
+        for (std::size_t i = step > keys.size() ? keys.size() : 0; i < keys.size(); i += step)
+        {
+            j[keys[i]] = i;
+        }
+        const Json& cj = j;
+
+        std::size_t found = 0;
+        std::size_t mismatches = 0;
+        std::string first_mismatch;
+        for (const auto& key : keys)
+        {
+            // a C string ends at the first NUL byte; in a block of exactly its size
+            const std::string text = key.c_str(); // NOLINT(readability-redundant-string-cstr)
+            std::vector<char> buffer(text.begin(), text.end());
+            buffer.push_back('\0');
+            const char* const c = buffer.data();
+            char* const m = buffer.data();
+
+            const auto expected = find_by_hand(cj, text);
+            const bool exists = expected != cj.end();
+            const int number = exists ? expected->template get<int>() : -1;
+            found += exists ? 1u : 0u;
+            bool same = cj.find(c) == expected && cj.find(m) == expected && j.find(c) == expected
+                        && cj.contains(c) == exists && cj.contains(m) == exists
+                        && cj.value(c, -1) == number && cj.value(m, -1) == number;
+            if (exists)
+            {
+                same = same && &cj[c] == &*expected && &cj[m] == &*expected && &cj.at(c) == &*expected && &j.at(m) == &*expected;
+            }
+#if !defined(JSON_NOEXCEPTION)
+            else
+            {
+                CHECK_THROWS_AS(cj.at(c), typename Json::out_of_range&);
+            }
+#endif
+            if (!same && mismatches++ == 0)
+            {
+                first_mismatch = text;
+            }
+        }
+        CAPTURE(first_mismatch)
+        CHECK(mismatches == 0);
+        CHECK((found > 0) == !j.empty());
+    }
+}
+
 #ifdef JSON_HAS_CPP_17
 TEST_CASE("operator[] with user-defined std::string_view-convertible types")
 {
@@ -2112,3 +2204,77 @@ TEST_CASE("keys convertible to std::string_view work with all lookup functions (
     }
 }
 #endif
+
+TEST_CASE("text keys around the length of a short string")
+{
+    // short keys may be searched for as a std::string; the longest one that
+    // needs no allocation depends on the standard library
+    using nlohmann::json;
+    json j = json::object();
+    for (std::size_t length = 0; length <= 40; ++length)
+    {
+        j[std::string(length, 'k')] = length;
+    }
+    j[std::string("k\0k", 3)] = "null character";
+    const json& cj = j;
+
+    std::string mismatches;
+    for (std::size_t length = 0; length <= 40; ++length)
+    {
+        const std::string key(length, 'k');
+        const std::string missing = std::string(length, 'k') + "l";
+        const char* const text = key.c_str();
+        if (cj.at(text) != length || cj[text] != length || !cj.contains(text) || cj.count(text) != 1 || cj.find(text) == cj.end() // NOLINT(readability-container-contains)
+                || cj.value(text, 100) != static_cast<int>(length) || cj.contains(missing.c_str()) || cj.value(missing.c_str(), -1) != -1) // NOLINT(readability-redundant-string-cstr)
+        {
+            mismatches += std::to_string(length) + " ";
+        }
+#ifdef JSON_HAS_CPP_17
+        // (not followed by a null character)
+        const std::string_view view(missing.data(), length);
+        if (cj.at(view) != length || cj[view] != length || !cj.contains(view) || cj.find(view) == cj.end() // NOLINT(readability-container-contains)
+                || cj.value(view, 100) != static_cast<int>(length) || cj.contains(std::string_view(missing)))
+        {
+            mismatches += "view" + std::to_string(length) + " ";
+        }
+#endif
+    }
+    CHECK(mismatches.empty());
+    CHECK(cj.at("k\0k") == 1); // (a C string ends at the null character) // NOLINT(bugprone-string-literal-with-embedded-nul)
+#ifdef JSON_HAS_CPP_17
+    CHECK(cj.at(std::string_view("k\0k", 3)) == "null character");
+    CHECK(cj.at(std::string_view()) == 0);
+    CHECK(!cj.contains(std::string_view("k\0", 2)));
+#endif
+}
+
+TEST_CASE("lookups of literals of one to five characters")
+{
+    // the shortest literals are searched in another way than longer ones
+    const nlohmann::json j = {{"a", 1}, {"ab", 2}, {"abc", 3}, {"abcd", 4}, {"abcde", 5}, {"b", 6}, {"", 7}};
+
+    CHECK(j.at("a") == 1);
+    CHECK(j.at("ab") == 2);
+    CHECK(j.at("abc") == 3);
+    CHECK(j.at("abcd") == 4);
+    CHECK(j.at("abcde") == 5);
+    CHECK(j.at("") == 7);
+    CHECK(j["b"] == 6);
+    CHECK(j["ab"] == 2);
+    CHECK(j.value("abc", 0) == 3);
+    CHECK(j.value("b", 0) == 6);
+    CHECK(j.contains("a"));
+    CHECK(j.contains("abcde"));
+
+    CHECK(j.find("c") == j.end());
+    CHECK(j.find("aa") == j.end());
+    CHECK(j.find("abd") == j.end());
+    CHECK(j.find("abcc") == j.end());
+    CHECK_FALSE(j.contains("abcdd"));
+    CHECK(j.value("c", 0) == 0);
+
+    // an array that is longer than its text
+    const char buffer[4] = {'a', '\0', 'c', '\0'}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    CHECK(j.at(buffer) == 1);
+    CHECK(j.contains(buffer));
+}

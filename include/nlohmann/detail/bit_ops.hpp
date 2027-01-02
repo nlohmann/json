@@ -10,7 +10,7 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint32_t, uint64_t
-#include <cstring> // memcmp, memcpy
+#include <cstring> // memcmp, memcpy, strlen
 #include <string> // string
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64)) && (!defined(__SIZEOF_INT128__) || (!defined(__GNUC__) && !defined(__clang__)))
     #include <intrin0.h> // __umulh, _umul128, _BitScanForward64, _BitScanReverse64
@@ -286,6 +286,119 @@ inline bool strings_equal(const std::string& a, const std::string& b) noexcept
     }
     return bytes_equal(a.data(), b.data(), a.size());
 }
+
+/// the first eight of the @a n bytes at @a p as a big-endian number, filled up
+/// with zeros; two such numbers are ordered like the bytes
+JSON_HEDLEY_ALWAYS_INLINE std::uint64_t first_eight_bytes(const char* p, std::size_t n) noexcept
+{
+    if (n >= 8)
+    {
+        return byteswap(read_eight_bytes(p));
+    }
+    const auto byte = [p](std::size_t i)
+    {
+        return static_cast<std::uint64_t>(static_cast<unsigned char>(p[i])) << (56u - (8u * i));
+    };
+    if (n >= 4)
+    {
+        // two overlapping loads of four bytes; no byte behind the text is read
+        const auto load4 = [](const char* q)
+        {
+            std::uint32_t v = 0;
+#if JSON_LITTLE_ENDIAN_TARGET || JSON_BIG_ENDIAN_TARGET
+            std::memcpy(&v, q, sizeof(v));
+#if JSON_LITTLE_ENDIAN_TARGET
+            v = byteswap(v);
+#endif
+#else
+            // the byte order is unknown
+            for (int i = 0; i < 4; ++i)
+            {
+                v = (v << 8u) | static_cast<unsigned char>(q[i]);
+            }
+#endif
+            return static_cast<std::uint64_t>(v);
+        };
+        return (load4(p) << 32u) | ((load4(p + n - 4) << (8u * (8u - n))) & 0xFFFFFFFFu);
+    }
+#if JSON_LITTLE_ENDIAN_TARGET
+    if (n >= 2)
+    {
+        // two overlapping loads of two bytes; each memcpy() is a single load
+        const auto load2 = [](const char* q)
+        {
+            std::uint16_t v = 0;
+            std::memcpy(&v, q, sizeof(v));
+            return static_cast<std::uint64_t>(byteswap(v));
+        };
+        return (load2(p) << 48u) | (load2(p + n - 2) << (8u * (8u - n)));
+    }
+#endif
+    return n == 0 ? 0 : (byte(0) | byte(n / 2) | byte(n - 1));
+}
+
+/// a text to search a std::map with std::string keys and std::less<> for: its
+/// length and first bytes are determined once, not for each visited node
+class c_string_key
+{
+  public:
+    /// whether a literal of @a array_size characters (with the null character) is
+    /// so short that comparing texts is faster than comparing first_eight_bytes()
+    static constexpr bool is_short_literal_size(std::size_t array_size) noexcept
+    {
+#if defined(__clang__)
+        return array_size <= 4;
+#else
+        return array_size <= 2;
+#endif
+    }
+
+    /// @pre @a s is null-terminated, as for the std::string made from it otherwise
+    explicit c_string_key(const char* s) noexcept
+    // flawfinder: ignore (null-terminated by precondition)
+        : text(s), size(s != nullptr ? std::strlen(s) : 0), prefix(first_eight_bytes(s, size))
+    {}
+
+    explicit c_string_key(const std::string& s) noexcept
+        : text(s.data()), size(s.size()), prefix(first_eight_bytes(text, size))
+    {}
+
+    friend bool operator<(const std::string& lhs, const c_string_key& rhs) noexcept
+    {
+        return rhs.compare(lhs) > 0;
+    }
+
+    friend bool operator<(const c_string_key& lhs, const std::string& rhs) noexcept
+    {
+        return lhs.compare(rhs) < 0;
+    }
+
+  private:
+    /// negative, zero, or positive like std::string::compare()
+    int compare(const std::string& key) const noexcept
+    {
+        const std::size_t key_size = key.size();
+        const std::uint64_t key_prefix = first_eight_bytes(key.data(), key_size);
+        if (prefix != key_prefix)
+        {
+            return prefix < key_prefix ? -1 : 1;
+        }
+        // equal prefixes only leave bytes to compare if both texts are longer
+        if (size > 8 && key_size > 8)
+        {
+            const int result = std::memcmp(text + 8, key.data() + 8, (size < key_size ? size : key_size) - 8);
+            if (result != 0)
+            {
+                return result;
+            }
+        }
+        return size == key_size ? 0 : (size < key_size ? -1 : 1); // NOLINT(readability-avoid-nested-conditional-operator)
+    }
+
+    const char* text;
+    std::size_t size;
+    std::uint64_t prefix; ///< first_eight_bytes() of the text
+};
 
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END

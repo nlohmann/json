@@ -1976,3 +1976,103 @@ TEST_CASE("unflatten of keys with many reference tokens")
         CHECK(nested_ones.back().is_object());
     }
 }
+
+namespace
+{
+// keys of length n that differ from one another in a single byte, and their
+// neighbors in length (prefixes of one another)
+std::vector<std::string> similar_keys(const std::size_t n)
+{
+    const std::string base = std::string("abcdefghijklmnopqrstu").substr(0, n);
+    std::vector<std::string> keys = {base};
+    if (n > 0)
+    {
+        keys.push_back(base.substr(0, n - 1));
+        for (const std::size_t at :
+                {
+                    std::size_t{0}, n / 2, n - 1
+                })
+        {
+            for (const char byte :
+                    {'Z', '\0', static_cast<char>(0xff)
+                    })
+            {
+                std::string key = base;
+                key[at] = byte;
+                keys.push_back(key);
+            }
+        }
+    }
+    keys.push_back(base + "v");
+    keys.push_back(base + std::string(1, '\0'));
+    keys.push_back(base + std::string(1, static_cast<char>(0xff)));
+    std::sort(keys.begin(), keys.end());
+    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+    return keys;
+}
+
+template<typename Json>
+void check_similar_key_lookups()
+{
+    using pointer = typename Json::json_pointer;
+    for (std::size_t n = 0; n <= 20; ++n)
+    {
+        CAPTURE(n)
+        const std::vector<std::string> keys = similar_keys(n);
+        // every other key is stored, so that each one is looked up both found
+        // and not found
+        for (std::size_t offset = 0; offset < 2; ++offset)
+        {
+            CAPTURE(offset)
+            Json members = Json::object();
+            for (std::size_t i = offset; i < keys.size(); i += 2)
+            {
+                members[keys[i]] = i;
+            }
+            Json j = Json::object();
+            j["o"] = members;
+            const Json& cj = j;
+
+            for (std::size_t i = 0; i < keys.size(); ++i)
+            {
+                CAPTURE(i)
+                const bool stored = i % 2 == offset;
+                const pointer ptr = pointer() / "o" / keys[i];
+                CHECK(cj.contains(ptr) == stored);
+                Json copy = j;
+                if (stored)
+                {
+                    CHECK((j.at(ptr) == i));
+                    CHECK((cj.at(ptr) == i));
+                    CHECK((copy[ptr] == i));
+                    // (the const operator[] requires that the key exists)
+                    CHECK((cj[ptr] == i));
+                    CHECK((copy == j));
+                }
+                else
+                {
+#if !defined(JSON_NOEXCEPTION)
+                    CHECK_THROWS_AS(j.at(ptr), typename Json::out_of_range&);
+                    CHECK_THROWS_AS(cj.at(ptr), typename Json::out_of_range&);
+#endif
+                    CHECK(copy[ptr].is_null());
+                    CHECK(copy["o"].size() == members.size() + 1);
+                    CHECK(copy.contains(ptr));
+                    copy["o"].erase(keys[i]);
+                    CHECK((copy == j));
+                }
+            }
+        }
+    }
+}
+} // namespace
+
+TEST_CASE("JSON pointer lookups of keys that differ in one byte or in length")
+{
+    check_similar_key_lookups<json>();
+}
+
+TEST_CASE("JSON pointer lookups of keys that differ in one byte or in length in ordered_json")
+{
+    check_similar_key_lookups<nlohmann::ordered_json>();
+}

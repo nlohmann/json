@@ -65,6 +65,39 @@ enum class array_index_status
     exceeds_size_type  ///< @a s converts to an integer that exceeds SizeType
 };
 
+/// @brief the part of parse_array_index() for texts its loop does not convert
+/// Not inlined by Clang, so that strtoull() and errno do not cost every array
+/// index a stack frame; GCC moves them out of the way itself.
+/// Parameters and result as there; @a p has @a size characters.
+template<typename SizeType>
+#if defined(__clang__)
+    JSON_HEDLEY_NEVER_INLINE
+#else
+    JSON_HEDLEY_ALWAYS_INLINE
+#endif
+array_index_status parse_long_array_index(const char* p, const std::size_t size, SizeType& idx) noexcept
+{
+    char* p_end = nullptr; // NOLINT(misc-const-correctness)
+    errno = 0; // strtoull doesn't reset errno
+    const unsigned long long res = std::strtoull(p, &p_end, 10); // NOLINT(runtime/int)
+    if (p == p_end // invalid input or empty string
+            || errno == ERANGE // out of range
+            || JSON_HEDLEY_UNLIKELY(static_cast<std::size_t>(p_end - p) != size)) // incomplete read
+    {
+        return array_index_status::unresolved;
+    }
+
+    // the index does not fit into SizeType; on 64-bit platforms this is
+    // only SIZE_MAX itself (see #2203 and #5395)
+    if (res >= static_cast<unsigned long long>((std::numeric_limits<SizeType>::max)()))  // NOLINT(runtime/int)
+    {
+        return array_index_status::exceeds_size_type;
+    }
+
+    idx = static_cast<SizeType>(res);
+    return array_index_status::ok;
+}
+
 /*!
 @brief convert a JSON Pointer reference token into an array index (RFC 6901, Sect. 4)
 
@@ -120,26 +153,7 @@ JSON_HEDLEY_ALWAYS_INLINE array_index_status parse_array_index(const StringType&
         }
     }
 
-    const char* p = s.data();
-    char* p_end = nullptr; // NOLINT(misc-const-correctness)
-    errno = 0; // strtoull doesn't reset errno
-    const unsigned long long res = std::strtoull(p, &p_end, 10); // NOLINT(runtime/int)
-    if (p == p_end // invalid input or empty string
-            || errno == ERANGE // out of range
-            || JSON_HEDLEY_UNLIKELY(static_cast<std::size_t>(p_end - p) != s.size())) // incomplete read
-    {
-        return array_index_status::unresolved;
-    }
-
-    // the index does not fit into SizeType; on 64-bit platforms this is
-    // only SIZE_MAX itself (see #2203 and #5395)
-    if (res >= static_cast<unsigned long long>((std::numeric_limits<SizeType>::max)()))  // NOLINT(runtime/int)
-    {
-        return array_index_status::exceeds_size_type;
-    }
-
-    idx = static_cast<SizeType>(res);
-    return array_index_status::ok;
+    return parse_long_array_index(s.data(), s.size(), idx);
 }
 
 /// whether two keys of type @a StringType are equivalent under @a Compare
@@ -1858,7 +1872,7 @@ class json_pointer
         {
             if (ptr->is_object())
             {
-                const auto it = ptr->m_data.m_value.object->find(reference_token);
+                const auto it = BasicJsonType::token_lookup(*ptr, reference_token);
                 if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
                 {
                     // at() throws out_of_range.403 with the usual message
@@ -1921,7 +1935,7 @@ class json_pointer
             {
                 // use unchecked object access; the const operator[]
                 // asserts that the key exists
-                const auto it = ptr->m_data.m_value.object->find(reference_token);
+                const auto it = BasicJsonType::token_lookup(*ptr, reference_token);
                 JSON_ASSERT(it != ptr->m_data.m_value.object->end());
                 ptr = &it->second;
             }
@@ -1968,7 +1982,7 @@ class json_pointer
         {
             if (ptr->is_object())
             {
-                const auto it = ptr->m_data.m_value.object->find(reference_token);
+                const auto it = BasicJsonType::token_lookup(*ptr, reference_token);
                 if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
                 {
                     return nullptr;
@@ -2031,7 +2045,7 @@ class json_pointer
         {
             if (ptr->is_object())
             {
-                const auto it = ptr->m_data.m_value.object->find(reference_token);
+                const auto it = BasicJsonType::token_lookup(*ptr, reference_token);
                 if (it == ptr->m_data.m_value.object->end())
                 {
                     // we did not find the key in the object
