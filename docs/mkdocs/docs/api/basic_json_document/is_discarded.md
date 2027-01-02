@@ -4,9 +4,12 @@
 bool is_discarded() const noexcept;
 ```
 
-Returns whether the document holds no value, either because it was default-constructed or because the last call to
-[`parse()`](parse.md), [`parse_copy()`](parse_copy.md), or [`read()`](read.md) failed with `allow_exceptions` set to
-`#!cpp false`.
+Returns whether the document holds no value. This is the case if
+
+- it was default-constructed or moved from,
+- it was returned by a call to [`parse()`](parse.md) or [`parse_copy()`](parse_copy.md) that failed with
+  `allow_exceptions` set to `#!cpp false`, or
+- the last call to [`read()`](read.md) failed, whether or not it threw an exception.
 
 ## Return value
 

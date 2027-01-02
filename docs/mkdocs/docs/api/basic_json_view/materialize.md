@@ -40,7 +40,8 @@ and [`end_pos()`](../basic_json/end_pos.md) return `std::string::npos` for
 
 - a value written by an edit (a copy of an array or object of the document is also new; copies of its scalars keep
   their positions),
-- an array or object whose elements were changed (its elements keep theirs), and
+- an array or object to which an edit added an element, from which it removed one, or in which it replaced a nonempty
+  array or object with a scalar (its other elements keep their positions), and
 - an array or object whose last element has no positions (its end is found from that element).
 
 This differs from a `basic_json` value, whose positions are not updated when it is changed: they stay as they were

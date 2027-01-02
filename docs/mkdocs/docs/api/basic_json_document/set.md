@@ -119,7 +119,8 @@ index beyond 0 already filled with the null values before the index.
    [`parse_error.106`](../../home/exceptions.md#jsonexceptionparse_error106) (a leading `#!cpp '0'`),
    [`parse_error.109`](../../home/exceptions.md#jsonexceptionparse_error109) (not a number),
    [`out_of_range.410`](../../home/exceptions.md#jsonexceptionout_of_range410) (too large for `size_type`), or
-   [`out_of_range.404`](../../home/exceptions.md#jsonexceptionout_of_range404) (an empty token); the same errors are
+   [`out_of_range.404`](../../home/exceptions.md#jsonexceptionout_of_range404) (an empty token, a token like
+   `1x`, or an index that does not fit into 64 bits); the same errors are
    thrown for a null parent and a token of digits (the parent is not changed then), and
    [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) if the index is 4294967295 or more.
    Also throws what 1. throws for `value`.
@@ -128,7 +129,12 @@ Every overload also throws [`type_error.319`](../../home/exceptions.md#jsonexcep
 contains) a binary value — `BasicJsonType` can hold one, but a `json_document` cannot — and
 [`invalid_iterator.202`](../../home/exceptions.md#jsonexceptioninvalid_iterator202) ("view does not belong to this
 document") if `target`/`object`/`array` is a [discarded](../basic_json_view/is_discarded.md) view or a view of a
-*different* document (overloads 1-3 only; overload 4 always starts from this document's own [`root()`](root.md)).
+*different* document (overloads 1-3 only; overload 4 always starts from this document's own [`root()`](root.md)). If
+the document itself is [discarded](is_discarded.md), overload 4 throws `invalid_iterator.202` if `ptr` has at most one
+reference token, and `out_of_range.404` otherwise.
+
+Throws [`out_of_range.416`](../../home/exceptions.md#jsonexceptionout_of_range416) if the strings and number tokens
+written by edits would reach 4 GiB in total.
 
 ## Complexity
 

@@ -1152,16 +1152,16 @@ class basic_json_document
         return !m_data || m_data->discarded;
     }
 
-    /// the parsed text
+    /// the parsed text (empty if the document is discarded)
     typename view_type::string_view_t source() const noexcept
     {
-        return m_data ? typename view_type::string_view_t(m_data->src, m_data->size) : typename view_type::string_view_t();
+        return !is_discarded() ? typename view_type::string_view_t(m_data->src, m_data->size) : typename view_type::string_view_t();
     }
 
-    /// whether the document holds its own copy of the text
+    /// whether the document holds its own copy of the text (false if it is discarded)
     bool owns_source() const noexcept
     {
-        return m_data && ((!m_data->owned.empty() && m_data->src == m_data->owned.data()) || !m_data->owned_image.empty());
+        return !is_discarded() && ((!m_data->owned.empty() && m_data->src == m_data->owned.data()) || !m_data->owned_image.empty());
     }
 
     /// number of index nodes (values plus object keys)
@@ -1702,19 +1702,30 @@ class basic_json_document
         build_copy(detail::view::make_adapter_input(detail::input_adapter(first, last)), ae, c, tc);
     }
 
-    /// append the text of an input to buf: a contiguous byte input as one
-    /// block, a stream in blocks, an input adapter (made here for any other
-    /// input) character by character
+    /// the overload of append_input_impl() for an input
     template<typename T>
-    static void append_input(std::string& buf, T&& input)
+    static constexpr int append_input_kind() noexcept
     {
         using D = typename std::decay<T>::type;
         // NOLINTBEGIN(readability-avoid-nested-conditional-operator): a constant expression of C++11
-        append_input_impl(buf, std::forward<T>(input), std::integral_constant < int, detail::is_contiguous_byte_container<D>::value ? 0
-                          : std::is_base_of<std::istream, D>::value ? 1
-                          : detail::view::is_adapter_input<D>::value ? 2
-                          : detail::view::is_c_stream<D>::value ? 4 : 3 > {});
+        return detail::is_contiguous_byte_container<D>::value ? 0
+               : std::is_base_of<std::istream, D>::value ? 1
+               : detail::view::is_adapter_input<D>::value ? 2
+               : detail::view::is_c_stream<D>::value ? 4
+               : detail::view::classify_input<T>::value == input_kind::c_string ? 5
+               : detail::view::classify_input<T>::value == input_kind::wide_c_string ? 6 : 3;
         // NOLINTEND(readability-avoid-nested-conditional-operator)
+    }
+
+    /// append the text of an input to buf: a contiguous byte input as one
+    /// block, a stream in blocks, an input adapter (made here for any other
+    /// input) character by character; a null pointer appends nothing, so that
+    /// it is an empty input as for a document that borrows: parsing it then
+    /// fails with parse_error.101 (or gives a discarded document)
+    template<typename T>
+    static void append_input(std::string& buf, T&& input)
+    {
+        append_input_impl(buf, std::forward<T>(input), std::integral_constant<int, append_input_kind<T>()> {});
     }
 
     template<typename T>
@@ -1738,17 +1749,31 @@ class basic_json_document
 #ifndef JSON_NO_IO
     static void append_input_impl(std::string& buf, std::FILE* file, std::integral_constant<int, 4> /*C stream*/)
     {
-        if (file == nullptr)
-        {
-            // (as before: the library's adapter decides what a null stream yields)
-            detail::view::append_adapter(buf, detail::input_adapter(file));
-        }
-        else
+        if (file != nullptr)
         {
             detail::view::append_file(buf, file);
         }
     }
 #endif
+
+    template<typename CharT>
+    static void append_input_impl(std::string& buf, const CharT* s, std::integral_constant<int, 5> /*C string*/)
+    {
+        if (s != nullptr)
+        {
+            // C strings are null-terminated, as for json::parse(const char*)
+            buf.append(reinterpret_cast<const char*>(s)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        }
+    }
+
+    template<typename CharT>
+    static void append_input_impl(std::string& buf, const CharT* s, std::integral_constant<int, 6> /*wide C string*/)
+    {
+        if (s != nullptr)
+        {
+            detail::view::append_adapter(buf, detail::input_adapter(s, s + std::char_traits<CharT>::length(s)));
+        }
+    }
 
     template<typename T>
     static void append_input_impl(std::string& buf, T&& input, std::integral_constant<int, 3> /*other*/)

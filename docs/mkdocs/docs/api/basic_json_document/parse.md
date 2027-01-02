@@ -90,6 +90,14 @@ discarded document is returned instead. Additionally throws
 [`out_of_range.416`](../../home/exceptions.md#jsonexceptionout_of_range416) if the input is 4294967280 bytes (4 GiB
 minus 16 bytes) or larger, a size [`BasicJsonType::parse()`](../basic_json/parse.md) does not reject.
 
+A null pointer (to characters or a `#!cpp FILE`) and a stream without a stream buffer are treated like an empty input.
+With `allow_exceptions` set to `#!cpp false`, they give a discarded document, whereas `BasicJsonType::parse()` throws
+for them even then.
+
+An exception thrown by a stream itself while it is read propagates, even with `allow_exceptions` set to `#!cpp false`.
+For instance, `#!cpp std::ios_base::failure` is always thrown if `eofbit` is part of the stream's
+[`exceptions()`](https://en.cppreference.com/w/cpp/io/basic_ios/exceptions) mask, because a stream is read to its end.
+
 ## Complexity
 
 Linear in the length of the input.

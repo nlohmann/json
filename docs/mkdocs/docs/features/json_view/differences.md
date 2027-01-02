@@ -31,7 +31,8 @@ does not: what a document parses differently, what a view's functions do differe
 - **Accept/reject.** [`accept()`](../../api/basic_json_document/accept.md) and
   [`parse()`](../../api/basic_json_document/parse.md) accept and reject exactly the same inputs as
   [`basic_json::accept()`](../../api/basic_json/accept.md)/[`basic_json::parse()`](../../api/basic_json/parse.md),
-  with the same `ignore_comments` and `ignore_trailing_commas` options.
+  with the same `ignore_comments` and `ignore_trailing_commas` options, except for inputs of 4 GiB or more and for null
+  pointers (see [below](#what-is-different)).
 - **Errors.** A failing parse throws the same exception — the same id, message, and position — because on failure
   the library's own parser is run on the same bytes to produce the diagnostic. Valid input never pays for this, and
   the replay builds no values: it costs about a lexing pass up to the error.
@@ -55,6 +56,10 @@ does not: what a document parses differently, what a view's functions do differe
   `#!cpp basic_json::parse()` does not have. It keeps an index entry at 16 bytes: offsets and counts are 32 bits
   wide. The limit is 16 bytes below 2^32, because the parser reads in 16-byte steps, and a position one step past the
   end must still fit.
+- **Null pointers.** With `#!cpp allow_exceptions == false`, a null pointer or a stream without a stream buffer gives a
+  discarded document, and `accept()` returns `#!cpp false` for it. `#!cpp basic_json::parse()` and
+  `#!cpp basic_json::accept()` throw
+  [`parse_error.101`](../../home/exceptions.md#jsonexceptionparse_error101) in these cases.
 - **A stream is always read to its end.** There is no partial/streaming read of an `#!cpp std::istream`: the stream
   is read to its end into a buffer the document owns, and parsing starts after that. For a file, reading it into a
   `#!cpp std::string` yourself and parsing that (an lvalue is borrowed) is therefore not more expensive in memory, and
@@ -189,9 +194,9 @@ not know the value it iterates over.
 **Fewer source positions after edits.** With
 [`JSON_DIAGNOSTIC_POSITIONS`](../../api/macros/json_diagnostic_positions.md) enabled,
 [`materialize()`](../../api/basic_json_view/materialize.md) sets the same positions as `#!cpp basic_json::parse()`. In
-an [editable document](editing.md), a value written by an edit has none, and neither has an array or object whose
-elements changed or whose last element has none; a `basic_json` value keeps its positions when it is changed. See
-[`materialize()`](../../api/basic_json_view/materialize.md#notes).
+an [editable document](editing.md), a value written by an edit has none, and neither has an array or object to
+which elements were added, from which they were removed, or whose last element has none; a `basic_json` value keeps its
+positions when it is changed. See [`materialize()`](../../api/basic_json_view/materialize.md#notes) for the exact rules.
 
 ## What a view does not have
 

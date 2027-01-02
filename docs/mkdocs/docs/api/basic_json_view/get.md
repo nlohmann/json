@@ -85,7 +85,8 @@ Strong guarantee: there are no changes to the view or the document it refers to.
 - For `#!cpp std::map`/`#!cpp std::unordered_map` of views: throws `type_error.302` if the value is not an object.
 - For a `T` whose `from_json()` reads the view: whatever that `from_json()` throws; for the library's conversions and
   the macros, the same exceptions with the same messages as [`BasicJsonType::get<T>()`](../basic_json/get.md) of the
-  same value.
+  same value. Only if several members of an object cannot be converted to the mapped type of a map, the exception can be
+  about a different one: it is always about the first one in document order.
 - For every other `T`: whatever [`materialize().get<T>()`](../basic_json/get.md) throws — typically `type_error.302`,
   or whatever a user-provided `from_json()` throws.
 

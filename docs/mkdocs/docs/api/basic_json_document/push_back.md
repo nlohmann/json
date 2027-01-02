@@ -55,6 +55,9 @@ binary value — `BasicJsonType` can hold one, but a `json_document` cannot. Thr
 [`type_error.316`](../../home/exceptions.md#jsonexceptiontype_error316) if `value` is (or contains) a string that is
 not valid UTF-8, with the same message [`BasicJsonType::dump()`](../basic_json/dump.md) gives for that string.
 
+Throws [`out_of_range.416`](../../home/exceptions.md#jsonexceptionout_of_range416) if the strings and number tokens
+written by edits would reach 4 GiB in total.
+
 ## Complexity
 
 Amortized constant, plus time linear in the size of `value` to encode it into the document's storage (constant for
