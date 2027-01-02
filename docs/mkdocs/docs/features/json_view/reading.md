@@ -49,11 +49,19 @@ const json_document doc = json_document::parse(text);  // borrows text
 const record r = doc.root().get<record>();             // r.name points into text, valid while text and doc are
 ```
 
+The same holds for every other `#!cpp std::string_view` in a converted type, such as the elements of a
+`#!cpp std::vector<std::string_view>` or the keys of a `#!cpp std::map<std::string_view, int>`: they are not copied, and
+are valid for as long as such a member is. Use `#!cpp std::string` for a copy that is independent of the document.
+
 !!! warning "Decoding into a `string_view` from a `json` value dangles at once"
 
     The same struct also compiles with `#!cpp json::parse(text).get<record>()`, but there `name` points into the
     temporary `json` value, which is destroyed at the end of the statement. Use a named
     [`json_document`](../../api/json_document.md), as above, to decode such a struct.
+
+    The same happens when a view is converted to a type whose `from_json()` is written for `basic_json` only: the
+    `string_view` then points into the temporary value that `materialize()` builds; see the
+    [Notes of `get`](../../api/basic_json_view/get.md#notes).
 
 ## Writing a view back
 

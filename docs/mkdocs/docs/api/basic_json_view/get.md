@@ -121,6 +121,20 @@ instead: its path is relative to the root of the view's subtree, because `materi
 
 Conversions to `#!cpp std::unordered_map` of views reserve space for the object members before inserting them.
 
+!!! warning "Results that contain a `string_view_t` or a view borrow from the document"
+
+    `#!cpp get<T>()` returns a `T` by value, but if `T` is or contains a [`string_view_t`](index.md#member-types) or a
+    `basic_json_view`, that part is not a copy: it points into the document. Examples are
+    `#!cpp std::vector<std::string_view>`, `#!cpp std::map<std::string_view, int>` (the keys), and a struct with a
+    `#!cpp std::string_view` member. Such a result must not be used after the document is gone, or after anything else
+    that [invalidates a view](../../features/json_view/lifetime.md#when-a-view-is-valid). Use `#!cpp std::string` in
+    `T` to get a copy that is independent of the document.
+
+    If `T` is converted through [`materialize()`](materialize.md), as a type whose `from_json()` is written for
+    `BasicJsonType` only, a `string_view_t` that this `from_json()` stores in `T` points into the temporary
+    `BasicJsonType` value instead, and dangles as soon as `#!cpp get<T>()` returns. Use `#!cpp std::string` in such a
+    type, or write a [`from_json()` that reads views](../../features/json_view/generic_code.md#a-from_json-that-reads-views).
+
 !!! info "Floating-point values"
 
     A floating-point `T` is converted from the same digits the lexer would see during `#!cpp BasicJsonType::parse()`,

@@ -56,6 +56,9 @@ The difference between the two ways matters for a `from_json()` that sets only t
 it runs on the existing `v`, the other fields of `v` keep their values, whereas assigning `get<T>()` would replace
 them with those of a default-constructed `T`.
 
+A `v` that contains a [`string_view_t`](index.md#member-types) or a `basic_json_view` borrows from the document, as the
+result of `get<T>()` does; see the [Notes of `get`](get.md#notes).
+
 ## Examples
 
 ??? example
