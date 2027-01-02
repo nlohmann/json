@@ -5,7 +5,7 @@
 ```
 
 When defined to `1`, default serialization and deserialization functions for enums are excluded and have to be provided
-by the user, for example, using [`NLOHMANN_JSON_SERIALIZE_ENUM`](nlohmann_json_serialize_enum.md) (see
+by the user, for example, using [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md) (see
 [arbitrary type conversions](../../features/arbitrary_types.md) for more details).
 
 Parsing or serializing an enum will result in a compiler error.
@@ -60,7 +60,7 @@ The default value is `0`.
 ??? example "Example: Serialize enum macro"
 
     The code below forces the library **not** to create default serialization/deserialization functions `from_json` and `to_json`, but uses
-    [`NLOHMANN_JSON_SERIALIZE_ENUM`](nlohmann_json_serialize_enum.md) to parse and serialize the enum.
+    [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md) to parse and serialize the enum.
 
     ```cpp
     #define JSON_DISABLE_ENUM_SERIALIZATION 1
@@ -74,11 +74,9 @@ The default value is `0`.
         second,
     };
 
-    NLOHMANN_JSON_SERIALIZE_ENUM(Choice,
-    {
-        { Choice::first, "first" },
-        { Choice::second, "second" },
-    })
+    NLOHMANN_JSON_ENUM(Choice,
+                       (Choice::first, "first"),
+                       (Choice::second, "second"))
     
     int main()
     {
@@ -146,7 +144,7 @@ The default value is `0`.
 
 - [:simple-cmake: JSON_DisableEnumSerialization](../../integration/cmake.md#json_disableenumserialization) - CMake option to control
   the macro
-- [`NLOHMANN_JSON_SERIALIZE_ENUM`](nlohmann_json_serialize_enum.md) - serialize/deserialize an enum
+- [`NLOHMANN_JSON_ENUM`](nlohmann_json_enum.md) - serialize/deserialize an enum
 - [Specializing enum conversion](../../features/enum_conversion.md) - map enums to JSON strings instead of integers
 
 ## Version history

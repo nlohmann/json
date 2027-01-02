@@ -19,8 +19,8 @@ struct rect
     double height;
 };
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(circ, radius)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(rect, width, height)
+NLOHMANN_JSON_TYPE(circ, radius)
+NLOHMANN_JSON_TYPE(rect, width, height)
 
 using figure = std::variant<circ, rect>;
 

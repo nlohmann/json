@@ -51,10 +51,9 @@ a `basic_json_view<...>` parameter.
 
 [`get<T>()`](../../api/basic_json_view/get.md) on a view calls `T`'s `from_json()` with the view itself if that
 `from_json()` accepts views, and with [`materialize()`](../../api/basic_json_view/materialize.md) otherwise. The
-`from_json()` functions of the [`NLOHMANN_DEFINE_TYPE_*`](../../api/macros/nlohmann_define_type_intrusive.md),
-[`NLOHMANN_DEFINE_DERIVED_TYPE_*`](../../api/macros/nlohmann_define_derived_type.md), and
-[`NLOHMANN_JSON_SERIALIZE_ENUM`](../../api/macros/nlohmann_json_serialize_enum.md) macros, and those of the library
-for the standard types, accept views, so these types need nothing else. For decoding the statuses of
+`from_json()` functions of the [`NLOHMANN_JSON_TYPE`](../../api/macros/nlohmann_json_type.md) and
+[`NLOHMANN_JSON_ENUM`](../../api/macros/nlohmann_json_enum.md) macros (and of the older macros they replace), and those
+of the library for the standard types, accept views, so these types need nothing else. For decoding the statuses of
 twitter.json into structs, reading the view is about 5 times faster than `#!cpp materialize().get<T>()`.
 
 A hand-written `from_json()` reads views if it is constrained to `json` values and views:

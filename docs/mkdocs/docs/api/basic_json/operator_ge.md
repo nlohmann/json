@@ -44,7 +44,7 @@ whether `lhs` is greater than or equal to `rhs`
    `#!cpp nullptr`; the function is `#!cpp noexcept` exactly in that case. Otherwise, it throws what the conversion
    throws, for example `std::bad_alloc` when converting a string, or
    [`out_of_range.410`](../../home/exceptions.md#jsonexceptionout_of_range410) for an enum value not mapped by
-   [`NLOHMANN_JSON_SERIALIZE_ENUM_STRICT`](../macros/nlohmann_json_serialize_enum_strict.md).
+   [`NLOHMANN_JSON_ENUM`](../macros/nlohmann_json_enum.md) with `options(strict)`.
 
 ## Complexity
 

@@ -70,7 +70,7 @@ struct point
     int y;
 };
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(point, x, y)
+NLOHMANN_JSON_TYPE(point, x, y)
 
 int main()
 {
