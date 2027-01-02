@@ -8,12 +8,20 @@
 
 #pragma once
 
+#include <algorithm> // min
+#include <array> // array
+#include <cstddef> // size_t
+#include <cstring> // memcmp, strcmp, strlen
+#include <map> // map
+#include <string> // string
 #include <type_traits> // false_type, integral_constant, is_void, true_type
+#include <utility> // declval, forward
 
 #include <nlohmann/detail/conversions/from_json.hpp> // from_json_base, from_json_dump
 #include <nlohmann/detail/conversions/to_json.hpp> // to_json
-#include <nlohmann/detail/exceptions.hpp> // exception_context, exception_prefix, out_of_range, templated_json_throw
+#include <nlohmann/detail/exceptions.hpp> // exception_context, exception_prefix, out_of_range, templated_json_throw, throw_cannot_use_with
 #include <nlohmann/detail/macro_scope.hpp>
+#include <nlohmann/detail/meta/type_traits.hpp> // is_basic_json
 #include <nlohmann/detail/string_concat.hpp> // concat
 
 // Helpers of NLOHMANN_JSON_TYPE and NLOHMANN_JSON_ENUM (see macro_scope.hpp). The macros
@@ -116,6 +124,268 @@ void define_type_from_base(std::false_type /*no base*/, const BasicJsonType& /*u
 
 template<typename Options>
 using define_type_has_base = negation<std::is_void<typename Options::opt_base>>;
+
+// ---- member names ---------------------------------------------------------------
+/// a member name that is a string literal, or null for any other key
+template<std::size_t N>
+constexpr const char* define_type_name(const char (&s)[N]) noexcept // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+{
+    return s;
+}
+template<typename Key>
+constexpr const char* define_type_name(const Key& /*unused*/) noexcept
+{
+    return nullptr;
+}
+
+// ---- reading the members in one pass ---------------------------------------------
+// A std::map iterates its keys in the order of their bytes. With the names of a type sorted
+// the same way, one walk over both finds all members, instead of one search per member. The
+// members are still assigned in the order of the macro, so errors appear in the same order.
+
+/// the name of a member and its position in the macro
+struct define_type_key
+{
+    const char* name;
+    std::size_t size;
+    std::size_t member;
+    bool repeated; ///< the same name as the key before
+};
+
+/// sort the @a n names into @a keys, without the null ones (keys that are no literals); returns their number
+JSON_HEDLEY_NEVER_INLINE inline std::size_t define_type_sort_keys(const char* const* names, const std::size_t n, define_type_key* keys) noexcept
+{
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        if (names[i] == nullptr)
+        {
+            continue;
+        }
+        std::size_t k = count++;
+        for (; k > 0 && std::strcmp(names[i], keys[k - 1].name) < 0; --k)
+        {
+            keys[k] = keys[k - 1];
+        }
+        // flawfinder: ignore (the names are literals of the macros)
+        keys[k] = {names[i], std::strlen(names[i]), i, false};
+    }
+    for (std::size_t k = 1; k < count; ++k)
+    {
+        keys[k].repeated = std::strcmp(keys[k].name, keys[k - 1].name) == 0;
+    }
+    return count;
+}
+
+/// the sorted names of a type with @a N members
+template<std::size_t N>
+struct define_type_keys
+{
+    explicit define_type_keys(const char* const* names) noexcept
+        : count(define_type_sort_keys(names, N, keys.data()))
+    {}
+
+    std::array<define_type_key, N> keys {{}};
+    std::size_t count;
+};
+
+/// the order of std::less<std::string>: negative if @a key comes before @a k
+inline int define_type_compare_key(const std::string& key, const define_type_key& k) noexcept
+{
+    // most keys differ in their first character (an empty string has a '\0' there)
+    const auto a = static_cast<unsigned char>(*key.data());
+    const auto b = static_cast<unsigned char>(*k.name);
+    if (a != b)
+    {
+        return a < b ? -1 : 1;
+    }
+    const int c = std::memcmp(key.data(), k.name, (std::min)(key.size(), k.size));
+    if (c != 0 || key.size() == k.size)
+    {
+        return c;
+    }
+    return key.size() < k.size ? -1 : 1;
+}
+
+/// set found[i] to the value of member i in the object @a j, and leave it if there is none
+template<typename BasicJsonType>
+JSON_HEDLEY_NEVER_INLINE void define_type_find_members(const BasicJsonType& j, const define_type_key* k, const std::size_t n, const BasicJsonType** found)
+{
+    const define_type_key* const end = k + n;
+    const auto& object = *j.template get_ptr<const typename BasicJsonType::object_t*>();
+    if (object.size() > 2 * n)
+    {
+        // many keys that are no members: searching for each member is faster
+        for (; k != end; ++k)
+        {
+            const auto it = j.find(k->name);
+            if (it != j.end())
+            {
+                found[k->member] = &*it;
+            }
+        }
+        return;
+    }
+    for (const auto& element : object)
+    {
+        int c = 1;
+        while (k != end && (c = define_type_compare_key(element.first, *k)) > 0)
+        {
+            ++k; // no such key
+        }
+        if (k == end)
+        {
+            return;
+        }
+        if (c == 0)
+        {
+            do
+            {
+                found[k->member] = &element.second;
+                ++k;
+            }
+            while (k != end && k->repeated);
+        }
+    }
+}
+
+/// throws what at() throws for a value without member @a key
+template<typename BasicJsonType>
+JSON_HEDLEY_NEVER_INLINE const BasicJsonType& define_type_missing_member(const BasicJsonType& j, const char* key)
+{
+    return j.at(typename BasicJsonType::object_t::key_type(key));
+}
+
+/// whether @a j still holds @a object with @a size members, so that the members found in it can be used: the
+/// from_json() of a member may have changed the value that is being read
+template<typename BasicJsonType>
+JSON_HEDLEY_ALWAYS_INLINE bool define_type_same_object(const BasicJsonType& j, const typename BasicJsonType::object_t* object, const std::size_t size) noexcept
+{
+    return JSON_HEDLEY_LIKELY(object != nullptr && j.template get_ptr<const typename BasicJsonType::object_t*>() == object && object->size() == size);
+}
+
+/// at() for the member that define_type_find_members() found (or null), if @a j still holds @a object
+template<typename BasicJsonType>
+const BasicJsonType& define_type_found_member(const BasicJsonType& j, const typename BasicJsonType::object_t* object, const std::size_t size, const BasicJsonType* found, const char* key)
+{
+    return JSON_HEDLEY_LIKELY(found != nullptr && define_type_same_object(j, object, size)) ? *found : define_type_missing_member(j, key);
+}
+
+/// value() for the member that define_type_find_members() found (or null), if @a j still holds @a object. A function
+/// for each member type, not for each member, to keep the from_json() of large types small
+template<typename BasicJsonType, typename T>
+JSON_HEDLEY_NEVER_INLINE auto define_type_value(const BasicJsonType& j, const typename BasicJsonType::object_t* object, const std::size_t size, const BasicJsonType* found, const char* name, const char* key, const T& default_value)
+-> decltype(j.value(key, default_value))
+{
+    // changed since the pass (throws unless it is an object), or no literal after all
+    if (JSON_HEDLEY_UNLIKELY(!define_type_same_object(j, object, size) || (found == nullptr && name == nullptr)))
+    {
+        return j.value(key, default_value);
+    }
+    return found != nullptr ? found->template get<decltype(j.value(key, default_value))>() : default_value;
+}
+
+/// whether objects are a std::map in the order of define_type_compare_key()
+template<typename BasicJsonType, typename ObjectType>
+struct define_type_is_sorted : std::false_type {};
+template<typename BasicJsonType, typename Allocator>
+struct define_type_is_sorted<BasicJsonType, std::map<std::string, BasicJsonType, typename BasicJsonType::default_object_comparator_t, Allocator>> : std::true_type {};
+
+/// whether searching the members is worth it
+constexpr bool define_type_has_many_members(std::size_t n) noexcept
+{
+    return n >= 4;
+}
+
+/// whether a type with @a N members is read in one pass (views find a member by its length
+/// without reading keys, and a few members are found as fast one by one)
+template<typename BasicJsonType, std::size_t N, bool = conjunction<is_basic_json<BasicJsonType>, bool_constant<define_type_has_many_members(N)>>::value>
+struct define_type_one_pass : std::false_type {};
+template<typename BasicJsonType, std::size_t N>
+struct define_type_one_pass<BasicJsonType, N, true> : define_type_is_sorted<BasicJsonType, typename BasicJsonType::object_t> {};
+
+/// the members of @a j for the from_json() of @a Type: at() and value() of the value itself
+template<typename BasicJsonType, typename Type, std::size_t N, bool = define_type_one_pass<BasicJsonType, N>::value>
+class define_type_reader
+{
+  public:
+    define_type_reader(const BasicJsonType& j, const char* const* /*unused*/) noexcept
+        : m_j(j)
+    {}
+
+    template<typename Key>
+    JSON_HEDLEY_ALWAYS_INLINE auto at(Key&& key, const std::size_t /*unused*/) const
+    -> decltype(std::declval<const BasicJsonType&>().at(std::forward<Key>(key)))
+    {
+        return m_j.at(std::forward<Key>(key));
+    }
+
+    template<typename Key, typename T>
+    JSON_HEDLEY_ALWAYS_INLINE auto value(Key&& key, const T& default_value, const std::size_t /*unused*/) const
+    -> decltype(std::declval<const BasicJsonType&>().value(std::forward<Key>(key), default_value))
+    {
+        return m_j.value(std::forward<Key>(key), default_value);
+    }
+
+  private:
+    const BasicJsonType& m_j;
+};
+
+/// the same with one pass over the object: member i of the macro is found[i], or null if it is missing.
+/// The value may be replaced, or get or lose members, while the members of the type are assigned (it may
+/// itself be one of them, or their from_json() may change it); then the members after that are searched
+/// one by one, as without the pass.
+template<typename BasicJsonType, typename Type, std::size_t N>
+class define_type_reader<BasicJsonType, Type, N, true>
+{
+  public:
+    define_type_reader(const BasicJsonType& j, const char* const* names)
+        : m_j(j)
+        , m_names(names)
+        , m_object(j.template get_ptr<const typename BasicJsonType::object_t*>())
+        , m_size(m_object != nullptr ? m_object->size() : 0)
+    {
+        static const define_type_keys<N> keys(names);
+        if (JSON_HEDLEY_LIKELY(m_object != nullptr))
+        {
+            define_type_find_members(j, keys.keys.data(), keys.count, m_found.data());
+        }
+    }
+
+    template<std::size_t K>
+    JSON_HEDLEY_ALWAYS_INLINE const BasicJsonType& at(const char (&key)[K], const std::size_t i) const // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        return define_type_found_member(m_j, m_object, m_size, m_found[i], key);
+    }
+    /// a key that is no literal
+    template<typename Key>
+    auto at(Key&& key, const std::size_t /*unused*/) const
+    -> decltype(std::declval<const BasicJsonType&>().at(std::forward<Key>(key)))
+    {
+        return m_j.at(std::forward<Key>(key));
+    }
+
+    template<std::size_t K, typename T>
+    JSON_HEDLEY_ALWAYS_INLINE auto value(const char (&key)[K], const T& default_value, const std::size_t i) const // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    -> decltype(std::declval<const BasicJsonType&>().value(key, default_value))
+    {
+        return define_type_value(m_j, m_object, m_size, m_found[i], m_names[i], key, default_value);
+    }
+    /// a key that is no literal
+    template<typename Key, typename T>
+    auto value(Key&& key, const T& default_value, const std::size_t /*unused*/) const
+    -> decltype(std::declval<const BasicJsonType&>().value(std::forward<Key>(key), default_value))
+    {
+        return m_j.value(std::forward<Key>(key), default_value);
+    }
+
+  private:
+    const BasicJsonType& m_j;
+    const char* const* m_names; ///< null for keys that are no literals
+    const typename BasicJsonType::object_t* m_object;
+    const std::size_t m_size;
+    std::array<const BasicJsonType*, N> m_found {{}};
+};
 
 // ---- enums ----------------------------------------------------------------------
 // a value without a mapping: today's NLOHMANN_JSON_SERIALIZE_ENUM takes the first pair,
