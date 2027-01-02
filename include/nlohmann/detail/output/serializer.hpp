@@ -27,6 +27,7 @@
 #include <nlohmann/detail/input/string_scan.hpp>
 #include <nlohmann/detail/macro_scope.hpp>
 #include <nlohmann/detail/meta/cpp_future.hpp>
+#include <nlohmann/detail/meta/type_traits.hpp>
 #include <nlohmann/detail/output/error_handler.hpp>
 #include <nlohmann/detail/output/output_adapters.hpp>
 #include <nlohmann/detail/output/text_at.hpp>
@@ -170,7 +171,8 @@ class serializer
 
                 // first n-1 elements
                 auto i = val.m_data.m_value.object->cbegin();
-                for (std::size_t cnt = 0; cnt < val.m_data.m_value.object->size() - 1; ++cnt, ++i)
+                const std::size_t separators = val.m_data.m_value.object->size() - 1;
+                for (std::size_t cnt = 0; cnt < separators; ++cnt, ++i)
                 {
                     put_object_key(i->first, "\": ");
                     dump_element(i->second, new_indent, depth + 1);
@@ -192,11 +194,12 @@ class serializer
 
                 // first n-1 elements
                 auto i = val.m_data.m_value.object->cbegin();
-                for (std::size_t cnt = 0; cnt < val.m_data.m_value.object->size() - 1; ++cnt, ++i)
+                const std::size_t separators = val.m_data.m_value.object->size() - 1;
+                for (std::size_t cnt = 0; cnt < separators; ++cnt, ++i)
                 {
                     put_object_key(i->first, "\":");
                     dump_element(i->second, 0, depth + 1);
-                    put_char(',');
+                    put_separator();
                 }
 
                 // last element
@@ -247,7 +250,7 @@ class serializer
                     i != val.m_data.m_value.array->cend() - 1; ++i)
             {
                 dump_element(*i, 0, depth + 1);
-                put_char(',');
+                put_separator();
             }
 
             // last element
@@ -530,14 +533,7 @@ class serializer
 
             case value_t::boolean:
             {
-                if (val.m_data.m_value.boolean)
-                {
-                    put_literal("true");
-                }
-                else
-                {
-                    put_literal("false");
-                }
+                dump_boolean_value(val.m_data.m_value.boolean);
                 return;
             }
 
@@ -561,13 +557,13 @@ class serializer
 
             case value_t::discarded:
             {
-                put_literal("<discarded>");
+                dump_discarded_value();
                 return;
             }
 
             case value_t::null:
             {
-                put_literal("null");
+                dump_null_value();
                 return;
             }
 
@@ -576,6 +572,61 @@ class serializer
             default:            // LCOV_EXCL_LINE
                 JSON_ASSERT(false); // NOLINT(cert-dcl03-c,hicpp-static-assert,misc-static-assert) LCOV_EXCL_LINE
         }
+    }
+
+    /// @brief append a string literal if it fits into the write buffer
+    template<std::size_t N>
+    JSON_INTERNAL_SERIALIZER_INLINE bool try_put_literal(const char (&s)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        constexpr std::size_t length = N - 1;
+        if (JSON_HEDLEY_UNLIKELY(write_buffer_pos + length > write_buffer.size()))
+        {
+            return false;
+        }
+        std::memcpy(write_buffer.data() + write_buffer_pos, s, length);
+        write_buffer_pos += length;
+        return true;
+    }
+
+    // The literals are written by functions of their own too, so that
+    // dump_scalar() consists of tail calls only and needs no stack frame. They
+    // need none either, as a full write buffer is left to another function.
+    JSON_HEDLEY_NEVER_INLINE void dump_boolean_value(const bool b)
+    {
+        if (JSON_HEDLEY_UNLIKELY(!(b ? try_put_literal("true") : try_put_literal("false"))))
+        {
+            dump_boolean_after_flush(b);
+        }
+    }
+
+    JSON_HEDLEY_NEVER_INLINE void dump_boolean_after_flush(const bool b)
+    {
+        if (b)
+        {
+            put_literal("true");
+        }
+        else
+        {
+            put_literal("false");
+        }
+    }
+
+    JSON_HEDLEY_NEVER_INLINE void dump_null_value()
+    {
+        if (JSON_HEDLEY_UNLIKELY(!try_put_literal("null")))
+        {
+            dump_null_after_flush();
+        }
+    }
+
+    JSON_HEDLEY_NEVER_INLINE void dump_null_after_flush()
+    {
+        put_literal("null");
+    }
+
+    JSON_HEDLEY_NEVER_INLINE void dump_discarded_value()
+    {
+        put_literal("<discarded>");
     }
 
     /// @brief write the string @a s in quotes; kept out of line, so that the
@@ -651,12 +702,7 @@ class serializer
 
             if (!binary.empty())
             {
-                for (auto i = binary.cbegin(); i != binary.cend() - 1; ++i)
-                {
-                    dump_byte(*i);
-                    put_literal(", ");
-                }
-                dump_byte(binary.back());
+                dump_bytes(binary, ", ", is_plain_byte<typename std::decay<decltype(binary.back())>::type> {});
             }
 
             put_literal_indent("],\n", new_indent);
@@ -679,12 +725,7 @@ class serializer
 
             if (!binary.empty())
             {
-                for (auto i = binary.cbegin(); i != binary.cend() - 1; ++i)
-                {
-                    dump_byte(*i);
-                    put_char(',');
-                }
-                dump_byte(binary.back());
+                dump_bytes(binary, ",", is_plain_byte<typename std::decay<decltype(binary.back())>::type> {});
             }
 
             put_literal("],\"subtype\":");
@@ -947,7 +988,7 @@ class serializer
                     // has no asserts and no write-through branch, which
                     // matters on the hot path
                     const auto& escape = ascii_escapes()[data[i]];
-                    if (JSON_HEDLEY_UNLIKELY(write_buffer.size() - write_buffer_pos < escape.size()))
+                    if (JSON_HEDLEY_UNLIKELY(write_buffer_pos + escape.size() > write_buffer.size()))
                     {
                         flush();
                     }
@@ -1192,11 +1233,25 @@ class serializer
     */
     void put_char(char c)
     {
-        if (JSON_HEDLEY_UNLIKELY(write_buffer_pos == write_buffer.size()))
+        if (JSON_HEDLEY_UNLIKELY(write_buffer_pos >= write_buffer.size()))
         {
             flush();
         }
         write_buffer[write_buffer_pos++] = c;
+    }
+
+    /*!
+    @brief append the comma after an element that dump_element() has just written
+
+    Every element ends within write_buffer.size(), and the buffer has one more
+    byte, so the room need not be tested. What is written next (an element or a
+    key) must test for room with an addition, not by comparing for equality or
+    with a subtraction, as the position may be one behind size().
+    */
+    void put_separator()
+    {
+        JSON_ASSERT(write_buffer_pos <= write_buffer.size());
+        write_buffer.data()[write_buffer_pos++] = ',';
     }
 
     /*!
@@ -1521,7 +1576,7 @@ class serializer
             }
 
             // at most two escapes of six bytes each
-            if (JSON_HEDLEY_UNLIKELY(write_buffer.size() - write_buffer_pos < 12))
+            if (JSON_HEDLEY_UNLIKELY(write_buffer_pos + 12 > write_buffer.size()))
             {
                 flush();
             }
@@ -1593,12 +1648,58 @@ class serializer
         return false;
     }
 
+    template<typename ByteType>
+    using is_plain_byte = conjunction<std::is_unsigned<ByteType>, std::integral_constant<bool, sizeof(ByteType) == 1>, negation<std::is_same<ByteType, bool>>>;
+
+    /*!
+    @brief dump the bytes of a binary value that is not empty, with @a separator between them
+
+    The write position and the end of the loop are local variables here: they
+    would be loaded again for every byte otherwise (and the position stored),
+    since a write to the buffer could change them for all the compiler knows.
+    */
+    template<typename Binary, std::size_t N>
+    void dump_bytes(const Binary& binary, const char (&separator)[N], std::true_type /*is_plain_byte*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        constexpr std::size_t separator_length = N - 1;
+        std::size_t pos = write_buffer_pos;
+        const auto last = binary.cend() - 1;
+        for (auto i = binary.cbegin(); i != last; ++i)
+        {
+            const auto& text = byte_texts()[static_cast<std::size_t>(*i)]; // (see dump_byte())
+            if (JSON_HEDLEY_UNLIKELY(pos + text.size() + separator_length > write_buffer.size()))
+            {
+                write_buffer_pos = pos;
+                flush();
+                pos = write_buffer_pos;
+            }
+            std::memcpy(write_buffer.data() + pos, text.data(), text.size());
+            pos += static_cast<std::size_t>(text[3]);
+            std::memcpy(write_buffer.data() + pos, separator, separator_length);
+            pos += separator_length;
+        }
+        write_buffer_pos = pos;
+        dump_byte(binary.back());
+    }
+
+    template<typename Binary, std::size_t N>
+    void dump_bytes(const Binary& binary, const char (&separator)[N], std::false_type /*is_plain_byte*/) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        const auto last = binary.cend() - 1;
+        for (auto i = binary.cbegin(); i != last; ++i)
+        {
+            dump_byte(*i);
+            put_literal(separator);
+        }
+        dump_byte(binary.back());
+    }
+
     /*!
     @brief write the decimal representation of the byte @a value
 
     A binary value's bytes are always in [0, 255], so writing one needs neither
     the digit counting nor the 64-bit arithmetic that @ref dump_integer does for
-    an arbitrary number, and the three digits it takes at most are written
+    an arbitrary number: the digits are copied from a table (@ref byte_texts)
     straight into the write buffer.
 
     Any byte type that is not a plain unsigned byte is converted to its
@@ -1609,9 +1710,7 @@ class serializer
     template<typename ByteType>
     void dump_byte(const ByteType value)
     {
-        dump_byte(value, std::integral_constant < bool,
-                  std::is_unsigned<ByteType>::value && sizeof(ByteType) == 1
-                  && !std::is_same<ByteType, bool>::value > {});
+        dump_byte(value, is_plain_byte<ByteType> {});
     }
 
     template<typename ByteType>
@@ -1623,32 +1722,14 @@ class serializer
     template<typename ByteType>
     void dump_byte(const ByteType value, std::true_type /*is_plain_byte*/)
     {
-        if (JSON_HEDLEY_UNLIKELY(write_buffer_pos + 3 > write_buffer.size()))
+        // (the entry's last byte is its length: stored, but not kept)
+        const auto& text = byte_texts()[static_cast<std::size_t>(value)];
+        if (JSON_HEDLEY_UNLIKELY(write_buffer_pos + text.size() > write_buffer.size()))
         {
             flush();
         }
-
-        const auto byte = static_cast<unsigned>(value);
-        // Accumulate the offset in a local and store it back once. Writing
-        // through write_buffer[] is a char write, which may alias any object,
-        // so with the member updated in place the compiler has to reload and
-        // store it around every digit - measured 2.4x slower on a dump of a
-        // multi-megabyte binary value.
-        std::size_t pos = write_buffer_pos;
-
-        if (byte >= 100)
-        {
-            write_buffer[pos++] = static_cast<char>('0' + (byte / 100));
-            write_buffer[pos++] = static_cast<char>('0' + ((byte / 10) % 10));
-        }
-        else if (byte >= 10)
-        {
-            write_buffer[pos++] = static_cast<char>('0' + (byte / 10));
-        }
-
-        write_buffer[pos++] = static_cast<char>('0' + (byte % 10));
-
-        write_buffer_pos = pos;
+        std::memcpy(write_buffer.data() + write_buffer_pos, text.data(), text.size());
+        write_buffer_pos += static_cast<std::size_t>(text[3]);
     }
 
     /*!
@@ -1700,12 +1781,13 @@ class serializer
                    std::is_same<NumberType, number_unsigned_t>::value ||
                    std::is_same<NumberType, number_integer_t>::value,
                    int > = 0 >
-    void dump_integer(NumberType x)
+    JSON_HEDLEY_ALWAYS_INLINE void dump_integer(NumberType x)
     {
-        // special case for "0"
-        if (x == 0)
+        // a single digit needs no conversion ("0" has to be handled here: see
+        // write_digits_at())
+        if (!is_negative_number(x) && x <= 9)
         {
-            put_char('0');
+            put_char(static_cast<char>('0' + static_cast<number_magnitude_t>(x)));
             return;
         }
 
@@ -1965,7 +2047,18 @@ class serializer
     /// buffer collecting output before it is flushed to the output adapter, so
     /// that the many small structural writes become few bulk writes
     static constexpr std::size_t write_buffer_size = 1024;
-    uninitialized_buffer<write_buffer_size> write_buffer;
+    /// one byte more than size() tells: see @ref put_separator
+    static constexpr std::size_t write_buffer_capacity = write_buffer_size + 1;
+    struct output_buffer : uninitialized_buffer<write_buffer_capacity>
+    {
+        output_buffer() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): defaulted, write_buffer() would write zeros
+
+        static constexpr std::size_t size() noexcept
+        {
+            return write_buffer_size;
+        }
+    };
+    output_buffer write_buffer;
     /// number of valid bytes currently held in @ref write_buffer
     std::size_t write_buffer_pos = 0;
 };
