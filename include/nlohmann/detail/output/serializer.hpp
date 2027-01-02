@@ -29,6 +29,7 @@
 #include <nlohmann/detail/meta/cpp_future.hpp>
 #include <nlohmann/detail/output/error_handler.hpp>
 #include <nlohmann/detail/output/output_adapters.hpp>
+#include <nlohmann/detail/output/text_at.hpp>
 #include <nlohmann/detail/recursion_depth_limit.hpp>
 #include <nlohmann/detail/string_concat.hpp>
 #include <nlohmann/detail/string_utils.hpp>
@@ -600,13 +601,8 @@ class serializer
             char* const d = write_buffer.data() + write_buffer_pos;
             const char* const p = s.data();
             d[0] = '"';
-            std::size_t k = 0;
-            while (k + 16 <= n && copy_plain_block(d + 1 + k, p + k))
-            {
-                k += 16;
-            }
-            // all blocks were plain: the last 16 bytes overlap the last block
-            if (k + 16 > n && copy_plain_block(d + 1 + n - 16, p + n - 16))
+            const std::size_t k = copy_plain_prefix(d + 1, p, n);
+            if (k == n)
             {
                 d[1 + n] = '"';
                 write_buffer_pos += n + 2;
@@ -747,42 +743,15 @@ class serializer
     // put_short_quoted() assembles words from little-endian loads
 #if JSON_LITTLE_ENDIAN_TARGET
     /// the longest string put_short_quoted() takes
-    static constexpr std::size_t short_string_max = JSON_SCAN_VECTOR ? 32 : 16;
-
-    /// the high bit of every byte of @a v that is not printable ASCII or is a
-    /// quote, a backslash, or DEL (zero if the bytes can be copied as they are)
-    static std::uint64_t swar_not_plain(const std::uint64_t v) noexcept
-    {
-        constexpr std::uint64_t ones = 0x0101010101010101ull;
-        const std::uint64_t q = v ^ 0x2222222222222222ull; // '"'
-        const std::uint64_t b = v ^ 0x5C5C5C5C5C5C5C5Cull; // '\\'
-        // (see swar_string_special(): the bytes from 0x80 are flagged anyway)
-        return ((q - ones) | (b - ones) | (v - 0x2020202020202020ull) | v | (v + ones)) & 0x8080808080808080ull;
-    }
-
-    template<typename WordType>
-    static WordType load_word(const char* p) noexcept
-    {
-        WordType w;
-        std::memcpy(&w, p, sizeof(w));
-        return w;
-    }
-
-    template<typename WordType>
-    static void store_word(char* p, const WordType w) noexcept
-    {
-        std::memcpy(p, &w, sizeof(w));
-    }
+    static constexpr std::size_t short_string_max = plain_short_max;
 
     /*!
     @brief write `"`, @a s and @a tail if @a s is short and needs no escaping
 
     A string of up to 16 (32 with vector instructions) printable ASCII
-    characters (no quote, backslash, or DEL) is read with two overlapping loads
-    and written with two overlapping stores, instead of scanning it and calling
-    memcpy with a length that is only known at run time. Returns false, having
-    changed nothing, if @a s does not qualify or the write buffer lacks the
-    room.
+    characters (no quote, backslash, or DEL) is copied by copy_plain_short().
+    Returns false, having changed nothing, if @a s does not qualify or the
+    write buffer lacks the room.
     */
     template<std::size_t N>
     bool put_short_quoted(const string_t& s, const char (&tail)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
@@ -793,172 +762,16 @@ class serializer
             return false;
         }
 
-        char* d = write_buffer.data() + write_buffer_pos + 1;
-        const char* const p = s.data();
-
-        if (n >= 8)
+        char* const d = write_buffer.data() + write_buffer_pos + 1;
+        if (!copy_plain_short(d, s.data(), n))
         {
-#if JSON_SCAN_VECTOR
-            if (!(n >= 16 ? copy_plain_vectors(d, p, n) : copy_plain_halves(d, p, n)))
-            {
-                return false;
-            }
-#else
-            const auto a = load_word<std::uint64_t>(p);
-            const auto b = load_word<std::uint64_t>(p + n - 8);
-            if ((swar_not_plain(a) | swar_not_plain(b)) != 0)
-            {
-                return false;
-            }
-            store_word(d, a);
-            store_word(d + n - 8, b);
-#endif
+            return false;
         }
-        else if (n >= 4)
-        {
-            const auto a = load_word<std::uint32_t>(p);
-            const auto b = load_word<std::uint32_t>(p + n - 4);
-            // the bytes above the string are filled with a plain character
-            const std::uint64_t w = a | (static_cast<std::uint64_t>(b) << (8 * (n - 4)))
-                                    | (0x4141414141414141ull << (8 * n));
-            if (swar_not_plain(w) != 0)
-            {
-                return false;
-            }
-            store_word(d, a);
-            store_word(d + n - 4, b);
-        }
-        else if (n >= 2)
-        {
-            const auto a = load_word<std::uint16_t>(p);
-            const auto b = load_word<std::uint16_t>(p + n - 2);
-            const std::uint64_t w = a | (static_cast<std::uint64_t>(b) << (8 * (n - 2)))
-                                    | (0x4141414141414141ull << (8 * n));
-            if (swar_not_plain(w) != 0)
-            {
-                return false;
-            }
-            store_word(d, a);
-            store_word(d + n - 2, b);
-        }
-        else if (n == 1)
-        {
-            const std::uint64_t w = static_cast<std::uint64_t>(static_cast<unsigned char>(p[0])) | (0x4141414141414141ull << 8u);
-            if (swar_not_plain(w) != 0)
-            {
-                return false;
-            }
-            *d = p[0];
-        }
-
         d[-1] = '"';
         std::memcpy(d + n, tail, N - 1);
         write_buffer_pos += n + N;
         return true;
     }
-
-#if JSON_SCAN_VECTOR
-    /// copy the 8 to 15 bytes [@a p, @a p + @a n) to @a d with two overlapping
-    /// words, tested together as one vector, see copy_plain_vectors()
-    static bool copy_plain_halves(char* d, const char* p, const std::size_t n) noexcept
-    {
-#if JSON_SCAN_NEON
-        const uint8x8_t lo = vld1_u8(reinterpret_cast<const std::uint8_t*>(p));
-        const uint8x8_t hi = vld1_u8(reinterpret_cast<const std::uint8_t*>(p + n - 8));
-        const uint8x16_t in = vcombine_u8(lo, hi);
-        // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
-        // non-ASCII bytes (see vector_plain_run())
-        const uint8x16_t special = vorrq_u8(vorrq_u8(vceqq_u8(in, vdupq_n_u8('\\')), vceqq_u8(in, vdupq_n_u8(0x7F))),
-                                            vcltq_s8(vreinterpretq_s8_u8(veorq_u8(in, vdupq_n_u8(2))), vdupq_n_s8(33)));
-        if (vmaxvq_u8(special) != 0)
-        {
-            return false;
-        }
-        vst1_u8(reinterpret_cast<std::uint8_t*>(d), lo);
-        vst1_u8(reinterpret_cast<std::uint8_t*>(d + n - 8), hi);
-#else
-        const __m128i lo = _mm_loadl_epi64(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
-        const __m128i hi = _mm_loadl_epi64(static_cast<const __m128i*>(static_cast<const void*>(p + n - 8))); // NOLINT(bugprone-casting-through-void)
-        const __m128i in = _mm_unpacklo_epi64(lo, hi);
-        const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(in, _mm_set1_epi8('\\')), _mm_cmpeq_epi8(in, _mm_set1_epi8(0x7F))),
-                                             _mm_cmplt_epi8(_mm_xor_si128(in, _mm_set1_epi8(2)), _mm_set1_epi8(33)));
-        if (_mm_movemask_epi8(special) != 0)
-        {
-            return false;
-        }
-        _mm_storel_epi64(static_cast<__m128i*>(static_cast<void*>(d)), lo); // NOLINT(bugprone-casting-through-void)
-        _mm_storel_epi64(static_cast<__m128i*>(static_cast<void*>(d + n - 8)), hi); // NOLINT(bugprone-casting-through-void)
-#endif
-        return true;
-    }
-
-    /// copy the 16 bytes at @a p to @a d; true if none of them is a quote, a
-    /// backslash, a control character, DEL or not ASCII (the bytes are stored
-    /// either way)
-    static bool copy_plain_block(char* d, const char* p) noexcept
-    {
-#if JSON_SCAN_NEON
-        const uint8x16_t a = vld1q_u8(reinterpret_cast<const std::uint8_t*>(p));
-        // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
-        // non-ASCII bytes (see vector_plain_run())
-        const uint8x16_t special = vorrq_u8(vorrq_u8(vceqq_u8(a, vdupq_n_u8('\\')), vceqq_u8(a, vdupq_n_u8(0x7F))),
-                                            vcltq_s8(vreinterpretq_s8_u8(veorq_u8(a, vdupq_n_u8(2))), vdupq_n_s8(33)));
-        vst1q_u8(reinterpret_cast<std::uint8_t*>(d), a);
-        return vmaxvq_u8(special) == 0;
-#else
-        const __m128i a = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
-        // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
-        // non-ASCII bytes (see vector_plain_run())
-        const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(a, _mm_set1_epi8('\\')), _mm_cmpeq_epi8(a, _mm_set1_epi8(0x7F))),
-                                             _mm_cmplt_epi8(_mm_xor_si128(a, _mm_set1_epi8(2)), _mm_set1_epi8(33)));
-        _mm_storeu_si128(static_cast<__m128i*>(static_cast<void*>(d)), a); // NOLINT(bugprone-casting-through-void)
-        return _mm_movemask_epi8(special) == 0;
-#endif
-    }
-
-    /// copy the 16 to 32 bytes [@a p, @a p + @a n) to @a d with two overlapping
-    /// vectors, unless one of them is a quote, a backslash, a control
-    /// character, DEL or not ASCII
-    static bool copy_plain_vectors(char* d, const char* p, const std::size_t n) noexcept
-    {
-#if JSON_SCAN_NEON
-        const uint8x16_t a = vld1q_u8(reinterpret_cast<const std::uint8_t*>(p));
-        const uint8x16_t b = vld1q_u8(reinterpret_cast<const std::uint8_t*>(p + n - 16));
-        // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
-        // non-ASCII bytes (see vector_plain_run())
-        const uint8x16_t flip = vdupq_n_u8(2);
-        const int8x16_t limit = vdupq_n_s8(33);
-        const uint8x16_t special = vorrq_u8(vorrq_u8(vorrq_u8(vceqq_u8(a, vdupq_n_u8('\\')), vceqq_u8(b, vdupq_n_u8('\\'))),
-                                            vorrq_u8(vceqq_u8(a, vdupq_n_u8(0x7F)), vceqq_u8(b, vdupq_n_u8(0x7F)))),
-                                            vorrq_u8(vcltq_s8(vreinterpretq_s8_u8(veorq_u8(a, flip)), limit), vcltq_s8(vreinterpretq_s8_u8(veorq_u8(b, flip)), limit)));
-        if (vmaxvq_u8(special) != 0)
-        {
-            return false;
-        }
-        vst1q_u8(reinterpret_cast<std::uint8_t*>(d), a);
-        vst1q_u8(reinterpret_cast<std::uint8_t*>(d + n - 16), b);
-#else
-        const __m128i a = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
-        const __m128i b = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p + n - 16))); // NOLINT(bugprone-casting-through-void)
-        // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
-        // non-ASCII bytes (see vector_plain_run())
-        const __m128i backslash = _mm_set1_epi8('\\');
-        const __m128i del = _mm_set1_epi8(0x7F);
-        const __m128i flip = _mm_set1_epi8(2);
-        const __m128i limit = _mm_set1_epi8(33);
-        const __m128i special = _mm_or_si128(_mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(a, backslash), _mm_cmpeq_epi8(b, backslash)),
-                                             _mm_or_si128(_mm_cmpeq_epi8(a, del), _mm_cmpeq_epi8(b, del))),
-                                             _mm_or_si128(_mm_cmplt_epi8(_mm_xor_si128(a, flip), limit), _mm_cmplt_epi8(_mm_xor_si128(b, flip), limit)));
-        if (_mm_movemask_epi8(special) != 0)
-        {
-            return false;
-        }
-        _mm_storeu_si128(static_cast<__m128i*>(static_cast<void*>(d)), a); // NOLINT(bugprone-casting-through-void)
-        _mm_storeu_si128(static_cast<__m128i*>(static_cast<void*>(d + n - 16)), b); // NOLINT(bugprone-casting-through-void)
-#endif
-        return true;
-    }
-#endif
 #endif
 
   JSON_PRIVATE_UNLESS_TESTED:
@@ -1667,121 +1480,6 @@ class serializer
     }
 
     /*!
-    @brief the JSON form of each character below 0x60
-
-    Entry c holds the escape sequence of character c - the short form for
-    \\b, \\t, \\n, \\f, \\r, \\" and \\\\, \\u00xx for the other control characters -
-    or c itself if it needs no escaping, padded with zeros to 7 bytes. The last
-    byte is the length of the sequence. The 8 bytes of an entry are copied at
-    once, so writing an escape needs neither a branch nor a byte-wise loop.
-    */
-    static const std::array<std::array<char, 8>, 0x60>& ascii_escapes() noexcept
-    {
-        static const std::array<std::array<char, 8>, 0x60> escapes =
-        {
-            {
-                {{'\\', 'u', '0', '0', '0', '0', 0, 6}}, // 0x00
-                {{'\\', 'u', '0', '0', '0', '1', 0, 6}}, // 0x01
-                {{'\\', 'u', '0', '0', '0', '2', 0, 6}}, // 0x02
-                {{'\\', 'u', '0', '0', '0', '3', 0, 6}}, // 0x03
-                {{'\\', 'u', '0', '0', '0', '4', 0, 6}}, // 0x04
-                {{'\\', 'u', '0', '0', '0', '5', 0, 6}}, // 0x05
-                {{'\\', 'u', '0', '0', '0', '6', 0, 6}}, // 0x06
-                {{'\\', 'u', '0', '0', '0', '7', 0, 6}}, // 0x07
-                {{'\\', 'b', 0, 0, 0, 0, 0, 2}}, // 0x08
-                {{'\\', 't', 0, 0, 0, 0, 0, 2}}, // 0x09
-                {{'\\', 'n', 0, 0, 0, 0, 0, 2}}, // 0x0A
-                {{'\\', 'u', '0', '0', '0', 'b', 0, 6}}, // 0x0B
-                {{'\\', 'f', 0, 0, 0, 0, 0, 2}}, // 0x0C
-                {{'\\', 'r', 0, 0, 0, 0, 0, 2}}, // 0x0D
-                {{'\\', 'u', '0', '0', '0', 'e', 0, 6}}, // 0x0E
-                {{'\\', 'u', '0', '0', '0', 'f', 0, 6}}, // 0x0F
-                {{'\\', 'u', '0', '0', '1', '0', 0, 6}}, // 0x10
-                {{'\\', 'u', '0', '0', '1', '1', 0, 6}}, // 0x11
-                {{'\\', 'u', '0', '0', '1', '2', 0, 6}}, // 0x12
-                {{'\\', 'u', '0', '0', '1', '3', 0, 6}}, // 0x13
-                {{'\\', 'u', '0', '0', '1', '4', 0, 6}}, // 0x14
-                {{'\\', 'u', '0', '0', '1', '5', 0, 6}}, // 0x15
-                {{'\\', 'u', '0', '0', '1', '6', 0, 6}}, // 0x16
-                {{'\\', 'u', '0', '0', '1', '7', 0, 6}}, // 0x17
-                {{'\\', 'u', '0', '0', '1', '8', 0, 6}}, // 0x18
-                {{'\\', 'u', '0', '0', '1', '9', 0, 6}}, // 0x19
-                {{'\\', 'u', '0', '0', '1', 'a', 0, 6}}, // 0x1A
-                {{'\\', 'u', '0', '0', '1', 'b', 0, 6}}, // 0x1B
-                {{'\\', 'u', '0', '0', '1', 'c', 0, 6}}, // 0x1C
-                {{'\\', 'u', '0', '0', '1', 'd', 0, 6}}, // 0x1D
-                {{'\\', 'u', '0', '0', '1', 'e', 0, 6}}, // 0x1E
-                {{'\\', 'u', '0', '0', '1', 'f', 0, 6}}, // 0x1F
-                {{' ', 0, 0, 0, 0, 0, 0, 1}}, // 0x20
-                {{'!', 0, 0, 0, 0, 0, 0, 1}}, // 0x21
-                {{'\\', '"', 0, 0, 0, 0, 0, 2}}, // 0x22
-                {{'#', 0, 0, 0, 0, 0, 0, 1}}, // 0x23
-                {{'$', 0, 0, 0, 0, 0, 0, 1}}, // 0x24
-                {{'%', 0, 0, 0, 0, 0, 0, 1}}, // 0x25
-                {{'&', 0, 0, 0, 0, 0, 0, 1}}, // 0x26
-                {{'\'', 0, 0, 0, 0, 0, 0, 1}}, // 0x27
-                {{'(', 0, 0, 0, 0, 0, 0, 1}}, // 0x28
-                {{')', 0, 0, 0, 0, 0, 0, 1}}, // 0x29
-                {{'*', 0, 0, 0, 0, 0, 0, 1}}, // 0x2A
-                {{'+', 0, 0, 0, 0, 0, 0, 1}}, // 0x2B
-                {{',', 0, 0, 0, 0, 0, 0, 1}}, // 0x2C
-                {{'-', 0, 0, 0, 0, 0, 0, 1}}, // 0x2D
-                {{'.', 0, 0, 0, 0, 0, 0, 1}}, // 0x2E
-                {{'/', 0, 0, 0, 0, 0, 0, 1}}, // 0x2F
-                {{'0', 0, 0, 0, 0, 0, 0, 1}}, // 0x30
-                {{'1', 0, 0, 0, 0, 0, 0, 1}}, // 0x31
-                {{'2', 0, 0, 0, 0, 0, 0, 1}}, // 0x32
-                {{'3', 0, 0, 0, 0, 0, 0, 1}}, // 0x33
-                {{'4', 0, 0, 0, 0, 0, 0, 1}}, // 0x34
-                {{'5', 0, 0, 0, 0, 0, 0, 1}}, // 0x35
-                {{'6', 0, 0, 0, 0, 0, 0, 1}}, // 0x36
-                {{'7', 0, 0, 0, 0, 0, 0, 1}}, // 0x37
-                {{'8', 0, 0, 0, 0, 0, 0, 1}}, // 0x38
-                {{'9', 0, 0, 0, 0, 0, 0, 1}}, // 0x39
-                {{':', 0, 0, 0, 0, 0, 0, 1}}, // 0x3A
-                {{';', 0, 0, 0, 0, 0, 0, 1}}, // 0x3B
-                {{'<', 0, 0, 0, 0, 0, 0, 1}}, // 0x3C
-                {{'=', 0, 0, 0, 0, 0, 0, 1}}, // 0x3D
-                {{'>', 0, 0, 0, 0, 0, 0, 1}}, // 0x3E
-                {{'?', 0, 0, 0, 0, 0, 0, 1}}, // 0x3F
-                {{'@', 0, 0, 0, 0, 0, 0, 1}}, // 0x40
-                {{'A', 0, 0, 0, 0, 0, 0, 1}}, // 0x41
-                {{'B', 0, 0, 0, 0, 0, 0, 1}}, // 0x42
-                {{'C', 0, 0, 0, 0, 0, 0, 1}}, // 0x43
-                {{'D', 0, 0, 0, 0, 0, 0, 1}}, // 0x44
-                {{'E', 0, 0, 0, 0, 0, 0, 1}}, // 0x45
-                {{'F', 0, 0, 0, 0, 0, 0, 1}}, // 0x46
-                {{'G', 0, 0, 0, 0, 0, 0, 1}}, // 0x47
-                {{'H', 0, 0, 0, 0, 0, 0, 1}}, // 0x48
-                {{'I', 0, 0, 0, 0, 0, 0, 1}}, // 0x49
-                {{'J', 0, 0, 0, 0, 0, 0, 1}}, // 0x4A
-                {{'K', 0, 0, 0, 0, 0, 0, 1}}, // 0x4B
-                {{'L', 0, 0, 0, 0, 0, 0, 1}}, // 0x4C
-                {{'M', 0, 0, 0, 0, 0, 0, 1}}, // 0x4D
-                {{'N', 0, 0, 0, 0, 0, 0, 1}}, // 0x4E
-                {{'O', 0, 0, 0, 0, 0, 0, 1}}, // 0x4F
-                {{'P', 0, 0, 0, 0, 0, 0, 1}}, // 0x50
-                {{'Q', 0, 0, 0, 0, 0, 0, 1}}, // 0x51
-                {{'R', 0, 0, 0, 0, 0, 0, 1}}, // 0x52
-                {{'S', 0, 0, 0, 0, 0, 0, 1}}, // 0x53
-                {{'T', 0, 0, 0, 0, 0, 0, 1}}, // 0x54
-                {{'U', 0, 0, 0, 0, 0, 0, 1}}, // 0x55
-                {{'V', 0, 0, 0, 0, 0, 0, 1}}, // 0x56
-                {{'W', 0, 0, 0, 0, 0, 0, 1}}, // 0x57
-                {{'X', 0, 0, 0, 0, 0, 0, 1}}, // 0x58
-                {{'Y', 0, 0, 0, 0, 0, 0, 1}}, // 0x59
-                {{'Z', 0, 0, 0, 0, 0, 0, 1}}, // 0x5A
-                {{'[', 0, 0, 0, 0, 0, 0, 1}}, // 0x5B
-                {{'\\', '\\', 0, 0, 0, 0, 0, 2}}, // 0x5C
-                {{']', 0, 0, 0, 0, 0, 0, 1}}, // 0x5D
-                {{'^', 0, 0, 0, 0, 0, 0, 1}}, // 0x5E
-                {{'_', 0, 0, 0, 0, 0, 0, 1}}, // 0x5F
-            }
-        };
-        return escapes;
-    }
-
-    /*!
     @brief escape the well-formed multi-byte characters at the start of @a data
 
     Writes the "\\uXXXX" escape of each character (two of them for a character
@@ -2034,40 +1732,10 @@ class serializer
             abs_value = static_cast<number_magnitude_t>(x);
         }
 
-        // up to 16 digits: eight at a time (as the digits of floats), written
-        // without leading zeros
-        if (abs_value < 10000000000000000u)
-        {
-            const auto value = static_cast<std::uint64_t>(abs_value); // fits: abs_value < 10^16
-            const std::uint64_t upper = value / 100000000u;
-            const std::uint64_t first = dtoa_impl::eight_digit_bytes(upper != 0 ? upper : value);
-            const auto leading = static_cast<unsigned>(count_leading_zeros(first) / 8); // (first is not 0)
-            char* const p = buffer_ptr + n_chars;
-            dtoa_impl::store_msb_first(p, (first << (8 * leading)) + 0x3030303030303030u);
-            n_chars += 8 - leading;
-            if (upper != 0)
-            {
-                dtoa_impl::store_msb_first(p + 8 - leading, dtoa_impl::eight_digit_bytes(value - (upper * 100000000u)) + 0x3030303030303030u);
-                n_chars += 8;
-            }
-            write_buffer_pos += n_chars;
-            return;
-        }
-
-        // 17 to 20 digits: the first one to four, then twice eight
+        // up to 20 digits (all of a 64-bit magnitude): see write_digits_at()
         if (magnitude_fits_64_bits(abs_value, std::integral_constant<bool, magnitude_has_at_most_64_bits>()))
         {
-            const auto value = static_cast<std::uint64_t>(abs_value);
-            const std::uint64_t top = value / 10000000000000000u; // 1 to 1844
-            const std::uint64_t low16 = value - (top * 10000000000000000u);
-            const std::uint64_t middle = low16 / 100000000u;
-            const std::uint64_t first = dtoa_impl::eight_digit_bytes(top);
-            const auto leading = static_cast<unsigned>(count_leading_zeros(first) / 8); // (first is not 0)
-            char* const p = buffer_ptr + n_chars;
-            dtoa_impl::store_msb_first(p, (first << (8 * leading)) + 0x3030303030303030u);
-            dtoa_impl::store_msb_first(p + 8 - leading, dtoa_impl::eight_digit_bytes(middle) + 0x3030303030303030u);
-            dtoa_impl::store_msb_first(p + 16 - leading, dtoa_impl::eight_digit_bytes(low16 - (middle * 100000000u)) + 0x3030303030303030u);
-            write_buffer_pos += n_chars + 24 - leading;
+            write_buffer_pos += n_chars + write_digits_at(buffer_ptr + n_chars, static_cast<std::uint64_t>(abs_value));
             return;
         }
 
