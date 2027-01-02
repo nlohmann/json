@@ -805,7 +805,7 @@ namespace
 // a string type with only what the adapter of dump() needs, and no reserve()
 struct appending_string
 {
-    std::string str;
+    std::string str{}; // NOLINT(readability-redundant-member-init)
 
     std::size_t size() const noexcept
     {
@@ -849,11 +849,47 @@ TEST_CASE("output adapters")
         CHECK(as_string == "ef");
     }
 
+    SECTION("the adapter of dump() reserves in steps after the first write")
+    {
+        struct recording_string : appending_string
+        {
+            void reserve(std::size_t n)
+            {
+                requested = n;
+            }
+
+            std::size_t requested = 0;
+        };
+        recording_string result;
+        nlohmann::detail::output_dump_string_adapter<char, recording_string> adapter(result);
+        const std::string block(1048576, 'x');
+        adapter.write_characters(block.data(), 512);
+        CHECK(result.requested == 0);
+        adapter.write_characters(block.data(), 512);
+        REQUIRE(result.requested == 4096);
+        for (const std::size_t step :
+                {
+                    16384u, 65536u, 1048576u, 4194304u, 16777216u, 67108864u
+                })
+        {
+            result.str.resize(result.requested);
+            adapter.write_characters(block.data(), 512);
+            REQUIRE(result.requested == step);
+        }
+
+        // A long string can skip several steps and still leave room for the closing quote.
+        recording_string large;
+        nlohmann::detail::output_dump_string_adapter<char, recording_string> other(large);
+        other.write_character('"');
+        other.write_characters(block.data(), block.size());
+        CHECK(large.requested == 4194304);
+    }
+
     SECTION("the adapter of dump() with a string type without reserve()")
     {
         // dump() reserves capacity for big outputs only if the string type
         // has reserve(); without it, the adapter just appends
-        appending_string as_string {std::string()};
+        appending_string as_string;
         nlohmann::detail::output_dump_string_adapter<char, appending_string> dump_adapter(as_string);
         dump_adapter.write_character('g');
         const std::string block(600, 'h');

@@ -406,12 +406,13 @@ class output_string_adapter : public output_adapter_protocol<CharType>
 
 A string that grows by appending reallocates and copies its contents each time
 it doubles, and with glibc every new big block is fresh memory that faults in
-page by page. Once a single write of at least 512 characters arrives (a full
-flush of the serializer's buffer or a long string, so the output is at least
-that big), this adapter reserves 1 MiB, and four times as much whenever that is
-not enough, until 64 MiB; beyond that the string grows by itself. Smaller
-outputs never reserve. The capacity is tracked here, as StringType::capacity()
-is not required; a StringType without reserve() just appends.
+page by page. The first write often holds the entire result, so append it
+without reserving extra space. For later writes of at least 512 characters,
+reserve in steps of 4, 16 and 64 KiB, then 1, 4, 16 and 64 MiB. Skipping
+256 KiB saves a copy on the way to a large result. Round up even for a
+single long write so that the next append need not copy it. Track the last
+request here because StringType need not provide capacity(). A StringType
+without reserve() just appends.
 */
 template<typename CharType, typename StringType>
 class output_dump_string_adapter : public output_adapter_protocol<CharType>
@@ -428,7 +429,7 @@ class output_dump_string_adapter : public output_adapter_protocol<CharType>
 
     void write_characters(const CharType* s, std::size_t length) override
     {
-        if (JSON_HEDLEY_UNLIKELY(length >= 512))
+        if (JSON_HEDLEY_UNLIKELY(length >= 512 && str.size() != 0))
         {
             grow(str.size() + length);
         }
@@ -438,11 +439,15 @@ class output_dump_string_adapter : public output_adapter_protocol<CharType>
   private:
     void grow(const std::size_t needed)
     {
-        const std::size_t first_reserve = 1048576; // 1 MiB
-        const std::size_t last_reserve = 64 * first_reserve;
+        const std::size_t first_reserve = 4096; // 4 KiB
+        const std::size_t last_reserve = 67108864; // 64 MiB
         if (needed > reserved && reserved < last_reserve)
         {
-            const std::size_t next = reserved == 0 ? first_reserve : reserved * 4;
+            std::size_t next = first_reserve;
+            while (next < needed && next < last_reserve)
+            {
+                next *= (next == 65536 ? 16 : 4); // skip 256 KiB
+            }
             reserved = (std::max)(needed, next);
             reserve_string(str, reserved, priority_tag<1> {});
         }

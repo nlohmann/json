@@ -1760,9 +1760,7 @@ TEST_CASE("runs of multi-byte characters are escaped like the reference under en
 
 TEST_CASE("dump() of outputs around the sizes where the result reserves capacity")
 {
-    // the result reserves 1 MiB from the first write of at least 512
-    // characters, and four times as much whenever that is not enough; the
-    // output must not depend on it
+    // the output must not depend on the steps in which the result grows
     const std::size_t mib = 1048576;
     for (const std::size_t length :
             {
