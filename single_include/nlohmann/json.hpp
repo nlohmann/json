@@ -44123,10 +44123,14 @@ public:
     stack instead - but it is a way to fail that the operators did not have.
     With @a IgnoreObjectOrder, the caller is not noexcept and an allocation
     failure propagates as std::bad_alloc.
+
+    If @a skipped is not 0, @a lhs and @a rhs are arrays with more than that many
+    elements, and their first @a skipped ones do not decide the comparison.
     */
     template<bool Ordered, bool IgnoreObjectOrder = false>
     static compare_result compare_iteratively(const_reference lhs, const_reference rhs,
-        const bool unordered_compares_equal) noexcept(!IgnoreObjectOrder)
+        const bool unordered_compares_equal,
+        const difference_type skipped = 0) noexcept(!IgnoreObjectOrder)
     {
         static_assert(!IgnoreObjectOrder || !Ordered, "ignoring object order is only defined for equality");
 
@@ -44146,9 +44150,29 @@ public:
                      empty_object_order_index>::type rhs_sorted{};
         };
 
-        std::vector<frame> stack;
+        // the first levels are kept here, so that comparing values that are not
+        // nested deeply allocates nothing; the others go to a vector (no {}: it
+        // is not needed, and nvc++ 25.5 crashes on it in C++17 and later)
+        std::array<frame, 4> first_frames;
+        std::vector<frame> deep_frames;
+        std::size_t depth = 0;
         const basic_json* left = &lhs;
         const basic_json* right = &rhs;
+
+        if (skipped != 0)
+        {
+            // continue as if the loop below had just reached these elements
+            frame& first = first_frames[0];
+            first.lhs_value = left;
+            first.rhs_value = right;
+            first.lhs_array_it = std::next(left->m_data.m_value.array->cbegin(), skipped);
+            first.rhs_array_it = std::next(right->m_data.m_value.array->cbegin(), skipped);
+            left = &(*first.lhs_array_it);
+            right = &(*first.rhs_array_it);
+            ++first.lhs_array_it;
+            ++first.rhs_array_it;
+            depth = 1;
+        }
 
         for (;;)
         {
@@ -44157,8 +44181,13 @@ public:
             if (type == right->m_data.m_type && (type == value_t::array || type == value_t::object))
             {
                 // descend: the elements decide, and are compared further down
-                stack.emplace_back();
-                frame& pushed = stack.back();
+                if (depth >= first_frames.size())
+                {
+                    deep_frames.emplace_back();
+                }
+                frame& pushed = depth < first_frames.size() ? first_frames[depth] : deep_frames.back();
+                ++depth;
+                pushed.rhs_sorted = decltype(pushed.rhs_sorted)(); // the frame may have been used before
                 pushed.lhs_value = left;
                 pushed.rhs_value = right;
 
@@ -44194,13 +44223,30 @@ public:
             // next pair of elements from the innermost one that is not
             for (;;)
             {
-                if (stack.empty())
+                if (depth == 0)
                 {
                     return compare_result::equal;
                 }
 
-                frame& current = stack.back();
+                frame& current = depth <= first_frames.size() ? first_frames[depth - 1] : deep_frames.back();
                 const bool is_object = current.lhs_value->m_data.m_type == value_t::object;
+
+                if (!is_object)
+                {
+                    // compare elements that are not containers right here
+                    const auto lhs_end = current.lhs_value->m_data.m_value.array->cend();
+                    const auto rhs_end = current.rhs_value->m_data.m_value.array->cend();
+                    for (; current.lhs_array_it != lhs_end && current.rhs_array_it != rhs_end && !current.lhs_array_it->is_structured();
+                            ++current.lhs_array_it, ++current.rhs_array_it)
+                    {
+                        const compare_result result = compare_leaves<Ordered>(*current.lhs_array_it, *current.rhs_array_it);
+                        if (result != compare_result::equal &&
+                                !(unordered_compares_equal && result == compare_result::unordered))
+                        {
+                            return result;
+                        }
+                    }
+                }
 
                 const bool lhs_done = is_object
                                       ? current.lhs_object_it == current.lhs_value->m_data.m_value.object->cend()
@@ -44218,7 +44264,11 @@ public:
                         return lhs_done ? compare_result::less : compare_result::greater;
                     }
 
-                    stack.pop_back();
+                    if (depth > first_frames.size())
+                    {
+                        deep_frames.pop_back();
+                    }
+                    --depth;
                     continue;
                 }
 
@@ -47626,6 +47676,94 @@ public:
                                 to_partial_ordering(compare_iteratively<true>(lhs, rhs, false)), true)
     }
 #else
+    /// @brief order two values or two strings: negative, zero, or positive; zero
+    ///        also if they cannot be ordered (NaN)
+    template<typename T>
+    static int order_values(const T& lhs, const T& rhs) noexcept
+    {
+        const bool less = lhs < rhs;
+        return less ? -1 : static_cast<int>(rhs < lhs);
+    }
+
+    static int order_values(const std::string& lhs, const std::string& rhs) noexcept
+    {
+        return lhs.compare(rhs);
+    }
+
+    /// @brief order two array elements that are not both containers
+    /// @return as order_values(); values that cannot be ordered count as equal,
+    ///         as they do for std::lexicographical_compare
+    JSON_HEDLEY_ALWAYS_INLINE
+    static int order_elements(const_reference lhs, const_reference rhs) noexcept
+    {
+        if (lhs.m_data.m_type == rhs.m_data.m_type)
+        {
+            switch (lhs.m_data.m_type)
+            {
+                case value_t::null:
+                    return 0;
+                case value_t::boolean:
+                    return order_values(lhs.m_data.m_value.boolean, rhs.m_data.m_value.boolean);
+                case value_t::number_integer:
+                    return order_values(lhs.m_data.m_value.number_integer, rhs.m_data.m_value.number_integer);
+                case value_t::number_unsigned:
+                    return order_values(lhs.m_data.m_value.number_unsigned, rhs.m_data.m_value.number_unsigned);
+                case value_t::number_float:
+                    return order_values(lhs.m_data.m_value.number_float, rhs.m_data.m_value.number_float);
+                case value_t::string:
+                    return order_values(*lhs.m_data.m_value.string, *rhs.m_data.m_value.string);
+                case value_t::object:
+                case value_t::array:
+                case value_t::binary:
+                case value_t::discarded:
+                default:
+                    break;
+            }
+        }
+
+        const compare_result result = compare_leaves<true>(lhs, rhs);
+        return result == compare_result::less ? -1 : static_cast<int>(result == compare_result::greater);
+    }
+
+    /// @brief whether the array or object @a lhs is less than @a rhs, which has
+    ///        the same type
+    /// Arrays are compared here up to the first element that is a container:
+    /// most arrays that are compared or sorted have none.
+    static bool less_containers(const_reference lhs, const_reference rhs) noexcept
+    {
+        difference_type skipped = 0;
+        if (lhs.m_data.m_type == value_t::array)
+        {
+            const array_t& a = *lhs.m_data.m_value.array;
+            const array_t& b = *rhs.m_data.m_value.array;
+            const auto end_a = a.cend();
+            const auto end_b = b.cend();
+            auto it_a = a.cbegin();
+            auto it_b = b.cbegin();
+            for (;; ++it_a, ++it_b, ++skipped)
+            {
+                if (it_b == end_b)
+                {
+                    return false;
+                }
+                if (it_a == end_a)
+                {
+                    return true;
+                }
+                if (it_a->is_structured())
+                {
+                    break;
+                }
+                const int order = order_elements(*it_a, *it_b);
+                if (order != 0)
+                {
+                    return order < 0;
+                }
+            }
+        }
+        return compare_iteratively<true>(lhs, rhs, true, skipped) == compare_result::less;
+    }
+
     JSON_HEDLEY_NEVER_INLINE
     static bool less_general(const_reference lhs, const_reference rhs) noexcept
     {
@@ -47633,19 +47771,28 @@ public:
         // we compare types. Note we have to call the operator explicitly,
         // because MSVC has problems otherwise.
         JSON_IMPLEMENT_OPERATOR( <, false, operator<(lhs_type, rhs_type),
-                                 compare_iteratively<true>(lhs, rhs, true) == compare_result::less, false)
+                                 less_containers(lhs, rhs), false)
     }
 #endif
 
+    // the results of equal_leaf(); the negative ones mean that the values were not
+    // compared
+    static constexpr int leaf_containers = -2;  ///< two objects or two arrays, see equal_containers()
+    static constexpr int leaf_unhandled = -1;   ///< different types or not handled, see equal_general()
+    static constexpr int leaf_unequal = 0;      ///< two leaves that are not equal
+    static constexpr int leaf_equal = 1;        ///< two leaves that are equal
+
     /// @brief compare two leaves of the same type inside equal_structured()
-    /// @return 1 if they are equal, 0 if they are not, and -1 if the values are
-    ///         of different types or are not handled here, which this leaves to
-    ///         equal_structured()
+    /// @tparam Containers  the result for two objects or two arrays:
+    ///                     leaf_containers, or leaf_unhandled if the caller does
+    ///                     not tell them apart from other unhandled values
+    /// @return leaf_equal, leaf_unequal, leaf_unhandled, or @a Containers
     /// @note Unlike JSON_IMPLEMENT_SCALAR_FAST, this also compares strings:
     ///       they are the most common leaves in a document, so comparing them
     ///       inline pays off in the container walk, while the operators keep
     ///       their inlined code at each call site small. Binary values are
     ///       rare and left to equal_general().
+    template<int Containers>
     JSON_HEDLEY_ALWAYS_INLINE
     static int equal_leaf(const_reference lhs, const_reference rhs) noexcept // LCOV_EXCL_LINE
     {
@@ -47658,7 +47805,7 @@ public:
             switch (lhs.m_data.m_type)
             {
                 case value_t::null:
-                    return 1;
+                    return leaf_equal;
                 case value_t::boolean:
                     return lhs.m_data.m_value.boolean == rhs.m_data.m_value.boolean;
                 case value_t::number_integer:
@@ -47671,6 +47818,7 @@ public:
                     return *lhs.m_data.m_value.string == *rhs.m_data.m_value.string;
                 case value_t::object:
                 case value_t::array:
+                    return Containers;
                 case value_t::binary:
                 case value_t::discarded:
                 default:
@@ -47680,20 +47828,22 @@ public:
 #ifdef __GNUC__
         JSON_HEDLEY_DIAGNOSTIC_POP
 #endif
-        return -1;
+        return leaf_unhandled;
     }
 
     /// @brief compare for equality, walking objects and arrays here instead of
     ///        in their containers so that the depth is a parameter and needs no
     ///        thread-local count
     template<bool IgnoreObjectOrder = false>
+    JSON_HEDLEY_ALWAYS_INLINE
     static bool equal_bounded(const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
     {
-        const int leaf = equal_leaf(lhs, rhs);
-        return leaf < 0 ? equal_structured<IgnoreObjectOrder>(lhs, rhs, depth) : leaf != 0;
+        const int leaf = equal_leaf<leaf_unhandled>(lhs, rhs);
+        return leaf < leaf_unequal ? equal_structured<IgnoreObjectOrder>(lhs, rhs, depth) : leaf != leaf_unequal;
     }
 
     template<bool IgnoreObjectOrder>
+    JSON_HEDLEY_NEVER_INLINE
     static bool equal_structured(const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
     {
         const auto type = lhs.m_data.m_type;
@@ -47701,30 +47851,53 @@ public:
         {
             return equal_general<IgnoreObjectOrder>(lhs, rhs);
         }
+        return equal_containers<IgnoreObjectOrder>(lhs, rhs, depth);
+    }
 
+    /// @brief compare two values for which equal_leaf() returned @a leaf,
+    ///        which is leaf_containers or leaf_unhandled
+    template<bool IgnoreObjectOrder>
+    JSON_HEDLEY_ALWAYS_INLINE
+    static bool equal_rest(const int leaf, const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
+    {
+        return JSON_HEDLEY_LIKELY(leaf == leaf_containers) ? equal_containers<IgnoreObjectOrder>(lhs, rhs, depth) : equal_general<IgnoreObjectOrder>(lhs, rhs);
+    }
+
+    /// @brief compare the elements of two arrays for equality
+    template<bool IgnoreObjectOrder>
+    JSON_HEDLEY_NEVER_INLINE
+    static bool equal_arrays(const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
+    {
+        const auto& a = *lhs.m_data.m_value.array;
+        const auto& b = *rhs.m_data.m_value.array;
+        if (a.size() != b.size())
+        {
+            return false;
+        }
+        auto it_b = b.cbegin();
+        const auto end = a.cend();
+        for (auto it_a = a.cbegin(); it_a != end; ++it_a, ++it_b)
+        {
+            if (!equal_bounded<IgnoreObjectOrder>(*it_a, *it_b, depth + 1))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// @brief compare two objects or two arrays
+    template<bool IgnoreObjectOrder>
+    static bool equal_containers(const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
+    {
         if (JSON_HEDLEY_UNLIKELY(depth >= detail::recursion_depth_limit()))
         {
             return compare_iteratively<false, IgnoreObjectOrder>(lhs, rhs, false) == compare_result::equal;
         }
 
-        if (type == value_t::array)
+        if (lhs.m_data.m_type == value_t::array)
         {
-            const auto& a = *lhs.m_data.m_value.array;
-            const auto& b = *rhs.m_data.m_value.array;
-            if (a.size() != b.size())
-            {
-                return false;
-            }
-            auto it_b = b.cbegin();
-            for (auto it_a = a.cbegin(); it_a != a.cend(); ++it_a, ++it_b)
-            {
-                const int leaf = equal_leaf(*it_a, *it_b);
-                if (leaf < 0 ? !equal_structured<IgnoreObjectOrder>(*it_a, *it_b, depth + 1) : leaf == 0)
-                {
-                    return false;
-                }
-            }
-            return true;
+            return equal_arrays<IgnoreObjectOrder>(lhs, rhs, depth);
         }
 
         return equal_object_members<IgnoreObjectOrder>(lhs, rhs, depth);
@@ -47756,8 +47929,8 @@ public:
             {
                 return false;
             }
-            const int leaf = equal_leaf(it_a->second, it_b->second);
-            if (leaf < 0 ? !equal_structured<false>(it_a->second, it_b->second, depth + 1) : leaf == 0)
+            const int leaf = equal_leaf<leaf_unhandled>(it_a->second, it_b->second);
+            if (leaf < leaf_unequal ? !equal_structured<false>(it_a->second, it_b->second, depth + 1) : leaf == leaf_unequal)
             {
                 return false;
             }
@@ -47782,8 +47955,8 @@ public:
         auto it_a = a.cbegin();
         for (; it_a != a.cend() && it_a->first == it_b->first; ++it_a, ++it_b)
         {
-            const int leaf = equal_leaf(it_a->second, it_b->second);
-            if (leaf < 0 ? !equal_structured<true>(it_a->second, it_b->second, depth + 1) : leaf == 0)
+            const int leaf = equal_leaf<leaf_containers>(it_a->second, it_b->second);
+            if (leaf < leaf_unequal ? !equal_rest<true>(leaf, it_a->second, it_b->second, depth + 1) : leaf == leaf_unequal)
             {
                 return false;
             }
@@ -47804,8 +47977,8 @@ public:
             {
                 return false;
             }
-            const int leaf = equal_leaf(it_a->second, *found);
-            if (leaf < 0 ? !equal_structured<true>(it_a->second, *found, depth + 1) : leaf == 0)
+            const int leaf = equal_leaf<leaf_containers>(it_a->second, *found);
+            if (leaf < leaf_unequal ? !equal_rest<true>(leaf, it_a->second, *found, depth + 1) : leaf == leaf_unequal)
             {
                 return false;
             }

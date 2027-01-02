@@ -1065,6 +1065,163 @@ TEST_CASE("equality of an object whose comparator treats different keys as equiv
     }
 }
 
+namespace
+{
+/// whether two values are equal, with a comparison of the elements of the
+/// containers that is written recursively
+template<typename BasicJsonType>
+bool reference_equal(const BasicJsonType& lhs, const BasicJsonType& rhs, const bool ignore_order)
+{
+    if (lhs.is_array() && rhs.is_array())
+    {
+        bool result = lhs.size() == rhs.size();
+        for (std::size_t i = 0; result && i < lhs.size(); ++i)
+        {
+            result = reference_equal(lhs[i], rhs[i], ignore_order);
+        }
+        return result;
+    }
+    if (lhs.is_object() && rhs.is_object())
+    {
+        bool result = lhs.size() == rhs.size();
+        auto it_rhs = rhs.begin();
+        for (auto it = lhs.begin(); result && it != lhs.end(); ++it, ++it_rhs)
+        {
+            const auto other = ignore_order ? rhs.find(it.key()) : it_rhs;
+            result = other != rhs.end() && other.key() == it.key() && reference_equal(it.value(), other.value(), ignore_order);
+        }
+        return result;
+    }
+    if (lhs.is_structured() || rhs.is_structured())
+    {
+        return false;
+    }
+    // two values without elements
+    return lhs == rhs;
+}
+
+/// values of every type, and containers that differ in size, order, a key, or
+/// one element
+template<typename BasicJsonType>
+std::vector<BasicJsonType> values_to_compare()
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    std::vector<BasicJsonType> values =
+    {
+        nullptr, true, false, 0, 1, 1u, 1.0, 1.5, nan, "", "a", "a string that needs an allocation",
+        BasicJsonType::binary({1, 2}), BasicJsonType::binary({1, 3}), BasicJsonType::binary({1, 2}, 7), BasicJsonType::binary({}),
+        BasicJsonType(BasicJsonType::value_t::discarded)
+    };
+    const std::size_t scalars = values.size();
+    values.push_back(BasicJsonType::array());
+    values.push_back(BasicJsonType::object());
+    for (std::size_t i = 0; i < scalars; ++i)
+    {
+        const BasicJsonType& v = values[i];
+        BasicJsonType object = BasicJsonType::object();
+        object["k"] = v;
+        BasicJsonType array = BasicJsonType::array();
+        array.push_back(v);
+        BasicJsonType longer = array;
+        longer.push_back(2);
+        BasicJsonType more = object;
+        more["l"] = longer;
+        BasicJsonType reordered = BasicJsonType::object();
+        reordered["l"] = longer;
+        reordered["k"] = v;
+        BasicJsonType other_key = BasicJsonType::object();
+        other_key["j"] = v;
+        BasicJsonType nested = BasicJsonType::array({0, object, 1});
+        for (auto* p :
+                {
+                    &object, &array, &longer, &more, &reordered, &other_key, &nested
+                })
+        {
+            values.push_back(std::move(*p));
+        }
+    }
+    return values;
+}
+} // namespace
+
+TEST_CASE("equality of nested values of every pair of types")
+{
+    // Objects and arrays are compared by functions of their own, the values in
+    // them in part by their callers: each pair of values, on its own, in
+    // containers, and on either side of the bound of the recursion.
+    const std::size_t limit = nlohmann::detail::recursion_depth_limit();
+
+    SECTION("operator==")
+    {
+        const std::vector<json> values = values_to_compare<json>();
+        std::size_t wrong = 0;
+        // (the limit can be 0, where "one level less" is no level)
+        for (const std::size_t depth : std::vector<std::size_t> {0, 1, limit > 0 ? limit - 1 : 0, limit})
+        {
+            // the values in arrays and objects by turns
+            std::vector<json> nested = values;
+            for (std::size_t i = 0; i < depth; ++i)
+            {
+                for (auto& value : nested)
+                {
+                    json outer = i % 2 == 0 ? json::array() : json::object();
+                    if (i % 2 == 0)
+                    {
+                        outer.push_back(std::move(value));
+                    }
+                    else
+                    {
+                        outer["o"] = std::move(value);
+                    }
+                    value = std::move(outer);
+                }
+            }
+            for (std::size_t i = 0; i < values.size(); ++i)
+            {
+                for (std::size_t k = 0; k < values.size(); ++k)
+                {
+                    const bool expected = reference_equal(values[i], values[k], false);
+                    wrong += static_cast<std::size_t>((nested[i] == nested[k]) != expected);
+                    wrong += static_cast<std::size_t>((nested[i] != nested[k]) == expected);
+                }
+            }
+        }
+        CHECK(wrong == 0);
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    SECTION("the test operation of JSON Patch ignores the order of the members")
+    {
+        using nlohmann::ordered_json;
+        const std::vector<ordered_json> values = values_to_compare<ordered_json>();
+        std::size_t wrong = 0;
+        for (const auto& lhs : values)
+        {
+            for (const auto& rhs : values)
+            {
+                bool equal = true;
+                try
+                {
+                    ordered_json operation = {{"op", "test"}, {"path", "/v"}};
+                    operation["value"] = rhs;
+                    ordered_json patch = ordered_json::array();
+                    patch.push_back(std::move(operation));
+                    ordered_json document = ordered_json::object();
+                    document["v"] = lhs;
+                    document.patch_inplace(patch);
+                }
+                catch (const ordered_json::other_error&)
+                {
+                    equal = false;
+                }
+                wrong += static_cast<std::size_t>(equal != reference_equal(lhs, rhs, true));
+            }
+        }
+        CHECK(wrong == 0);
+    }
+#endif
+}
+
 TEST_CASE("containers are compared element by element")
 {
     // Containers nested deeper than a bound are compared without the call
@@ -1146,6 +1303,108 @@ TEST_CASE("containers are compared element by element")
     }
 }
 
+namespace
+{
+template<typename Json>
+/// @param[in] stride  compare every stride-th array of the pairwise check with all others
+void check_arrays_with_containers(const std::size_t stride)
+{
+    // both directions, against literal results
+    const auto less = [](const char* a, const char* b)
+    {
+        CAPTURE(a)
+        CAPTURE(b)
+        const Json x = Json::parse(a);
+        const Json y = Json::parse(b);
+        CHECK((x < y));
+        CHECK_FALSE((y < x));
+        CHECK_FALSE((x < x));
+        CHECK_FALSE((y < y));
+    };
+    less("[1,[2]]", "[1,[3]]");
+    less("[1,[2]]", "[1,[2],0]");
+    less("[1,[2],4]", "[1,[2],5]");
+    less("[1,3]", "[1,[2]]");
+    less("[1,{\"a\":1}]", "[1,[0]]");
+    less("[1,[[[[[2]]]]]]", "[1,[[[[[3]]]]]]");
+    less("[1,\"a\",[2],[3,4]]", "[1,\"a\",[2],[3,5]]");
+    less("[]", "[[]]");
+    less("[1,{\"a\":[1,[2]]}]", "[1,{\"a\":[1,[3]]}]");
+
+#if !JSON_HAS_THREE_WAY_COMPARISON
+    // (with operator<=>, values that cannot be ordered end the comparison)
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    Json x = {1, Json::array({nan}), 2};
+    Json y = {1, Json::array({nan}), 3};
+    CHECK((x < y));
+    CHECK_FALSE((y < x));
+#endif
+
+    // nested deeper than the recursion limit
+    Json deep_x = Json::array({1, 2});
+    Json deep_y = Json::array({1, 3});
+    for (int i = 0; i < 2000; ++i)
+    {
+        Json outer_x = Json::array();
+        outer_x.push_back(1);
+        outer_x.push_back(std::move(deep_x));
+        deep_x = std::move(outer_x);
+        Json outer_y = Json::array();
+        outer_y.push_back(1);
+        outer_y.push_back(std::move(deep_y));
+        deep_y = std::move(outer_y);
+    }
+    CHECK((deep_x < deep_y));
+    CHECK_FALSE((deep_y < deep_x));
+
+#if !JSON_HAS_THREE_WAY_COMPARISON
+    // every pair of arrays is ordered like std::vector orders its elements
+    const std::vector<Json> elements = {nullptr, true, false, -1, 1, 1u, 2u, 1.0, 1.5, nan, "", "a", "ab", std::string("a\0b", 3), "abcdefghijk", "abcdefghijl",
+    Json::array(), Json::array({1}), Json::array({1, Json::array({2})}), Json::object(), {{"a", 1}}, {{"a", 2}},
+    Json::binary({1, 2}), Json::binary({1, 2}, 7), Json(Json::value_t::discarded)
+            };
+    std::vector<Json> arrays;
+    for (const auto& a : elements)
+    {
+        Json one = Json::array();
+        one.push_back(a);
+        arrays.push_back(one);
+        for (const auto& b : elements)
+        {
+            Json two = one;
+            two.push_back(b);
+            arrays.push_back(two);
+        }
+    }
+    std::size_t differences = 0;
+    for (std::size_t i = 0; i < arrays.size(); i += stride)
+    {
+        const Json& a = arrays[i];
+        for (const auto& b : arrays)
+        {
+            const auto& va = a.template get_ref<const typename Json::array_t&>();
+            const auto& vb = b.template get_ref<const typename Json::array_t&>();
+            differences += (a < b) != std::lexicographical_compare(va.begin(), va.end(), vb.begin(), vb.end()) ? 1u : 0u;
+        }
+    }
+    CHECK(differences == 0);
+#else
+    static_cast<void>(stride);
+#endif
+}
+} // namespace
+
+TEST_CASE("arrays with containers after plain elements are ordered")
+{
+    check_arrays_with_containers<json>(1);
+}
+
+TEST_CASE("arrays with containers after plain elements are ordered in ordered_json")
+{
+    // (fewer pairs, to keep the run short)
+    check_arrays_with_containers<nlohmann::ordered_json>(5);
+}
+
 #if JSON_HAS_THREE_WAY_COMPARISON
 // JSON_HAS_CPP_20 (do not remove; see note at top of file)
 TEST_CASE("operator<=> of binary values with a different subtype does not depend on nesting depth")
@@ -1194,6 +1453,74 @@ TEST_CASE("operator<=> of binary values with a different subtype does not depend
     }
 }
 #endif
+
+TEST_CASE("arrays are ordered like the reference")
+{
+    // elements that are no containers are compared in a loop of their own; all
+    // pairs of short arrays with both kinds of elements give the same as the
+    // algorithm of the standard library does with the elements
+    const std::vector<json> elements =
+    {
+        nullptr, false, 1, 1.5, 2u, std::numeric_limits<double>::quiet_NaN(), "a", json::binary({1}),
+        json::array(), json::array({1}), json::array({std::numeric_limits<double>::quiet_NaN()}), {{"a", 1}}
+    };
+    std::vector<json> arrays = {json::array()};
+    for (const auto& a : elements)
+    {
+        arrays.push_back(json::array({a}));
+        for (const auto& b : elements)
+        {
+            arrays.push_back(json::array({a, b}));
+            // (a third element that decides if the first two do not)
+            arrays.push_back(json::array({a, b, 1}));
+            arrays.push_back(json::array({a, b, 2}));
+        }
+    }
+
+    std::string mismatches;
+    for (const auto& lhs : arrays)
+    {
+        for (const auto& rhs : arrays)
+        {
+#if JSON_HAS_THREE_WAY_COMPARISON
+            // JSON_HAS_CPP_20 (do not remove; see note at top of file)
+            const auto order = std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
+            const bool less = order == std::partial_ordering::less;
+            const bool same = (lhs <=> rhs) == order; // *NOPAD*
+#else
+            const bool less = std::lexicographical_compare(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
+            const bool same = true;
+#endif
+            if ((lhs < rhs) != less || (rhs > lhs) != less || !same)
+            {
+                mismatches += lhs.dump() + "<" + rhs.dump() + " ";
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+
+    // the same below the bound of the recursion
+    const auto deep = [](const json & j)
+    {
+        json result = j;
+        for (int i = 0; i < 200; ++i)
+        {
+            result = json::array({std::move(result)});
+        }
+        return result;
+    };
+    for (std::size_t i = 0; i < arrays.size(); i += 7)
+    {
+        for (std::size_t k = 0; k < arrays.size(); k += 11)
+        {
+            if ((deep(arrays[i]) < deep(arrays[k])) != (arrays[i] < arrays[k]))
+            {
+                mismatches += arrays[i].dump() + "<<" + arrays[k].dump() + " ";
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+}
 
 TEST_CASE("comparison of scalars (inline fast path)")
 {
