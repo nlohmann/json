@@ -10,9 +10,6 @@
 
 #include <cstddef> // nullptr_t
 #include <exception> // exception
-#if JSON_DIAGNOSTICS
-    #include <numeric> // accumulate
-#endif
 #include <stdexcept> // runtime_error
 #include <string> // to_string
 #include <vector> // vector
@@ -167,6 +164,7 @@ class exception : public std::exception
     {
 #if JSON_DIAGNOSTICS
         std::vector<std::string> tokens;
+        std::size_t length = 0;
         for (const auto* current = leaf_element; current != nullptr && current->m_parent != nullptr; current = current->m_parent)
         {
             const auto* parent = current->m_parent;
@@ -177,6 +175,7 @@ class exception : public std::exception
                     if (&parent->m_data.m_value.array->operator[](i) == current)
                     {
                         tokens.emplace_back(std::to_string(i));
+                        length += tokens.back().size() + 1;
                         break;
                     }
                 }
@@ -190,7 +189,8 @@ class exception : public std::exception
                         // data() is null-terminated, so a key containing
                         // a null byte is cut short here rather than
                         // truncating the whole message at what()
-                        tokens.emplace_back(element.first.data());
+                        tokens.emplace_back(detail::escape(std::string(element.first.data())));
+                        length += tokens.back().size() + 1;
                         break;
                     }
                 }
@@ -199,18 +199,23 @@ class exception : public std::exception
         }
 
         // the root value has no path, but still has a byte range
-        std::string prefix;
-        if (!tokens.empty())
+        if (tokens.empty())
         {
-            const auto str = std::accumulate(tokens.rbegin(), tokens.rend(), std::string{},
-                                             [](const std::string & a, const std::string & b)
-            {
-                return concat(a, '/', detail::escape(b));
-            });
-            prefix = concat('(', str, ") ");
+            return get_byte_positions(leaf_element);
         }
+        const std::string positions = get_byte_positions(leaf_element);
 
-        return concat(prefix, get_byte_positions(leaf_element));
+        std::string prefix;
+        prefix.reserve(length + 3 + positions.size()); // "(", ") "
+        prefix.push_back('(');
+        for (auto it = tokens.rbegin(); it != tokens.rend(); ++it)
+        {
+            prefix.push_back('/');
+            prefix.append(*it);
+        }
+        prefix.append(") ", 2);
+        prefix.append(positions);
+        return prefix;
 #else
         return get_byte_positions(leaf_element);
 #endif
