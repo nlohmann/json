@@ -225,6 +225,13 @@ class binary_reader
     static constexpr bool bulk_scan =
         input_adapter_supports_bulk_scan<InputAdapterType>(is_detected<detect_supports_bulk_scan, InputAdapterType> {});
 
+    /// whether bulk_data() points into a buffer of a stream or file: the SAX
+    /// parser may make the stream or file drop or replace it, so the pointer
+    /// must not be used after a value was passed on. These are the adapters
+    /// that track the token in that buffer.
+    static constexpr bool adapter_buffer =
+        input_adapter_supports_token_tracking<InputAdapterType>(is_detected<detect_supports_token_tracking, InputAdapterType> {});
+
   public:
     /*!
     @brief create a binary reader
@@ -3844,25 +3851,25 @@ class binary_reader
         switch (type)
         {
             case 'U':
-                return parse_ubjson_typed_run<std::uint8_t>(remaining);
+                return parse_ubjson_typed_run<std::uint8_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'i':
-                return parse_ubjson_typed_run<std::int8_t>(remaining);
+                return parse_ubjson_typed_run<std::int8_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'I':
-                return parse_ubjson_typed_run<std::int16_t>(remaining);
+                return parse_ubjson_typed_run<std::int16_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'l':
-                return parse_ubjson_typed_run<std::int32_t>(remaining);
+                return parse_ubjson_typed_run<std::int32_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'L':
-                return parse_ubjson_typed_run<std::int64_t>(remaining);
+                return parse_ubjson_typed_run<std::int64_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'u':
-                return parse_ubjson_typed_run<std::uint16_t>(remaining);
+                return parse_ubjson_typed_run<std::uint16_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'm':
-                return parse_ubjson_typed_run<std::uint32_t>(remaining);
+                return parse_ubjson_typed_run<std::uint32_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'M':
-                return parse_ubjson_typed_run<std::uint64_t>(remaining);
+                return parse_ubjson_typed_run<std::uint64_t>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'd':
-                return parse_ubjson_typed_run<float>(remaining);
+                return parse_ubjson_typed_run<float>(remaining, std::integral_constant<bool, adapter_buffer> {});
             case 'D':
-                return parse_ubjson_typed_run<double>(remaining);
+                return parse_ubjson_typed_run<double>(remaining, std::integral_constant<bool, adapter_buffer> {});
             default:
                 return true;
         }
@@ -3874,8 +3881,37 @@ class binary_reader
         return true;
     }
 
+    /// input from the buffer of a stream or file (see @ref adapter_buffer):
+    /// every value is consumed before it is passed on
     template<typename NumberType>
-    bool parse_ubjson_typed_run(std::size_t& remaining)
+    bool parse_ubjson_typed_run(std::size_t& remaining, std::true_type /*adapter_buffer*/)
+    {
+        constexpr std::size_t size = sizeof(NumberType);
+        // UBJSON stores numbers big-endian, BJData little-endian
+        const bool swap = is_little_endian != (input_format == input_format_t::bjdata);
+        while (remaining != 0 && ia.bulk_remaining() >= size)
+        {
+            NumberType number{};
+            std::memcpy(&number, ia.bulk_data(), size);
+            if (swap)
+            {
+                byte_swap(number);
+            }
+            // get_number() does not change current
+            ia.bulk_skip(size);
+            chars_read += size;
+            --remaining;
+            if (JSON_HEDLEY_UNLIKELY(!emit_ubjson_number(number)))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// input from memory
+    template<typename NumberType>
+    bool parse_ubjson_typed_run(std::size_t& remaining, std::false_type /*adapter_buffer*/)
     {
         constexpr std::size_t size = sizeof(NumberType);
         const std::size_t count = (std::min)(remaining, ia.bulk_remaining() / size);

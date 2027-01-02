@@ -26,6 +26,7 @@ using nlohmann::json;
 #include <fstream>
 #include <istream>
 #include <limits>
+#include <memory>
 #include <random>
 #include <sstream>
 #include <streambuf>
@@ -122,6 +123,167 @@ class oversized_get_area_streambuf : public std::streambuf
 };
 
 #endif
+
+// A streambuf that can give up its get area at any time, as std::filebuf does
+// when it is asked for the position. Every get area has memory of its own, so
+// that sanitizers detect the use of an earlier one.
+class replacing_streambuf : public std::streambuf
+{
+  public:
+    replacing_streambuf(std::string s, std::size_t area_size)
+        : m_data(std::move(s)), m_area_size(area_size)
+    {}
+
+    // the next character read stays the same
+    void drop_get_area()
+    {
+        m_next -= static_cast<std::size_t>(egptr() - gptr());
+        setg(nullptr, nullptr, nullptr);
+        m_area.reset();
+    }
+
+    void replace_get_area()
+    {
+        drop_get_area();
+        static_cast<void>(sgetc());
+    }
+
+  protected:
+    int_type underflow() override
+    {
+        if (gptr() != egptr())
+        {
+            return traits_type::to_int_type(*gptr());
+        }
+        if (m_next == m_data.size())
+        {
+            return traits_type::eof();
+        }
+        const std::size_t size = (std::min)(m_area_size, m_data.size() - m_next);
+        m_area.reset(new char[size]); // NOLINT(cppcoreguidelines-owning-memory)
+        std::copy_n(m_data.data() + m_next, size, m_area.get());
+        m_next += size;
+        setg(m_area.get(), m_area.get(), m_area.get() + size);
+        return traits_type::to_int_type(*gptr());
+    }
+
+  private:
+    std::string m_data;
+    std::size_t m_area_size;
+    std::size_t m_next = 0; // the first character after the get area
+    std::unique_ptr<char[]> m_area{}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays,readability-redundant-member-init)
+};
+
+// A SAX handler that writes down all events and calls a function after each of
+// them, as user code that looks at the input while it is parsed
+template<typename Function>
+class recording_sax : public nlohmann::json_sax<json>
+{
+  public:
+    recording_sax(std::string& events, Function function)
+        : m_events(events), m_function(std::move(function))
+    {}
+
+    bool null() override
+    {
+        return record("null");
+    }
+    bool boolean(bool val) override
+    {
+        return record(val ? "true" : "false");
+    }
+    bool number_integer(number_integer_t val) override
+    {
+        return record(std::to_string(val));
+    }
+    bool number_unsigned(number_unsigned_t val) override
+    {
+        return record(std::to_string(val));
+    }
+    bool number_float(number_float_t /*val*/, const string_t& s) override
+    {
+        return record(s);
+    }
+    bool string(string_t& val) override
+    {
+        return record(val);
+    }
+    bool binary(binary_t& /*val*/) override
+    {
+        return record("binary");
+    }
+    bool start_object(std::size_t /*elements*/) override
+    {
+        return record("{");
+    }
+    bool key(string_t& val) override
+    {
+        return record(val);
+    }
+    bool end_object() override
+    {
+        return record("}");
+    }
+    bool start_array(std::size_t /*elements*/) override
+    {
+        return record("[");
+    }
+    bool end_array() override
+    {
+        return record("]");
+    }
+    bool parse_error(std::size_t position, const std::string& /*last_token*/, const nlohmann::detail::exception& ex) override
+    {
+        // without the text read since the last token: it is incomplete if the
+        // input was moved in between
+        const std::string message = ex.what();
+        m_events += std::to_string(position) + "|" + message.substr(0, message.find("; last read: ")) + "|";
+        return false;
+    }
+
+  private:
+    bool record(const std::string& event)
+    {
+        m_events += event + "|";
+        m_function();
+        return true;
+    }
+
+    std::string& m_events;
+    Function m_function;
+};
+
+template<typename Input, typename Function>
+std::string sax_events(Input&& input, Function function, json::input_format_t format = json::input_format_t::json)
+{
+    std::string events;
+    recording_sax<Function> sax(events, std::move(function));
+    const bool result = json::sax_parse(std::forward<Input>(input), &sax, format);
+    return events + (result ? "accepted" : "rejected");
+}
+
+// valid and invalid inputs: tokens and whitespace after a callback, with and
+// without a number whose end is only known from the next character
+std::vector<std::string> inputs_for_callbacks()
+{
+    return
+    {
+        R"([10, 20, {"a": [30, 40]}, 50, ")" + std::string(100, 'x') + "\", 60]",
+        "[1,\n          2,\n          -3 ,\n          4.5e1\n          ]",
+        R"([true, null, "a", {}, [], {"b": false}])",
+        "10",
+        "10 ",
+        "[10, x]",
+        "[10, 20 x]",
+        "[1-2]",
+        "[10-",
+        "[1,\n          2           truncated]",
+        R"({"a": 10 "b": 20})",
+        R"(["a" ")" + std::string(50, 'b') + "\"]",
+        "[1, 2",
+        "[1, 2] 3"
+    };
+}
 
 // how a test reads from the stream
 enum class read_mode
@@ -511,5 +673,172 @@ TEST_CASE("parsing from a std::istream scans the get area in bulk")
             CHECK(json::sax_parse(is, &sax, json::input_format_t::json, false));
             CHECK(j == json::parse(R"({"a": [1, "two", 3.5]})"));
         }
+    }
+}
+
+TEST_CASE("callbacks may move the input that is parsed")
+{
+    const std::vector<std::string> inputs = inputs_for_callbacks();
+    const std::vector<std::size_t> area_sizes = {1, 2, 3, 5, 7, 16, 1000};
+
+    SECTION("the get area is replaced in a SAX handler")
+    {
+        for (const std::string& input : inputs)
+        {
+            CAPTURE(input)
+            for (const std::size_t area_size : area_sizes)
+            {
+                CAPTURE(area_size)
+                replacing_streambuf expected_buf(input, area_size);
+                std::istream expected_is(&expected_buf);
+                const std::string expected = sax_events(expected_is, [] {});
+
+                replacing_streambuf dropping_buf(input, area_size);
+                std::istream dropping_is(&dropping_buf);
+                CHECK(sax_events(dropping_is, [&dropping_buf]
+                {
+                    dropping_buf.drop_get_area();
+                }) == expected);
+
+                replacing_streambuf buf(input, area_size);
+                std::istream is(&buf);
+                CHECK(sax_events(is, [&buf]
+                {
+                    buf.replace_get_area();
+                }) == expected);
+            }
+        }
+    }
+
+    SECTION("the get area is replaced in a parser callback")
+    {
+        const std::string& input = inputs.front();
+        for (const std::size_t area_size : area_sizes)
+        {
+            CAPTURE(area_size)
+            replacing_streambuf buf(input, area_size);
+            std::istream is(&buf);
+            CHECK(json::parse(is, [&buf](int /*depth*/, json::parse_event_t /*event*/, json& /*parsed*/)
+            {
+                buf.replace_get_area();
+                return true;
+            }) == json::parse(input));
+        }
+    }
+
+    SECTION("binary formats")
+    {
+        json numbers = json::array();
+        json floats = json::array();
+        for (int i = 0; i < 3000; ++i)
+        {
+            numbers.push_back(100000 + i);
+            floats.push_back(i + 0.5);
+        }
+        const json value = {{"numbers", numbers}, {"floats", floats}, {"strings", {"a", std::string(300, 'b')}}, {"small", {1, 2, -3}}};
+
+        using bytes = std::vector<std::uint8_t>;
+        const std::vector<std::pair<json::input_format_t, bytes>> documents =
+        {
+            {json::input_format_t::cbor, json::to_cbor(value)},
+            {json::input_format_t::msgpack, json::to_msgpack(value)},
+            {json::input_format_t::bson, json::to_bson(value)},
+            {json::input_format_t::bon8, json::to_bon8(value)},
+            {json::input_format_t::ubjson, json::to_ubjson(value)},
+            {json::input_format_t::bjdata, json::to_bjdata(value)},
+            // optimized arrays of numbers are read in a loop of their own
+            {json::input_format_t::ubjson, json::to_ubjson(value, true, true)},
+            {json::input_format_t::bjdata, json::to_bjdata(value, true, true)}
+        };
+
+        std::random_device rd;
+        const std::string name = "unit-stream-bulk-scan-binary-" + std::to_string(rd()) + ".tmp";
+        for (const auto& document : documents)
+        {
+            const json::input_format_t format = document.first;
+            CAPTURE(static_cast<int>(format))
+            const std::string input(document.second.begin(), document.second.end());
+            const std::string expected = sax_events(document.second, [] {}, format);
+
+            const std::vector<std::size_t> binary_area_sizes = {7, 1000, input.size()};
+            for (const std::size_t area_size : binary_area_sizes)
+            {
+                CAPTURE(area_size)
+                replacing_streambuf buf(input, area_size);
+                std::istream is(&buf);
+                const bool same = sax_events(is, [&buf]
+                {
+                    buf.replace_get_area();
+                }, format) == expected;
+                CHECK(same);
+            }
+
+            {
+                std::ofstream file(name, std::ios::binary);
+                file << input;
+            }
+            std::ifstream is(name, std::ios::binary);
+            const bool same = sax_events(is, [&is]
+            {
+                static_cast<void>(is.tellg());
+            }, format) == expected;
+            CHECK(same);
+
+            std::FILE* const file = std::fopen(name.c_str(), "rb"); // NOLINT(cppcoreguidelines-owning-memory)
+            REQUIRE(file != nullptr);
+            const bool same_file = sax_events(file, [file]
+            {
+                static_cast<void>(std::ftell(file));
+            }, format) == expected;
+            CHECK(same_file);
+            static_cast<void>(std::fclose(file)); // NOLINT(cppcoreguidelines-owning-memory)
+        }
+        static_cast<void>(std::remove(name.c_str()));
+    }
+
+    SECTION("a SAX handler moves the input to another character")
+    {
+        // the comma after the first number was read before the input changes:
+        // it is not in the new get area
+        std::istringstream is("[1,2]");
+        int calls = 0;
+        const std::string events = sax_events(is, [&is, &calls]
+        {
+            ++calls;
+            if (calls == 2)
+            {
+                is.str("7,8]");
+            }
+        });
+        CHECK(events.substr(0, 4) == "[|1|");
+    }
+
+    SECTION("std::ifstream")
+    {
+        std::random_device rd;
+        const std::string name = "unit-stream-bulk-scan-callback-" + std::to_string(rd()) + ".tmp";
+        for (const std::string& input : inputs)
+        {
+            CAPTURE(input)
+            {
+                std::ofstream file(name, std::ios::binary);
+                file << input;
+            }
+            std::ifstream expected_is(name, std::ios::binary);
+            const std::string expected = sax_events(expected_is, [] {});
+
+            std::ifstream tellg_is(name, std::ios::binary);
+            CHECK(sax_events(tellg_is, [&tellg_is]
+            {
+                static_cast<void>(tellg_is.tellg());
+            }) == expected);
+
+            std::ifstream seekg_is(name, std::ios::binary);
+            CHECK(sax_events(seekg_is, [&seekg_is]
+            {
+                seekg_is.seekg(0, std::ios::cur);
+            }) == expected);
+        }
+        static_cast<void>(std::remove(name.c_str()));
     }
 }

@@ -343,6 +343,57 @@ TEST_CASE("parsing from a FILE*")
         }
     }
 
+    SECTION("the same thread can move the file while it is parsed")
+    {
+        // ftell() and fseek() may drop the buffer of the file
+        const std::string numbers = "[10, 20,\n    {\"a\": [30, -4.5 ]}, \"" + std::string(50, 'x') + "\", 60]";
+        const json expected = json::parse(numbers);
+        for (const int size :
+                {
+                    min_full_buffer, 3, 7, 16, 4096
+                })
+        {
+            CAPTURE(size)
+            for (const bool seek :
+                    {
+                        false, true
+                    })
+            {
+                CAPTURE(seek)
+                std::vector<char> buffer(static_cast<std::size_t>(size));
+                const file_ptr f = open_with(name, numbers);
+                REQUIRE(f != nullptr);
+                REQUIRE(std::setvbuf(f.get(), buffer.data(), _IOFBF, buffer.size()) == 0);
+                bool moved = true;
+                CHECK(json::parse(f.get(), [&f, &moved, seek](int /*depth*/, json::parse_event_t /*event*/, json& /*parsed*/)
+                {
+                    moved = moved && (seek ? std::fseek(f.get(), 0, SEEK_CUR) == 0 : std::ftell(f.get()) > 0);
+                    return true;
+                }) == expected);
+                CHECK(moved);
+            }
+        }
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    SECTION("a syntax error after the file was moved")
+    {
+        for (const char* const text :
+                {"[10, x]", "[10 x]", "[1-2]", R"(["a" 1)", "[1,\n          2 tru]"
+                })
+        {
+            CAPTURE(text)
+            const file_ptr f = open_with(name, text);
+            REQUIRE(f != nullptr);
+            json _;
+            CHECK_THROWS_AS(_ = json::parse(f.get(), [&f](int /*depth*/, json::parse_event_t /*event*/, json& /*parsed*/)
+            {
+                return std::ftell(f.get()) > 0;
+            }), json::parse_error&);
+        }
+    }
+#endif // !defined(JSON_NOEXCEPTION)
+
     SECTION("binary strings across the edges of the file's buffer")
     {
         const json value = {{"a string that is longer than the buffer of the file", "and a value that is longer, too"}, {"n", {1, 2}}};
