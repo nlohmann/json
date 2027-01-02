@@ -20,8 +20,54 @@ using nlohmann::json;
 using nlohmann::ordered_json;
 
 #include <map>
-#include <unordered_map>
+#include <memory> // allocator
+#include <new> // bad_alloc
 #include <sstream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+// MSVC's debug containers also allocate in constructors that are noexcept
+#if !defined(JSON_NOEXCEPTION) && !defined(_MSC_VER)
+    #define TEST_FAILING_KEY_COPIES
+#endif
+
+#ifdef TEST_FAILING_KEY_COPIES
+namespace
+{
+// number of string allocations that still succeed; the next one throws
+// (a negative value means that allocations never throw)
+int string_allocations_until_throw = -1;
+
+template<class T>
+struct limited_allocator : std::allocator<T>
+{
+    using value_type = T;
+
+    limited_allocator() = default;
+    template<class U> limited_allocator(const limited_allocator<U>& /*unused*/) noexcept {} // NOLINT(google-explicit-constructor,hicpp-explicit-conversions)
+
+    T* allocate(std::size_t n)
+    {
+        if (string_allocations_until_throw == 0)
+        {
+            throw std::bad_alloc();
+        }
+        if (string_allocations_until_throw > 0)
+        {
+            --string_allocations_until_throw;
+        }
+        return std::allocator<T>::allocate(n);
+    }
+
+    template<class U>
+    struct rebind
+    {
+        using other = limited_allocator<U>;
+    };
+};
+} // namespace
+#endif
 
 TEST_CASE("Better diagnostics")
 {
@@ -554,6 +600,55 @@ TEST_CASE("Regression tests for extended diagnostics")
             CHECK(copy == j);
         }
     }
+
+#ifdef TEST_FAILING_KEY_COPIES
+    SECTION("erase() must keep JSON_DIAGNOSTICS parent pointers of ordered_json members if copying a key throws")
+    {
+        using limited_string = std::basic_string<char, std::char_traits<char>, limited_allocator<char>>;
+        using limited_json = nlohmann::basic_json<nlohmann::ordered_map, std::vector, limited_string>;
+
+        for (int k = 0; k < 4; ++k)
+        {
+            CAPTURE(k)
+            limited_json j;
+            for (const char* key :
+                    {"a key that needs an allocation 0", "a key that needs an allocation 1", "a key that needs an allocation 2", "a key that needs an allocation 3"
+                    })
+            {
+                j[key] = 1;
+            }
+
+            // strings with a reference count do not allocate when they are
+            // copied, so erasing need not throw
+            string_allocations_until_throw = k;
+            try
+            {
+                j.erase(j.begin());
+            }
+            catch (const std::bad_alloc&) {} // NOLINT(bugprone-empty-catch)
+            string_allocations_until_throw = -1;
+
+            // each member knows its parent, so the message has its path
+            for (const auto& element : j)
+            {
+                std::string message;
+                try
+                {
+                    static_cast<void>(element.at(0));
+                }
+                catch (const limited_json::type_error& e)
+                {
+                    message = e.what();
+                }
+                CAPTURE(message)
+                CHECK(message.find("(/a key that needs an allocation ") != std::string::npos);
+            }
+
+            const limited_json copy = j;
+            CHECK(copy == j);
+        }
+    }
+#endif
 
     SECTION("Regression test for issue #5652 - operator>> leaves a partial value in its target on a parse error")
     {

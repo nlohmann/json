@@ -91,6 +91,10 @@ What is invalidated depends on the type of the JSON value, not on the overload:
 
 Strong exception safety: if an exception occurs, the original value stays intact.
 
+There is one exception for objects of an [`ordered_json`](../ordered_json.md): erasing a member copies the keys of all
+members behind it. If copying a key fails because memory cannot be allocated, only the basic guarantee holds, see
+[`ordered_map`](../ordered_map.md#exception-safety).
+
 ## Exceptions
 
 1. The function can throw the following exceptions:
