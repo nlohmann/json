@@ -890,3 +890,40 @@ TEST_CASE("patch_inplace() with a patch that is stored inside the patched value"
     CHECK(j["patch"].size() == 1);
     CHECK(j["patch"][0]["op"] == "remove");
 }
+
+TEST_CASE_TEMPLATE("update() with merge_objects replaces values that are not objects", J, json, ordered_json)
+{
+    // at each nesting level around the bound of the descent, "v" is a number
+    // or an array that an object replaces, and the parent pointers of the
+    // objects are used for the path in the message
+    const std::size_t limit = nlohmann::detail::recursion_depth_limit();
+    // (the limit can be 0, where "one level less" is no level)
+    for (const std::size_t depth : std::vector<std::size_t> {0, 1, limit > 0 ? limit - 1 : 0, limit, limit + 2})
+    {
+        CAPTURE(depth)
+        J target = {{"u", 1}, {"v", 1}, {"w", {1}}};
+        J other = {{"v", {{"x", {{"y", "string"}}}}}, {"w", {{"z", "string"}}}, {"n", {{"m", "string"}}}};
+        std::string path;
+        for (std::size_t i = 0; i < depth; ++i)
+        {
+            target = J{{"a", std::move(target)}};
+            other = J{{"a", std::move(other)}};
+            path += "/a";
+        }
+        target.update(other, true);
+
+        const J* merged = &target;
+        for (std::size_t i = 0; i < depth; ++i)
+        {
+            merged = &merged->at("a");
+        }
+        CHECK(merged->size() == 4);
+        CHECK(merged->at("u") == 1);
+
+        int _ = 0;
+        CHECK_THROWS_WITH_AS(_ = merged->at("v").at("x").at("y").template get<int>(), ("[json.exception.type_error.302] (" + path + "/v/x/y) type must be number, but is string").c_str(), typename J::type_error&);
+        CHECK_THROWS_WITH_AS(_ = merged->at("w").at("z").template get<int>(), ("[json.exception.type_error.302] (" + path + "/w/z) type must be number, but is string").c_str(), typename J::type_error&);
+        CHECK_THROWS_WITH_AS(_ = merged->at("n").at("m").template get<int>(), ("[json.exception.type_error.302] (" + path + "/n/m) type must be number, but is string").c_str(), typename J::type_error&);
+        static_cast<void>(_);
+    }
+}

@@ -15,6 +15,9 @@ using nlohmann::ordered_json;
     using namespace nlohmann::literals; // NOLINT(google-build-using-namespace)
 #endif
 
+#include <algorithm>
+#include <cstddef>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -1021,5 +1024,110 @@ TEST_CASE("JSON Merge Patch diff of deeply nested values")
         CHECK(*p == json({{"v", 2}}));
 
         CHECK(json::merge_diff(source, json::parse(opening + R"({"v":1,"w":0})" + closing)).empty());
+    }
+}
+
+namespace
+{
+// all sequences of different keys out of "a" to "d" (including the empty one)
+std::vector<std::string> key_sequences()
+{
+    std::vector<std::string> result = {""};
+    for (std::size_t i = 0; i < result.size(); ++i)
+    {
+        for (const char key :
+                {
+                    'a', 'b', 'c', 'd'
+                })
+        {
+            if (result[i].find(key) == std::string::npos) // NOLINT(abseil-string-find-str-contains)
+            {
+                result.push_back(result[i] + key);
+            }
+        }
+    }
+    return result;
+}
+
+template<typename BasicJsonType>
+BasicJsonType object_with_keys(const std::string& keys, const std::vector<BasicJsonType>& values, std::size_t choice)
+{
+    BasicJsonType result = BasicJsonType::object();
+    for (const char key : keys)
+    {
+        // the value depends on the key, so that both objects often agree
+        result[std::string(1, key)] = values[(choice + static_cast<std::size_t>(key)) % values.size()];
+        choice /= 2;
+    }
+    return result;
+}
+
+template<typename BasicJsonType>
+std::size_t count_wrong_merge_diffs()
+{
+    const std::vector<BasicJsonType> values = {1, BasicJsonType::object({{"x", 1}, {"y", 2}}), nullptr, BasicJsonType::object(), BasicJsonType::object({{"y", 2}, {"x", 3}})};
+    const std::vector<std::string> sequences = key_sequences();
+    std::size_t wrong = 0;
+    std::size_t choice = 0;
+    for (const auto& source_keys : sequences)
+    {
+        for (const auto& target_keys : sequences)
+        {
+            const auto source = object_with_keys(source_keys, values, choice % 7);
+            const auto target = object_with_keys(target_keys, values, choice % 11);
+            ++choice;
+            // dump() also compares the order of the members
+            wrong += static_cast<std::size_t>(BasicJsonType::merge_diff(source, target).dump() != reference_merge_diff(source, target).dump());
+        }
+    }
+    return wrong;
+}
+
+// an order of the keys in which "a" and "A" are the same key
+struct less_ignoring_case
+{
+    static char lower(const char c) noexcept
+    {
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+
+    bool operator()(const std::string& lhs, const std::string& rhs) const
+    {
+        return std::lexicographical_compare(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), [](const char a, const char b)
+        {
+            return lower(a) < lower(b);
+        });
+    }
+};
+
+template<typename Key, typename Value, typename /*Compare*/, typename Allocator>
+using map_ignoring_case = std::map<Key, Value, less_ignoring_case, Allocator>;
+} // namespace
+
+TEST_CASE("JSON Merge Patch diff of objects with the same keys in any order")
+{
+    // members are first looked for behind the one found before
+    SECTION("each choice and order of up to four keys on both sides")
+    {
+        CHECK(key_sequences().size() == 65);
+        CHECK(count_wrong_merge_diffs<ordered_json>() == 0);
+        CHECK(count_wrong_merge_diffs<json>() == 0);
+    }
+
+    SECTION("a comparator that takes different keys for the same")
+    {
+        using ignoring_case_json = json::with_object_t<map_ignoring_case>;
+        const auto source = ignoring_case_json::parse(R"({"A": 1, "b": 2, "C": 3, "d": 4})");
+        const auto target = ignoring_case_json::parse(R"({"a": 1, "B": 5, "c": 3, "E": 6})");
+        // the keys of source, and "E", which only target has
+        CHECK(ignoring_case_json::merge_diff(source, target).dump() == R"({"b":5,"d":null,"E":6})");
+        CHECK(ignoring_case_json::merge_diff(source, source).dump() == "{}");
+    }
+
+    SECTION("no differences are an empty object")
+    {
+        const json j = {{"a", {{"b", json::object()}}}, {"c", 1}};
+        CHECK(json::merge_diff(j, j) == json::object());
+        CHECK(json::merge_diff(json::object(), json::object()) == json::object());
     }
 }
