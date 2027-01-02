@@ -38,8 +38,9 @@ None of the calls in this example throws, so it also compiles and runs with `-fn
 
 !!! warning "Null pointers"
 
-    A null `FILE*` or `char*` pointer, or a stream without a stream buffer, is not covered by the table: all of these
-    functions throw a `parse_error.101` for it, or abort without exceptions. Check for null before parsing.
+    For a null `FILE*` or `char*` pointer, or a stream without a stream buffer, `parse` and the `from_*` functions return
+    a discarded value as described in the table, but `accept` and `sax_parse` throw a `parse_error.101`, or abort without
+    exceptions. Check for null before calling these two functions.
 
 The discarded value carries no message. If you need the position or the reason, use the SAX interface; see
 [Parsing and exceptions](parsing/parse_exceptions.md).

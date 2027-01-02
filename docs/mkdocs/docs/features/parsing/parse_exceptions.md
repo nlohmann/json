@@ -49,8 +49,8 @@ if (j.is_discarded())
 
 Note there is no diagnostic information available in this scenario.
 
-A null `FILE*` or `char*` pointer, or a stream without a stream buffer, still throws a `parse_error`, also for the
-function `accept()` and the SAX interface described below. Check for these before parsing.
+A null `FILE*` or `char*` pointer, or a stream without a stream buffer, also yields a discarded value here. The function
+`accept()` and the SAX interface described below throw a `parse_error` for them, so check for these before calling them.
 
 ## Use accept() function
 
