@@ -1091,6 +1091,8 @@ TEST_CASE("issue #6111 - Reading a map with enum keys from a wrong type says 'ty
 
 namespace other_basic_json
 {
+namespace
+{
 struct request
 {
     std::string name{}; // NOLINT(readability-redundant-member-init)
@@ -1102,11 +1104,12 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(request, name, parameters)
 struct parameter_map : std::map<std::string, nlohmann::json>
 {};
 
-inline void from_json(const nlohmann::ordered_json& j, parameter_map& m)
+void from_json(const nlohmann::ordered_json& j, parameter_map& m)
 {
     m.clear();
     m["size"] = j.size();
 }
+} // namespace
 } // namespace other_basic_json
 
 TEST_CASE("read an object into a map of another basic_json specialization")
@@ -1180,6 +1183,54 @@ TEST_CASE("read an object into a map of another basic_json specialization")
     {
         CHECK(j.get<other_basic_json::parameter_map>().at("size") == json(2));
     }
+}
+
+namespace swappable_container
+{
+namespace
+{
+// std::ranges::view checks for swap(). The swap() of this container asks whether the container is a view, so the library
+// must not evaluate std::ranges::view for it (the constructors of json did the same for std::map<int, json> with GCC 12)
+struct numbers
+{
+    std::vector<int> values{}; // NOLINT(readability-redundant-member-init)
+
+    std::vector<int>::const_iterator begin() const noexcept
+    {
+        return values.begin();
+    }
+
+    std::vector<int>::const_iterator end() const noexcept
+    {
+        return values.end();
+    }
+};
+
+template<typename T>
+using is_no_view = nlohmann::detail::negation<nlohmann::detail::is_range_view_type<T>>;
+
+template<typename T, typename std::enable_if<nlohmann::detail::conjunction<std::is_same<T, numbers>, is_no_view<T>>::value, int>::type = 0>
+void swap(T& lhs, T& rhs) noexcept
+{
+    lhs.values.swap(rhs.values);
+}
+} // namespace
+} // namespace swappable_container
+
+TEST_CASE("std::ranges::view is not evaluated for containers")
+{
+#if JSON_HAS_RANGE_VIEW_CONVERSION
+    // (must be the first use of the trait for this type)
+    static_assert(!nlohmann::detail::is_compatible_range_view<swappable_container::numbers>::value, "a container is no view");
+#endif
+
+    swappable_container::numbers a;
+    a.values = {1, 2, 3};
+    swappable_container::numbers b;
+    swap(a, b);
+    CHECK(json(a) == json::array());
+    CHECK(json(b) == json({1, 2, 3}));
+    CHECK(ordered_json(b) == ordered_json({1, 2, 3}));
 }
 
 namespace issue_6315

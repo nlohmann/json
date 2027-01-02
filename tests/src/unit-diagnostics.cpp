@@ -890,3 +890,31 @@ TEST_CASE("patch_inplace() with a patch that is stored inside the patched value"
     CHECK(j["patch"].size() == 1);
     CHECK(j["patch"][0]["op"] == "remove");
 }
+
+TEST_CASE("diagnostic path of a deeply nested value is built in one pass")
+{
+    const std::size_t depth = 20000;
+    std::string text;
+    std::string path;
+    for (std::size_t i = 0; i < depth; ++i)
+    {
+        text += "{\"a/b\":";
+        path += "/a~1b";
+    }
+    text += "1";
+    text.append(depth, '}');
+    const json j = json::parse(text);
+    const json* leaf = &j;
+    for (std::size_t i = 0; i < depth; ++i)
+    {
+        leaf = &leaf->begin().value();
+    }
+#if JSON_DIAGNOSTIC_POSITIONS
+    const std::string positions = "(bytes " + std::to_string(7 * depth) + "-" + std::to_string(7 * depth + 1) + ") ";
+#else
+    const std::string positions;
+#endif
+    const std::string expected = "[json.exception.type_error.302] (" + path + ") " + positions + "type must be string, but is number";
+    std::string s;
+    CHECK_THROWS_WITH_AS(s = leaf->get<std::string>(), expected.c_str(), json::type_error);
+}

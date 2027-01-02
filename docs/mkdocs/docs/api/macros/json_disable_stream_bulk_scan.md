@@ -43,7 +43,7 @@ The default value is `0`: streams are scanned in bulk.
       value has been read.
     - With [`JSON_PRECISE_STREAM_POSITION`](json_precise_stream_position.md), the stream is still positioned right after
       a parsed number.
-    - Exception messages, including the line, the column, and the last read token, are unchanged.
+    - Exception messages, including the line, the column, and the last read text, are unchanged.
 
 !!! note "Performance"
 

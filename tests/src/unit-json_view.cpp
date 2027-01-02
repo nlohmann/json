@@ -260,6 +260,20 @@ TEST_CASE("json_view")
             // member order as ordered_json::parse keeps it
             CHECK(materialized<ordered_json_document>(text).dump() == ordered_json::parse(text).dump());
         }
+        // duplicate keys in objects without nested containers, whose values are
+        // built in place: the one before must be released (seen by leak checkers)
+        for (const char* const last :
+                {
+                    "1", "null", "[]", "{}", "\"another string that needs an allocation\""
+                })
+        {
+            CAPTURE(last)
+            const std::string text = std::string(R"([{"a":"a string that needs an allocation","b":2,"a":)") + last + "}]";
+            const json_document d = json_document::parse(text);
+            CHECK(d.root().materialize() == json::parse(text));
+            CHECK(d.root().materialize()[0]["a"] == json::parse(last));
+        }
+
         // duplicate keys: the last value, at the position of the first key
         CHECK(materialized<json_document>(R"({"a":1,"b":2,"a":3})") == json::parse(R"({"a":1,"b":2,"a":3})"));
         CHECK(materialized<ordered_json_document>(R"({"a":1,"b":2,"a":3})").dump() == R"({"a":3,"b":2})");

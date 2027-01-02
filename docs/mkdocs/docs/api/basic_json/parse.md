@@ -97,10 +97,15 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
 - Throws [`parse_error.101`](../../home/exceptions.md#jsonexceptionparse_error101) in case of an unexpected token, or
   empty input like a null `FILE*` or `char*` pointer, or an `std::istream` without a stream buffer
   (`#!cpp i.rdbuf() == nullptr`, for instance `#!cpp std::istream(nullptr)`).
+- Throws [`out_of_range.406`](../../home/exceptions.md#jsonexceptionout_of_range406) if a number does not fit into
+  [`number_float_t`](number_float_t.md) (e.g., `1e400`).
 - If reading from an `std::istream` reaches the end of the input and `eofbit` is part of the stream's
   [`exceptions()`](https://en.cppreference.com/w/cpp/io/basic_ios/exceptions) mask, the `std::ios_base::failure`
   thrown by the stream itself propagates instead of a `parse_error`, the same as it would for the standard library's
   own extraction operators.
+
+If `allow_exceptions` is `#!cpp false`, invalid input, including a null pointer or a stream without a stream buffer, is
+reported by a discarded value instead. Exceptions thrown by the stream or by the callback function still propagate.
 
 ## Complexity
 
@@ -313,6 +318,8 @@ outside of a string, invalid) byte; see the [FAQ entry](../../home/faq.md#nul-by
   it as end of input; planned to become the default in version 4.0.0.
 - Extended empty-input detection to also cover an `std::istream` without a stream buffer, and fixed a crash
   (`std::terminate`) when parsing from an `std::istream` with `eofbit` in its exception mask, in version 3.13.0.
+- Fixed `allow_exceptions` being ignored for a null `FILE*` or `char*` pointer and for an `std::istream` without a stream
+  buffer in version 3.13.0: if it is `#!cpp false`, a discarded value is returned instead of throwing `parse_error.101`.
 - Fixed the position that a [`parse_error.101`](../../home/exceptions.md#jsonexceptionparse_error101) reports for an
   unexpected number that is followed by a line feed in version 3.13.0: for the input `1`, line feed, `2`, line feed,
   version 3.12.0 reported "line 2, column 0" and version 3.13.0 reports "line 2, column 1"; for `1 2` and a line feed,
@@ -325,6 +332,7 @@ outside of a string, invalid) byte; see the [FAQ entry](../../home/faq.md#nul-by
 - Ill-formed UTF-16 and UTF-32 input (a lone surrogate, a high surrogate that is not followed by its low surrogate, or
   a code point above `U+10FFFF`) is rejected with `parse_error.101` in version 3.13.0; before that, some such
   sequences were accepted or ended the input silently.
+- Fixed reading `U+FFFF` from UTF-16 input in version 3.13.0; before that, it was read as `U+FFFD` with libstdc++.
 
 !!! warning "Deprecation"
 
