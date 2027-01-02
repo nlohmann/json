@@ -8,7 +8,9 @@ permissions:
 
 jobs:
   check_api_docs:
-    runs-on: ubuntu-latest
+    # The libclang pip wheel is pinned to version 18 and there is no newer one. It cannot parse the
+    # intrinsics headers of a later Clang, so this job needs an image whose default Clang is version 18.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Harden Runner
@@ -20,9 +22,9 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Install clang
-        # Used only as a subprocess for `clang++ -E -v` system-include-path discovery in
-        # extract_api.py; it does not need to version-match the pinned libclang pip wheel
-        # below, which does the actual AST parsing. Do not "fix" this to be version-matched.
+        # Used by extract_api.py for `clang++ -E -v` system-include-path discovery. These paths
+        # include Clang's own headers, so the major version must match the pinned libclang pip
+        # wheel below, which does the actual AST parsing.
         run: sudo apt-get update && sudo apt-get install -y clang
 
       - name: Install Python dependencies

@@ -25,8 +25,8 @@ pip install -r tools/api_checker/requirements.txt
 Requires:
 - Python 3.7+
 - libclang 18.1.1 (installed via pip)
-- clang++ or clang (system package, for include-path discovery only — does not need to
-  version-match the pinned libclang wheel)
+- clang++ or clang 18 (system package, for include-path discovery — the major version must
+  match the pinned libclang wheel, which cannot parse the headers of a later Clang)
 
 ## Tools
 
