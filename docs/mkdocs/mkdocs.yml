@@ -598,7 +598,8 @@ plugins:
           - 'https://docs.cyberark.com/Downloads/Legal/Privileged%20Session%20Manager%20for%20SSH%20Third-Party%20Notices.pdf'
           - 'https://docs.citrix.com/en-us/provisioning/2203-ltsr/downloads/pvs-third-party-notices-2203.pdf'
           - 'https://docs.citrix.com/en-us/citrix-virtual-apps-desktops/2305/downloads/third-party-notices-apps-and-desktops.pdf'
-        500: ['https://marne.io/licenses'] # customers.md: kept although dead
+          - 'https://marne.io/licenses'
+          - 'https://github.com/amd/vaip'
       ignore_urls:
         - mailto:*
   - privacy:
