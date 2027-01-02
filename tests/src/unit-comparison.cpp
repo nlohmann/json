@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -79,6 +80,39 @@ bool f(A a, B b, U u = U())
     return u(a, b);
 }
 } // namespace
+
+namespace c_string_conversion
+{
+// a serializer that inherits everything else from adl_serializer
+template<typename T, typename SFINAE = void>
+struct derived_serializer : nlohmann::adl_serializer<T, SFINAE>
+{
+    template<typename Json>
+    static void mark(Json& j, const char* /*unused*/)
+    {
+        j.template get_ref<std::string&>() += "!";
+    }
+    template<typename Json, typename Value>
+    static void mark(Json& /*unused*/, const Value& /*unused*/) {}
+
+    template<typename Json, typename Value = T>
+    static auto to_json(Json& j, Value && value) -> decltype(nlohmann::adl_serializer<T, SFINAE>::to_json(j, std::forward<Value>(value)), void())
+    {
+        nlohmann::adl_serializer<T, SFINAE>::to_json(j, std::forward<Value>(value));
+        mark(j, value); // NOLINT(bugprone-use-after-move,hicpp-invalid-access-moved)
+    }
+};
+using derived_json = nlohmann::basic_json<std::map, std::vector, std::string, bool, std::int64_t, std::uint64_t, double, std::allocator, derived_serializer>;
+
+// a to_json() that is found by the namespace of the base class
+struct base {};
+using adl_json = nlohmann::basic_json<std::map, std::vector, std::string, bool, std::int64_t, std::uint64_t, double, std::allocator, nlohmann::adl_serializer, std::vector<std::uint8_t>, base>;
+void to_json(adl_json& j, const char* s); // NOLINT(misc-use-internal-linkage)
+void to_json(adl_json& j, const char* s) // NOLINT(misc-use-internal-linkage)
+{
+    j = std::string(s) + "?";
+}
+} // namespace c_string_conversion
 
 TEST_CASE("lexicographical comparison operators")
 {
@@ -1313,6 +1347,119 @@ TEST_CASE("comparison of scalars (inline fast path)")
         CHECK(json(1) < json::array());
         CHECK(json::object() < json::array());
     }
+}
+
+namespace
+{
+// a serializer that changes C strings: a comparison with one has to use it
+template<typename T, typename SFINAE = void>
+struct shouting_serializer : nlohmann::adl_serializer<T, SFINAE> {};
+template<>
+struct shouting_serializer<const char*, void>
+{
+    template<typename BasicJsonType>
+    static void to_json(BasicJsonType& j, const char* s)
+    {
+        j = std::string(s) + "!";
+    }
+};
+using shouting_json = nlohmann::basic_json<std::map, std::vector, std::string, bool, std::int64_t, std::uint64_t, double, std::allocator, shouting_serializer>;
+
+// == and != with a scalar in both orders, against the comparison of two values;
+// returns the number of results that differ
+template<typename Json, typename Scalar>
+int count_scalar_mismatches(const Json& j, const Scalar scalar, const Json& value)
+{
+    const bool equal = j == value;
+    return static_cast<int>((j == scalar) != equal) + static_cast<int>((scalar == j) != equal)
+           + static_cast<int>((j != scalar) == equal) + static_cast<int>((scalar != j) == equal);
+}
+} // namespace
+
+TEST_CASE_TEMPLATE("equality with a scalar is the equality with its value", Json, nlohmann::json, nlohmann::ordered_json)
+{
+    const std::vector<Json> values =
+    {
+        Json(nullptr), Json(true), Json(false), Json(0), Json(-1), Json(1u), Json(1.0), Json(1.5),
+        Json(std::numeric_limits<double>::quiet_NaN()), Json(""), Json("a"), Json("ab"), Json("b"), Json("null"), Json("1"),
+        Json(std::string("a\0", 2)), Json(std::string("a\0b", 3)), Json(std::string("\0", 1)), Json("\xC3\xA4"),
+        Json(std::string(15, 'x')), Json(std::string(40, 'x')), Json(std::string(40, 'x') + "y"),
+        Json::array(), Json({"a"}), Json::object(), Json({{"a", "a"}}), Json::binary({'a'}), Json(Json::value_t::discarded)
+    };
+
+    SECTION("C strings")
+    {
+        int mismatches = 0;
+        int equal = 0;
+        for (const std::string& text :
+                {
+                    std::string(), std::string("a"), std::string("ab"), std::string("abc"), std::string("b"), std::string("null"), std::string("1"),
+                    std::string("\xC3\xA4"), std::string(15, 'x'), std::string(39, 'x'), std::string(40, 'x'), std::string(41, 'x')
+                })
+        {
+            // (a block of exactly the size of the C string)
+            std::vector<char> buffer(text.begin(), text.end());
+            buffer.push_back('\0');
+            const Json value(text);
+            for (const auto& j : values)
+            {
+                mismatches += count_scalar_mismatches<Json, const char*>(j, buffer.data(), value);
+                mismatches += count_scalar_mismatches<Json, char*>(j, buffer.data(), value);
+                equal += static_cast<int>(j == static_cast<const char*>(buffer.data()));
+            }
+        }
+        CHECK(mismatches == 0);
+        CHECK(equal == 9); // the texts that are among the values
+
+        // a literal ends at its first NUL byte, a string value does not
+        CHECK(Json("a") == "a\0b"); // NOLINT(bugprone-string-literal-with-embedded-nul)
+        CHECK("a\0b" == Json("a")); // NOLINT(bugprone-string-literal-with-embedded-nul)
+        CHECK(Json(std::string("a\0b", 3)) != "a\0b"); // NOLINT(bugprone-string-literal-with-embedded-nul)
+        CHECK("a\0b" != Json(std::string("a\0b", 3))); // NOLINT(bugprone-string-literal-with-embedded-nul)
+    }
+
+    SECTION("other scalars")
+    {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        int mismatches = 0;
+        for (const auto& j : values)
+        {
+            mismatches += count_scalar_mismatches<Json>(j, nullptr, Json(nullptr));
+            mismatches += count_scalar_mismatches<Json>(j, true, Json(true));
+            mismatches += count_scalar_mismatches<Json>(j, 0, Json(0));
+            mismatches += count_scalar_mismatches<Json>(j, -1, Json(-1));
+            mismatches += count_scalar_mismatches<Json>(j, 1, Json(1));
+            mismatches += count_scalar_mismatches<Json>(j, 1u, Json(1u));
+            mismatches += count_scalar_mismatches<Json>(j, 1.0, Json(1.0));
+            mismatches += count_scalar_mismatches<Json>(j, 1.5f, Json(1.5f));
+            mismatches += count_scalar_mismatches<Json>(j, nan, Json(nan));
+        }
+        CHECK(mismatches == 0);
+    }
+}
+
+TEST_CASE("equality with a C string uses the serializer for C strings")
+{
+    const shouting_json j = std::string("a!");
+    CHECK(j == "a");
+    CHECK("a" == j);
+    CHECK(j != "a!");
+    CHECK("a!" != j);
+}
+
+TEST_CASE("comparison with C strings that are converted in another way")
+{
+    const c_string_conversion::derived_json j1 = std::string("a!");
+    CHECK((j1 == "a"));
+    CHECK(("a" == j1));
+    CHECK_FALSE((j1 != "a"));
+    CHECK_FALSE((j1 == "a!"));
+
+    const c_string_conversion::adl_json j2 = std::string("a?");
+    CHECK((j2 == "a"));
+    CHECK(("a" == j2));
+    CHECK_FALSE((j2 != "a"));
+    CHECK_FALSE((j2 == "a?"));
 }
 
 TEST_CASE("equality of strings and object keys of each length")
