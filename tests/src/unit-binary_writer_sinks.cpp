@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 using nlohmann::json;
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -644,6 +645,64 @@ TEST_CASE("runs of numbers in arrays are encoded as the numbers one by one")
 
 // An array that is written in more than one reservation (more numbers than fit
 // one), and arrays of an index with more digits, round trip for every format.
+TEST_CASE("markers and their numbers at every offset of the output buffers")
+{
+    // a marker is written together with the number that follows it, so there
+    // must be room for both; a string moves them over the end of the buffer of
+    // the adapters and of the space a vector grows by
+    json values = json::array();
+    for (const std::uint64_t n :
+            {
+                std::uint64_t{23}, std::uint64_t{24}, std::uint64_t{255}, std::uint64_t{256}, std::uint64_t{65535}, std::uint64_t{65536},
+                std::uint64_t{4294967295u}, std::uint64_t{4294967296u}, std::uint64_t{9223372036854775807u}
+            })
+    {
+        // (strings between the numbers, so that they are no run of numbers)
+        values.push_back(n);
+        values.push_back("");
+        values.push_back(-static_cast<std::int64_t>(n));
+        values.push_back("s");
+    }
+    for (const double x :
+            {
+                0.5, 0.1, -1e300, std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()
+            })
+    {
+        values.push_back(x);
+        values.push_back(false);
+    }
+    values.push_back(json::array({json(std::vector<int>(17, 1)), std::string(300, 'l'), json::object({{std::string(40, 'k'), 0.25}})}));
+
+    std::string mismatches;
+    const auto check = [&mismatches](const std::size_t n, const char* format, const std::vector<std::uint8_t>& from_vector, const std::ostringstream & stream, const std::vector<std::uint8_t>& tail)
+    {
+        // the same bytes for both kinds of output, and after the string the same as without it
+        if (to_bytes(stream.str()) != from_vector || from_vector.size() < tail.size()
+                || !std::equal(tail.begin(), tail.end(), from_vector.end() - static_cast<std::ptrdiff_t>(tail.size())))
+        {
+            mismatches += format + std::to_string(n) + " ";
+        }
+    };
+
+    const std::vector<std::uint8_t> cbor = json::to_cbor(values);
+    const std::vector<std::uint8_t> msgpack = json::to_msgpack(values);
+    const std::vector<std::uint8_t> bon8 = json::to_bon8(values);
+    for (std::size_t n = 600; n <= 1100; ++n)
+    {
+        const json j = {std::string(n, 'p'), values};
+        std::ostringstream cbor_stream;
+        json::to_cbor(j, cbor_stream);
+        check(n, "cbor", json::to_cbor(j), cbor_stream, cbor);
+        std::ostringstream msgpack_stream;
+        json::to_msgpack(j, msgpack_stream);
+        check(n, "msgpack", json::to_msgpack(j), msgpack_stream, msgpack);
+        std::ostringstream bon8_stream;
+        json::to_bon8(j, bon8_stream);
+        check(n, "bon8", json::to_bon8(j), bon8_stream, bon8);
+    }
+    CHECK(mismatches.empty());
+}
+
 TEST_CASE("large arrays and many digits of indices round trip")
 {
     json array = json::array();
@@ -878,4 +937,39 @@ TEST_CASE("output adapters")
         // (the character counts as written, so there is nothing left for the destructor)
     }
 #endif
+}
+
+TEST_CASE("output adapters that outlive the object they are made from")
+{
+    // the binary writers borrow the adapter; a caller who converts to the
+    // shared pointer gets one of its own
+    std::vector<char> as_vector;
+    std::ostringstream as_stream;
+    std::string as_string;
+    const std::vector<nlohmann::detail::output_adapter_t<char>> adapters =
+    {
+        nlohmann::detail::output_adapter<char>(as_vector),
+        nlohmann::detail::output_adapter<char>(as_stream),
+        nlohmann::detail::output_adapter<char>(as_string)
+    };
+    for (const auto& adapter : adapters)
+    {
+        adapter->write_character('a');
+        adapter->write_characters("bc", 2);
+    }
+    CHECK(as_vector == std::vector<char>({'a', 'b', 'c'}));
+    CHECK(as_stream.str() == "abc");
+    CHECK(as_string == "abc");
+
+    // one object, and a copy of it, for several values
+    std::vector<std::uint8_t> bytes;
+    const nlohmann::detail::output_adapter<std::uint8_t> output(bytes);
+    auto copy = output;
+    json::to_cbor(json(1), output);
+    json::to_msgpack(json(2), copy);
+    json::to_ubjson(json(nullptr), output);
+    json::to_bjdata(json(true), copy);
+    json::to_bon8(json(nullptr), output);
+    json::to_bson(json::object(), copy);
+    CHECK(bytes == std::vector<std::uint8_t>({1, 2, 'Z', 'T', 0xFA, 5, 0, 0, 0, 0}));
 }

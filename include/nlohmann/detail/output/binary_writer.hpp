@@ -13,6 +13,7 @@
 #include <cmath> // isnan, isinf
 #include <cstdint> // uint8_t, uint16_t, uint32_t, uint64_t
 #include <cstring> // memcpy
+#include <iterator> // next
 #include <limits> // numeric_limits
 #include <string> // string
 #include <type_traits> // enable_if, is_constructible
@@ -241,24 +242,7 @@ class binary_writer
 
             case value_t::number_float:
             {
-                if (std::isnan(j.m_data.m_value.number_float))
-                {
-                    // NaN is 0xf97e00 in CBOR
-                    oa.write_character(to_char_type(0xF9));
-                    oa.write_character(to_char_type(0x7E));
-                    oa.write_character(to_char_type(0x00));
-                }
-                else if (std::isinf(j.m_data.m_value.number_float))
-                {
-                    // Infinity is 0xf97c00, -Infinity is 0xf9fc00
-                    oa.write_character(to_char_type(0xf9));
-                    oa.write_character(j.m_data.m_value.number_float > 0 ? to_char_type(0x7C) : to_char_type(0xFC));
-                    oa.write_character(to_char_type(0x00));
-                }
-                else
-                {
-                    write_compact_float(j.m_data.m_value.number_float, to_char_type(0xFA), to_char_type(0xFB));
-                }
+                write_cbor_float(j.m_data.m_value.number_float);
                 break;
             }
 
@@ -360,26 +344,22 @@ class binary_writer
         else if (n <= (std::numeric_limits<std::uint8_t>::max)())
         {
             // uint 8
-            oa.write_character(to_char_type(0xCC));
-            write_number(static_cast<std::uint8_t>(n));
+            write_marked_number(to_char_type(0xCC), static_cast<std::uint8_t>(n));
         }
         else if (n <= (std::numeric_limits<std::uint16_t>::max)())
         {
             // uint 16
-            oa.write_character(to_char_type(0xCD));
-            write_number(static_cast<std::uint16_t>(n));
+            write_marked_number(to_char_type(0xCD), static_cast<std::uint16_t>(n));
         }
         else if (n <= (std::numeric_limits<std::uint32_t>::max)())
         {
             // uint 32
-            oa.write_character(to_char_type(0xCE));
-            write_number(static_cast<std::uint32_t>(n));
+            write_marked_number(to_char_type(0xCE), static_cast<std::uint32_t>(n));
         }
         else
         {
             // uint 64
-            oa.write_character(to_char_type(0xCF));
-            write_number(n);
+            write_marked_number(to_char_type(0xCF), n);
         }
     }
 
@@ -946,14 +926,12 @@ class binary_writer
         else if (n <= (std::numeric_limits<std::uint16_t>::max)())
         {
             // array 16, map 16
-            oa.write_character(to_char_type(marker_16));
-            write_number(static_cast<std::uint16_t>(n));
+            write_marked_number(to_char_type(marker_16), static_cast<std::uint16_t>(n));
         }
         else
         {
             // array 32, map 32
-            oa.write_character(to_char_type(marker_32));
-            write_number(static_cast<std::uint32_t>(n));
+            write_marked_number(to_char_type(marker_32), static_cast<std::uint32_t>(n));
         }
     }
 
@@ -1169,6 +1147,39 @@ class binary_writer
         write_container_iterative<msgpack_walk>(root);
     }
 
+    /*!
+    @brief whether the values of the non-empty array or object @a container all
+           have the type marker @a prefix, which is that of the first one
+
+    A loop over the container itself: an iterator of basic_json looks at the
+    type of the value it belongs to in each step.
+    */
+    template<typename ContainerType>
+    bool all_ubjson_prefixes(const ContainerType& container, const CharType prefix, const bool use_bjdata) const
+    {
+        // the first element has been compared with itself
+        for (auto it = std::next(container.begin()); it != container.end(); ++it)
+        {
+            if (ubjson_prefix(element_value(*it), use_bjdata) != prefix)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// the value of an element of an array
+    static const BasicJsonType& element_value(const BasicJsonType& element) noexcept
+    {
+        return element; // NOLINT(bugprone-return-const-ref-from-parameter): only called with elements of an array
+    }
+
+    /// the value of a member of an object
+    static const BasicJsonType& element_value(const typename BasicJsonType::object_t::value_type& member) noexcept
+    {
+        return member.second;
+    }
+
     // a function, not an inline condition: for an object the type is never
     // valueless and MSVC would warn about a constant expression (C4127)
     static constexpr bool valueless_array_fits(const bool valueless_type, const std::size_t size,
@@ -1203,12 +1214,9 @@ class binary_writer
                 throw_size_marker_required(j);
             }
             const CharType first_prefix = ubjson_prefix(j.front(), use_bjdata);
-            // the first element of an array has been compared with itself
-            const bool same_prefix = std::all_of(IsArray ? j.begin() + 1 : j.begin(), j.end(),
-                                                 [this, first_prefix, use_bjdata](const BasicJsonType & v)
-            {
-                return ubjson_prefix(v, use_bjdata) == first_prefix;
-            });
+            const bool same_prefix = IsArray
+                                     ? all_ubjson_prefixes(*j.m_data.m_value.array, first_prefix, use_bjdata)
+                                     : all_ubjson_prefixes(*j.m_data.m_value.object, first_prefix, use_bjdata);
 
             // an optimized array of a valueless type carries no payload, so a
             // reader has nothing but the declared count to bound the allocation
@@ -1807,7 +1815,7 @@ class binary_writer
     void store_little_endian(CharType* out, const NumberType n) const noexcept
     {
         std::memcpy(out, &n, sizeof(NumberType));
-        if (!is_little_endian)
+        if (!little_endianness())
         {
             std::reverse(out, out + sizeof(NumberType)); // LCOV_EXCL_LINE (big-endian hosts only)
         }
@@ -2398,7 +2406,7 @@ class binary_writer
             return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
         }
         const auto le_size = static_cast<std::uint32_t>(size);
-        oa.overwrite(pos, is_little_endian ? le_size : byteswap(le_size));
+        oa.overwrite(pos, little_endianness() ? le_size : byteswap(le_size));
         return true;
     }
 
@@ -2720,23 +2728,19 @@ class binary_writer
         }
         else if (argument <= (std::numeric_limits<std::uint8_t>::max)())
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x18)));
-            write_number(static_cast<std::uint8_t>(argument));
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x18)), static_cast<std::uint8_t>(argument));
         }
         else if (argument <= (std::numeric_limits<std::uint16_t>::max)())
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x19)));
-            write_number(static_cast<std::uint16_t>(argument));
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x19)), static_cast<std::uint16_t>(argument));
         }
         else if (argument <= (std::numeric_limits<std::uint32_t>::max)())
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x1A)));
-            write_number(static_cast<std::uint32_t>(argument));
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x1A)), static_cast<std::uint32_t>(argument));
         }
         else
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x1B)));
-            write_number(argument);
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x1B)), argument);
         }
     }
 
@@ -2780,7 +2784,7 @@ class binary_writer
     {
         out[0] = to_char_type(first_byte);
         const unsigned unused_bits = 64u - ((8u << size_class) >> 1u);
-        const std::uint64_t tail = is_little_endian ? byteswap(value) >> unused_bits : value << unused_bits;
+        const std::uint64_t tail = little_endianness() ? byteswap(value) >> unused_bits : value << unused_bits;
         std::memcpy(out + 1, &tail, sizeof(tail));
         return ((std::size_t{1} << size_class) >> 1u) + 1;
     }
@@ -3009,6 +3013,13 @@ class binary_writer
     void write_cbor_integer(const BasicJsonType& j, std::true_type /*fits_64_bits*/)
     {
         oa.commit(encode_cbor_integer(oa.reserve(integer_encoding_space), j));
+    }
+
+    /// write a float as CBOR, into space reserved from the sink
+    JSON_HEDLEY_NEVER_INLINE
+    void write_cbor_float(const number_float_t n)
+    {
+        oa.commit(encode_cbor_float(oa.reserve(integer_encoding_space), n));
     }
 
     /// write a number_integer or number_unsigned value of a number type wider
@@ -3591,11 +3602,11 @@ class binary_writer
         std::uint64_t tail = 0;
         if (use_bjdata)
         {
-            tail = is_little_endian ? raw : byteswap(raw);
+            tail = little_endianness() ? raw : byteswap(raw);
         }
         else
         {
-            tail = is_little_endian ? byteswap(raw) >> unused_bits : raw << unused_bits;
+            tail = little_endianness() ? byteswap(raw) >> unused_bits : raw << unused_bits;
         }
         std::memcpy(out, &tail, sizeof(tail));
         return out + (std::size_t{1} << size_class);
@@ -3876,7 +3887,7 @@ class binary_writer
     {
         std::array<CharType, sizeof(NumberType)> vec{};
         std::memcpy(vec.data(), &n, sizeof(NumberType));
-        if (is_little_endian != output_little_endian)
+        if (little_endianness() != output_little_endian)
         {
             reverse_bytes(vec);
         }
@@ -4286,54 +4297,85 @@ class binary_writer
     */
     static bool bjdata_ndarray_elements_in_range(const BasicJsonType& array_data, const CharType dtype)
     {
-        for (const auto& el : array_data)
+        // 'D' (double) already spans the full range of number_float_t
+        if (dtype == 'D')
         {
-            bool ok = true;
-            switch (dtype)
-            {
-                case 'U':
-                case 'B':
-                    ok = bjdata_ndarray_value_in_range<std::uint8_t>(el);
-                    break;
-                case 'C':
-                    // BJData limits a char to 0..127 (the intersection of the int8 and uint8 ranges)
-                    ok = bjdata_ndarray_value_in_range<std::int8_t>(el) && bjdata_ndarray_value_in_range<std::uint8_t>(el);
-                    break;
-                case 'i':
-                    ok = bjdata_ndarray_value_in_range<std::int8_t>(el);
-                    break;
-                case 'u':
-                    ok = bjdata_ndarray_value_in_range<std::uint16_t>(el);
-                    break;
-                case 'I':
-                    ok = bjdata_ndarray_value_in_range<std::int16_t>(el);
-                    break;
-                case 'm':
-                    ok = bjdata_ndarray_value_in_range<std::uint32_t>(el);
-                    break;
-                case 'l':
-                    ok = bjdata_ndarray_value_in_range<std::int32_t>(el);
-                    break;
-                case 'M':
-                    ok = bjdata_ndarray_value_in_range<std::uint64_t>(el);
-                    break;
-                case 'L':
-                    ok = bjdata_ndarray_value_in_range<std::int64_t>(el);
-                    break;
-                case 'd':
-                    ok = bjdata_ndarray_float_in_range(el);
-                    break;
-                case 'D':
-                default:
-                    // 'D' (double) already spans the full range of number_float_t
-                    break;
-            }
-            if (!ok)
+            return true;
+        }
+
+        // the dtype is looked at once and not for every element
+        const bool is_float = dtype == 'd';
+        std::int64_t lowest = 0;
+        std::uint64_t highest = 0;
+        bjdata_ndarray_limits(dtype, lowest, highest);
+        for (const auto& el : *array_data.m_data.m_value.array) // NOLINT(readability-use-anyofallof)
+        {
+            if (!(is_float ? bjdata_ndarray_float_in_range(el) : bjdata_ndarray_integer_in_range(el, lowest, highest)))
             {
                 return false;
             }
         }
         return true;
+    }
+
+    /// the smallest and the largest integer of the ND-array dtype marker
+    /// @a dtype; not used for the floating-point ones
+    static void bjdata_ndarray_limits(const CharType dtype, std::int64_t& lowest, std::uint64_t& highest) noexcept
+    {
+        switch (dtype)
+        {
+            case 'U':
+            case 'B':
+                highest = (std::numeric_limits<std::uint8_t>::max)();
+                break;
+            case 'C':
+                // BJData limits a char to 0..127 (the intersection of the int8 and uint8 ranges)
+                highest = 127;
+                break;
+            case 'i':
+                lowest = (std::numeric_limits<std::int8_t>::min)(); // NOLINT(bugprone-signed-char-misuse,cert-str34-c): the sign is wanted
+                highest = 127;
+                break;
+            case 'u':
+                highest = (std::numeric_limits<std::uint16_t>::max)();
+                break;
+            case 'I':
+                lowest = (std::numeric_limits<std::int16_t>::min)();
+                highest = 32767;
+                break;
+            case 'm':
+                highest = (std::numeric_limits<std::uint32_t>::max)();
+                break;
+            case 'l':
+                lowest = (std::numeric_limits<std::int32_t>::min)();
+                highest = 2147483647;
+                break;
+            case 'M':
+                highest = (std::numeric_limits<std::uint64_t>::max)();
+                break;
+            case 'L':
+                lowest = (std::numeric_limits<std::int64_t>::min)();
+                highest = static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)());
+                break;
+            default:
+                break;
+        }
+    }
+
+    /// whether the integer @a el, of either kind, is in [@a lowest, @a highest];
+    /// see @ref bjdata_ndarray_value_in_range
+    static bool bjdata_ndarray_integer_in_range(const BasicJsonType& el, const std::int64_t lowest, const std::uint64_t highest) noexcept
+    {
+        if (el.is_number_unsigned())
+        {
+            return integer_fits_max<std::uint64_t>(el.m_data.m_value.number_unsigned) && static_cast<std::uint64_t>(el.m_data.m_value.number_unsigned) <= highest;
+        }
+        if (!integer_fits<std::int64_t>(el.m_data.m_value.number_integer))
+        {
+            return false;
+        }
+        const auto value = static_cast<std::int64_t>(el.m_data.m_value.number_integer);
+        return value < 0 ? value >= lowest : static_cast<std::uint64_t>(value) <= highest;
     }
 
     /*!
@@ -4449,7 +4491,7 @@ class binary_writer
         // API stores int literals as signed), so both are accepted here and the
         // writes below go through get<>, which reads the member that is active.
         const bool ndarray_is_float = (dtype == 'd' || dtype == 'D');
-        for (const auto& el : array_data)
+        for (const auto& el : *array_data.m_data.m_value.array)
         {
             if (ndarray_is_float ? !el.is_number_float() : !el.is_number_integer())
             {
@@ -4989,7 +5031,7 @@ class binary_writer
     @throw type_error.316 if @a s is not valid UTF-8, because the end of a
            string is determined from its encoding
     */
-    void write_bon8_string(const string_t& s, bool& string_open, const BasicJsonType& context)
+    JSON_HEDLEY_ALWAYS_INLINE void write_bon8_string(const string_t& s, bool& string_open, const BasicJsonType& context)
     {
         check_utf8(s, context);
 
@@ -5041,6 +5083,23 @@ class binary_writer
         JSON_THROW(type_error::create(exception_id::invalid_utf8, concat("invalid UTF-8 byte at index ", std::to_string(index), ": 0x", detail::hex_byte(data[index])), &context));
     }
 
+    /// whether @a s is valid UTF-8: with the vector check of check_utf8() for
+    /// strings of bytes, which only replace and ignore still did byte by byte
+    static bool is_well_formed_utf8(const string_t& s) noexcept
+    {
+        return is_well_formed_utf8(s, std::integral_constant<bool, sizeof(typename string_t::value_type) == 1> {});
+    }
+
+    static bool is_well_formed_utf8(const string_t& s, std::true_type /*is_byte*/) noexcept
+    {
+        return valid_utf8_string(reinterpret_cast<const unsigned char*>(s.data()), s.size());
+    }
+
+    static bool is_well_formed_utf8(const string_t& s, std::false_type /*is_byte*/) noexcept
+    {
+        return is_valid_utf8(s);
+    }
+
     /*!
     @brief return @a s as it should be written, honoring @ref error_handler
 
@@ -5088,7 +5147,7 @@ class binary_writer
             case error_handler_t::replace:
             case error_handler_t::ignore:
             default:
-                if (is_valid_utf8(s))
+                if (is_well_formed_utf8(s))
                 {
                     return s; // NOLINT(bugprone-return-const-ref-from-parameter): callers pass lvalues that outlive the call
                 }
@@ -5114,7 +5173,7 @@ class binary_writer
     */
     const string_t& sanitize_utf8_for_bson_write(const string_t& s, string_t& storage) const
     {
-        if (error_handler == error_handler_t::keep || error_handler == error_handler_t::strict || is_valid_utf8(s))
+        if (error_handler == error_handler_t::keep || error_handler == error_handler_t::strict || is_well_formed_utf8(s))
         {
             return s; // NOLINT(bugprone-return-const-ref-from-parameter): callers pass lvalues that outlive the call
         }
@@ -5142,13 +5201,11 @@ class binary_writer
     {
         if (value < (std::numeric_limits<std::int32_t>::min)() || value > (std::numeric_limits<std::int32_t>::max)())
         {
-            oa.write_character(to_char_type(0x8D));
-            write_number(value);
+            write_marked_number(to_char_type(0x8D), value);
         }
         else if (value < -33818506 || value > 67637031)
         {
-            oa.write_character(to_char_type(0x8C));
-            write_number(static_cast<std::int32_t>(value));
+            write_marked_number(to_char_type(0x8C), static_cast<std::int32_t>(value));
         }
         else if (value <= -264075)
         {
@@ -5305,13 +5362,24 @@ class binary_writer
         std::memcpy(vec.data(), &n, sizeof(NumberType));
 
         // step 2: write the array to output (with possible reordering)
-        if (is_little_endian != OutputIsLittleEndian)
+        if (little_endianness() != OutputIsLittleEndian)
         {
             // reverse byte order prior to conversion if necessary
             reverse_bytes(vec);
         }
 
         oa.write_characters(vec.data(), sizeof(NumberType));
+    }
+
+    /// write @a marker and then @a n in network order, with one check for
+    /// space in the sink instead of one for each
+    template<typename NumberType>
+    void write_marked_number(const CharType marker, const NumberType n)
+    {
+        CharType* const out = oa.reserve(1 + sizeof(NumberType));
+        *out = marker;
+        store_number(out + 1, n, false);
+        oa.commit(1 + sizeof(NumberType));
     }
 
     /// whether @a n is written as a float32 by @ref write_compact_float
@@ -5384,16 +5452,7 @@ class binary_writer
     /// no longer needs to be passed in.
     void write_compact_float(const number_float_t n, const CharType float32_marker, const CharType float64_marker)
     {
-        if (fits_float32(n))
-        {
-            oa.write_character(float32_marker);
-            write_number(static_cast<float>(n));
-        }
-        else
-        {
-            oa.write_character(float64_marker);
-            write_number(n);
-        }
+        oa.commit(encode_compact_float(oa.reserve(integer_encoding_space), n, float32_marker, float64_marker));
     }
 
   public:
@@ -5449,9 +5508,6 @@ class binary_writer
     }
 
   private:
-    /// whether we can assume little endianness
-    const bool is_little_endian = little_endianness();
-
     /// the output
     OutputSinkType oa;
 

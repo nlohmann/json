@@ -9672,9 +9672,6 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <type_traits> // false_type, integral_constant, is_convertible, is_integral, is_same, remove_cv, remove_reference, true_type
 #include <utility> // make_pair, move
 #include <vector> // vector
-#ifdef __cpp_lib_byteswap
-    #include <bit>  //byteswap
-#endif
 
 // #include <nlohmann/detail/bit_ops.hpp>
 
@@ -11559,7 +11556,6 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 #include <algorithm> // copy, find_if, min
-#include <array> // array
 #include <cstddef>
 #include <functional> // hash
 #include <limits> // numeric_limits
@@ -14276,21 +14272,67 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix_run_non_ascii(const unsi
     }
 }
 
+#if JSON_SCAN_VECTOR_UTF8
+// Continue valid_utf8_prefix() at pos (a character boundary) with the vector
+// check, and one sequence at a time in the block where it stops. Kept out of
+// line so the callers stay small.
+JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_vector(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
+{
+#if JSON_SCAN_SSSE3_DISPATCH
+    if (cpu_has_ssse3()) // NOLINT(readability/braces)
+#endif
+    {
+        const unsigned char* const start = data + pos;
+        pos = static_cast<std::size_t>(utf8_block_boundary(start, vector_utf8_valid_blocks(start, data + n)) - data);
+    }
+    if (pos == n)
+    {
+        return n;
+    }
+    // valid_utf8_prefix_after_non_ascii() expects an ASCII character at pos
+    return data[pos] < 0x80u ? valid_utf8_prefix_after_non_ascii(data, data + pos, data + n) : valid_utf8_prefix_run_non_ascii(data, n, pos);
+}
+#endif
+
+// valid_utf8_prefix_run_non_ascii() for a string whose length is not known
+// (BON8): n is the rest of the input and says nothing about the length of the
+// string, so the vector check starts only after 64 bytes that belong to it.
+inline std::size_t valid_utf8_prefix_run_open_end(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
+{
+#if JSON_SCAN_VECTOR_UTF8
+    constexpr std::size_t head = 64;
+    if (n - pos > head)
+    {
+        // the next value of a BON8 message often starts like a character
+        if ((data[pos + 1] & 0xC0u) != 0x80u)
+        {
+            return pos;
+        }
+        const std::size_t length = valid_utf8_prefix_run_non_ascii(data, pos + head, pos);
+        // a sequence of up to 4 bytes may be cut at the end of the head
+        return JSON_HEDLEY_UNLIKELY(length > pos + head - 4) ? valid_utf8_prefix_vector(data, n, length) : length;
+    }
+#endif
+    return valid_utf8_prefix_run_non_ascii(data, n, pos);
+}
+
 // Stop at an invalid UTF-8 lead byte (e.g. BON8 0xFF) at @a pos, or validate
 // a valid non-ASCII lead byte.
+template<bool OpenEnd>
 JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix_at_non_ascii(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
 {
     if (data[pos] < 0xC2u || data[pos] > 0xF4u)
     {
         return pos;
     }
-    return valid_utf8_prefix_run_non_ascii(data, n, pos);
+    return OpenEnd ? valid_utf8_prefix_run_open_end(data, n, pos) : valid_utf8_prefix_run_non_ascii(data, n, pos);
 }
 
 // Scan ASCII runs longer than 16 bytes (or short <= 16-byte inputs containing
 // a non-ASCII byte after byte 0) with SSE2/NEON/SWAR + CTZ. Kept out of line
 // so valid_utf8_prefix() stays small when inlined into callers.
-JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
+template<bool OpenEnd>
+JSON_HEDLEY_NEVER_INLINE std::size_t valid_utf8_prefix_ascii_long(const unsigned char* data, std::size_t n, std::size_t pos) noexcept
 {
 #if JSON_SCAN_SSE2
     // NOLINTBEGIN(portability-simd-intrinsics)
@@ -14301,7 +14343,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
         if (mask != 0)
         {
             pos += static_cast<std::size_t>(count_trailing_zeros(static_cast<std::uint64_t>(mask)));
-            return valid_utf8_prefix_at_non_ascii(data, n, pos);
+            return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
         }
         pos += 16;
     }
@@ -14318,7 +14360,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
             return n;
         }
         pos = (n - 16) + static_cast<std::size_t>(count_trailing_zeros(static_cast<std::uint64_t>(mask)));
-        return valid_utf8_prefix_at_non_ascii(data, n, pos);
+        return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
     }
     // NOLINTEND(portability-simd-intrinsics)
 #elif JSON_SCAN_NEON
@@ -14330,7 +14372,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
             const uint8x16_t hi = vcltq_s8(vreinterpretq_s8_u8(v), vdupq_n_s8(0));
             const std::uint64_t bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(hi), 4)), 0);
             pos += static_cast<std::size_t>(count_trailing_zeros(bits) >> 2u);
-            return valid_utf8_prefix_at_non_ascii(data, n, pos);
+            return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
         }
         pos += 16;
     }
@@ -14348,7 +14390,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
         const uint8x16_t hi = vcltq_s8(vreinterpretq_s8_u8(vtail), vdupq_n_s8(0));
         const std::uint64_t bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(hi), 4)), 0);
         pos = (n - 16) + static_cast<std::size_t>(count_trailing_zeros(bits) >> 2u);
-        return valid_utf8_prefix_at_non_ascii(data, n, pos);
+        return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
     }
 #else
     constexpr std::uint64_t high = 0x8080808080808080ull;
@@ -14358,7 +14400,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
         if (bad != 0)
         {
             pos += static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u;
-            return valid_utf8_prefix_at_non_ascii(data, n, pos);
+            return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
         }
         pos += 8;
     }
@@ -14374,14 +14416,14 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
             return n;
         }
         pos = (n - 8) + (static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u);
-        return valid_utf8_prefix_at_non_ascii(data, n, pos);
+        return valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
     }
 #endif
     while (pos < n && data[pos] < 0x80u)
     {
         ++pos;
     }
-    return pos == n ? n : valid_utf8_prefix_at_non_ascii(data, n, pos);
+    return pos == n ? n : valid_utf8_prefix_at_non_ascii<OpenEnd>(data, n, pos);
 }
 
 // Return the length of the longest prefix of [data, data+n) that consists of
@@ -14392,6 +14434,7 @@ JSON_HEDLEY_NEVER_INLINE inline std::size_t valid_utf8_prefix_ascii_long(const u
 // short BON8 ASCII strings (stopping at 0xFF within the first 16 bytes) finish
 // inline; longer ASCII runs continue in valid_utf8_prefix_ascii_long() with
 // SSE2/NEON/SWAR + CTZ.
+template<bool OpenEnd = false>
 JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* data, std::size_t n) noexcept
 {
     if (n == 0)
@@ -14403,7 +14446,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* dat
     {
         if (n <= 16)
         {
-            return is_short_ascii(data, n) ? n : valid_utf8_prefix_ascii_long(data, n, 0);
+            return is_short_ascii(data, n) ? n : valid_utf8_prefix_ascii_long<OpenEnd>(data, n, 0);
         }
 #if JSON_SCAN_SSE2
         // NOLINTBEGIN(portability-simd-intrinsics)
@@ -14411,7 +14454,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* dat
         const auto mask = static_cast<unsigned int>(_mm_movemask_epi8(v));
         if (mask == 0)
         {
-            return valid_utf8_prefix_ascii_long(data, n, 16);
+            return valid_utf8_prefix_ascii_long<OpenEnd>(data, n, 16);
         }
         pos = static_cast<std::size_t>(count_trailing_zeros(static_cast<std::uint64_t>(mask)));
         // NOLINTEND(portability-simd-intrinsics)
@@ -14427,7 +14470,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* dat
             bad = read_eight_bytes(data + 8) & high;
             if (bad == 0)
             {
-                return valid_utf8_prefix_ascii_long(data, n, 16);
+                return valid_utf8_prefix_ascii_long<OpenEnd>(data, n, 16);
             }
             pos = 8u + (static_cast<std::size_t>(count_trailing_zeros(bad)) / 8u);
         }
@@ -14437,7 +14480,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t valid_utf8_prefix(const unsigned char* dat
             return pos;
         }
     }
-    return valid_utf8_prefix_run_non_ascii(data, n, pos);
+    return OpenEnd ? valid_utf8_prefix_run_open_end(data, n, pos) : valid_utf8_prefix_run_non_ascii(data, n, pos);
 }
 
 // Continue valid_utf8_string() for inputs longer than 16 bytes or containing
@@ -17586,6 +17629,45 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/string_concat.hpp>
 
+// #include <nlohmann/detail/uninitialized_array.hpp>
+//     __ _____ _____ _____
+//  __|  |   __|     |   | |  JSON for Modern C++
+// |  |  |__   |  |  | | | |  version 3.12.0
+// |_____|_____|_____|_|___|  https://github.com/nlohmann/json
+//
+// SPDX-FileCopyrightText: 2013-2026 Niels Lohmann <https://nlohmann.me>
+// SPDX-License-Identifier: MIT
+
+
+
+#include <array> // array
+#include <cstddef> // size_t
+
+// #include <nlohmann/detail/abi_macros.hpp>
+
+
+NLOHMANN_JSON_NAMESPACE_BEGIN
+namespace detail
+{
+
+/*!
+@brief a std::array whose elements are left uninitialized
+
+For buffers that are written before they are read, where zeroing would cost
+more than using them. The user-provided constructor keeps the member
+initialization (`{}`), which -Weffc++ asks for, from zeroing the elements; a
+defaulted constructor would not. Elements of class type are still
+default-constructed, which must not throw.
+*/
+template<typename T, std::size_t N>
+struct uninitialized_array : std::array<T, N>
+{
+    uninitialized_array() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
+};
+
+}  // namespace detail
+NLOHMANN_JSON_NAMESPACE_END
+
 NLOHMANN_JSON_NAMESPACE_BEGIN
 
 /*!
@@ -18592,15 +18674,8 @@ class json_sax_dom_parser : public json_sax_dom_error_state
 
         static constexpr std::size_t local_capacity = 8;
 
-        /// the first frames, left uninitialized: a frame is written before it is
-        /// read (the user-provided constructor keeps the member initialization,
-        /// which -Weffc++ asks for, from zeroing them)
-        struct local_frames : std::array<frame, local_capacity>
-        {
-            local_frames() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-        };
-
-        local_frames local;
+        /// the first frames; a frame is written before it is read
+        uninitialized_array<frame, local_capacity> local;
         /// the frames once there are more than local_capacity of them
         std::unique_ptr<frame[]> heap {}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays,readability-redundant-member-init)
         frame* data = local.data();
@@ -20446,10 +20521,19 @@ enum class cbor_tag_handler_t
 
 @note from https://stackoverflow.com/a/1001328/266378
 */
-inline bool little_endianness(int num = 1) noexcept
+#if JSON_LITTLE_ENDIAN_TARGET || JSON_BIG_ENDIAN_TARGET
+// the compiler tells the byte order, so that no check is left at run time
+constexpr bool little_endianness() noexcept
 {
-    return *reinterpret_cast<char*>(&num) == 1;
+    return JSON_LITTLE_ENDIAN_TARGET != 0;
 }
+#else
+inline bool little_endianness() noexcept
+{
+    const int num = 1;
+    return *reinterpret_cast<const char*>(&num) == 1;
+}
+#endif
 
 /*!
 @brief largest element count accepted for a UBJSON container of a valueless type
@@ -21076,6 +21160,143 @@ class binary_reader
         }
     }
 
+    /// the number of bytes of a value that @ref parse_bson_scalar_run reads;
+    /// npos for every other element type
+    static std::size_t bson_scalar_size(const unsigned char element_type) noexcept
+    {
+        switch (element_type)
+        {
+            case 0x01: // double
+            case 0x11: // uint64
+            case 0x12: // int64
+                return 8;
+            case 0x10: // int32
+                return 4;
+            case 0x08: // boolean
+                return 1;
+            case 0x0A: // null
+                return 0;
+            default:
+                return npos;
+        }
+    }
+
+    /// load a little-endian number of a BSON element from the input block
+    template<typename NumberType>
+    NumberType load_bson_number(const unsigned char* data) const noexcept
+    {
+        NumberType result{};
+        std::memcpy(&result, data, sizeof(NumberType));
+        if (!little_endianness())
+        {
+            byte_swap(result);
+        }
+        return result;
+    }
+
+    /*!
+    @brief read the numbers, booleans, and nulls that follow in an array,
+           without the per-element bookkeeping of @ref parse_bson_internal
+
+    Stops at the end of the array, at any other kind of element, at a name of
+    more than 7 bytes, at an element that does not end before the array's
+    terminator must be, at a name that error_handler_t::strict rejects, and
+    when fewer than 17 bytes (the longest of these elements) are left in the
+    input. All of those are left to @ref parse_bson_internal, which reads them
+    the same way and reports the errors.
+
+    Out of line, so that @ref parse_bson_element_internal stays small.
+
+    The array is the one on top of @ref container_stack.
+
+    @return whether the SAX parser accepted the values
+    */
+    JSON_HEDLEY_NEVER_INLINE
+    bool parse_bson_scalar_run()
+    {
+        // nothing pushes onto the stack while the run reads scalars
+        const std::size_t end_position = container_stack.back().end_position;
+        while (ia.bulk_remaining() >= 17)
+        {
+            const auto* const data = reinterpret_cast<const unsigned char*>(ia.bulk_data());
+            const unsigned char element_type = data[0];
+            const std::size_t value_size = bson_scalar_size(element_type);
+            if (value_size > 8)
+            {
+                return true;
+            }
+            // the names of an array's elements are not passed on
+            const std::size_t name_length = find_zero_byte(data + 1, 8);
+            // type, name, its terminator, value
+            const std::size_t size = name_length + 2 + value_size;
+            if (name_length == 8 || chars_read + size >= end_position
+                    || (error_handler == error_handler_t::strict && !valid_utf8_string(data + 1, name_length)))
+            {
+                return true;
+            }
+
+            const unsigned char* const value = data + name_length + 2;
+            // the last byte read byte by byte is the name's terminator
+            bulk_advance(size, 0x00);
+            bool accepted = false;
+            switch (element_type)
+            {
+                case 0x01:
+                    accepted = emit_float(load_bson_number<double>(value));
+                    break;
+                case 0x08:
+                    accepted = sax->boolean(value[0] != 0);
+                    break;
+                case 0x0A:
+                    accepted = sax->null();
+                    break;
+                case 0x10:
+                    accepted = emit_signed(load_bson_number<std::int32_t>(value));
+                    break;
+                case 0x11:
+                    accepted = emit_unsigned(load_bson_number<std::uint64_t>(value));
+                    break;
+                default: // 0x12
+                    accepted = emit_signed(load_bson_number<std::int64_t>(value));
+                    break;
+            }
+            if (JSON_HEDLEY_UNLIKELY(!accepted))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /*!
+    @brief open a BSON array and read the scalars it begins with (see
+           @ref parse_bson_scalar_run)
+
+    The run is only called if the first element is a scalar, so that arrays of
+    arrays or objects do not pay for a call.
+
+    @return whether the SAX parser accepted the array and the values read
+    */
+    bool enter_bson_array()
+    {
+        return open_bson_document(/*is_object*/false) && try_bson_scalar_run(std::integral_constant<bool, bulk_scan> {});
+    }
+
+    bool try_bson_scalar_run(std::true_type /*bulk*/)
+    {
+        if (ia.bulk_remaining() == 0 || bson_scalar_size(static_cast<unsigned char>(*ia.bulk_data())) > 8)
+        {
+            return true;
+        }
+        return parse_bson_scalar_run();
+    }
+
+    /// input that is not contiguous: every element is read by parse_bson_internal
+    bool try_bson_scalar_run(std::false_type /*bulk*/) const noexcept
+    {
+        return true;
+    }
+
     /*!
     @brief Parses a C-style string from the BSON input.
     @param[in,out] result  A reference to the string variable where the read
@@ -21320,7 +21541,7 @@ class binary_reader
 
             case 0x04: // array
             {
-                return open_bson_document(/*is_object*/false);
+                return enter_bson_array();
             }
 
             case 0x05: // binary
@@ -22334,7 +22555,7 @@ class binary_reader
     {
         NumberType result{};
         std::memcpy(&result, data, sizeof(NumberType));
-        if (is_little_endian)
+        if (little_endianness())
         {
             byte_swap(result);
         }
@@ -24278,7 +24499,7 @@ class binary_reader
     {
         constexpr std::size_t size = sizeof(NumberType);
         // UBJSON stores numbers big-endian, BJData little-endian
-        const bool swap = is_little_endian != (input_format == input_format_t::bjdata);
+        const bool swap = little_endianness() != (input_format == input_format_t::bjdata);
         while (remaining != 0 && ia.bulk_remaining() >= size)
         {
             NumberType number{};
@@ -24311,7 +24532,7 @@ class binary_reader
         }
         const auto* const data = reinterpret_cast<const unsigned char*>(ia.bulk_data());
         // UBJSON stores numbers big-endian, BJData little-endian
-        const bool swap = is_little_endian != (input_format == input_format_t::bjdata);
+        const bool swap = little_endianness() != (input_format == input_format_t::bjdata);
         const std::size_t start = chars_read;
         std::size_t read = 0;
         bool accepted = true;
@@ -24373,6 +24594,133 @@ class binary_reader
     bool emit_ubjson_number(const NumberType number)
     {
         return emit_unsigned(number);
+    }
+
+    /*!
+    @brief read the integers, floats, booleans, and nulls that follow in an
+           array without a type marker, without the per-element bookkeeping of
+           @ref parse_ubjson_internal
+
+    The array is the one on top of @ref container_stack. If it has a count,
+    the input is in front of the marker of the next element; otherwise, that
+    marker has been read into @a current, as the loop needs it to find the end.
+    The run leaves the input in the same state: it stops in front of (or, without
+    a count, after reading) the marker of any other element, and when fewer than
+    9 bytes (a marker and the longest of these values) are left.
+
+    @return whether the SAX parser accepted the values
+    */
+    JSON_HEDLEY_NEVER_INLINE
+    bool parse_ubjson_scalar_run(std::true_type /*bulk*/)
+    {
+        // nothing pushes onto the stack while the run reads scalars
+        std::size_t& remaining = container_stack.back().remaining;
+        const bool counted = remaining != npos;
+        const bool bjdata = input_format == input_format_t::bjdata;
+        // the bytes of the marker that are still in the input
+        const std::size_t marker_size = counted ? 1 : 0;
+        while (remaining != 0 && ia.bulk_remaining() >= 9)
+        {
+            const auto* const data = reinterpret_cast<const unsigned char*>(ia.bulk_data());
+            const char_int_type head = counted ? static_cast<char_int_type>(data[0]) : current;
+            const unsigned char* const payload = data + marker_size;
+            bool accepted = false;
+            switch (head)
+            {
+                case 'T':
+                    bulk_advance(marker_size, static_cast<unsigned char>(head));
+                    accepted = sax->boolean(true);
+                    break;
+                case 'F':
+                    bulk_advance(marker_size, static_cast<unsigned char>(head));
+                    accepted = sax->boolean(false);
+                    break;
+                case 'Z':
+                    bulk_advance(marker_size, static_cast<unsigned char>(head));
+                    accepted = sax->null();
+                    break;
+                case 'U':
+                    accepted = emit_ubjson_scalar<std::uint8_t>(payload, marker_size, head);
+                    break;
+                case 'i':
+                    accepted = emit_ubjson_scalar<std::int8_t>(payload, marker_size, head);
+                    break;
+                case 'I':
+                    accepted = emit_ubjson_scalar<std::int16_t>(payload, marker_size, head);
+                    break;
+                case 'l':
+                    accepted = emit_ubjson_scalar<std::int32_t>(payload, marker_size, head);
+                    break;
+                case 'L':
+                    accepted = emit_ubjson_scalar<std::int64_t>(payload, marker_size, head);
+                    break;
+                case 'd':
+                    accepted = emit_ubjson_scalar<float>(payload, marker_size, head);
+                    break;
+                case 'D':
+                    accepted = emit_ubjson_scalar<double>(payload, marker_size, head);
+                    break;
+                case 'u':
+                    if (!bjdata)
+                    {
+                        return true;
+                    }
+                    accepted = emit_ubjson_scalar<std::uint16_t>(payload, marker_size, head);
+                    break;
+                case 'm':
+                    if (!bjdata)
+                    {
+                        return true;
+                    }
+                    accepted = emit_ubjson_scalar<std::uint32_t>(payload, marker_size, head);
+                    break;
+                case 'M':
+                    if (!bjdata)
+                    {
+                        return true;
+                    }
+                    accepted = emit_ubjson_scalar<std::uint64_t>(payload, marker_size, head);
+                    break;
+                default:
+                    // any other value is read by get_ubjson_value
+                    return true;
+            }
+            if (JSON_HEDLEY_UNLIKELY(!accepted))
+            {
+                return false;
+            }
+            if (counted)
+            {
+                --remaining;
+            }
+            else
+            {
+                get_ignore_noop();
+            }
+        }
+        return true;
+    }
+
+    /// input that is not contiguous: every element is read by get_ubjson_value
+    bool parse_ubjson_scalar_run(std::false_type /*bulk*/) const noexcept
+    {
+        return true;
+    }
+
+    /// pass the number at @a payload to the SAX parser, as get_ubjson_value does
+    /// (see @ref bulk_advance)
+    template<typename NumberType>
+    bool emit_ubjson_scalar(const unsigned char* payload, const std::size_t marker_size, const char_int_type head)
+    {
+        NumberType number{};
+        std::memcpy(&number, payload, sizeof(NumberType));
+        // UBJSON stores numbers big-endian, BJData little-endian
+        if (little_endianness() != (input_format == input_format_t::bjdata))
+        {
+            byte_swap(number);
+        }
+        bulk_advance(marker_size + sizeof(NumberType), static_cast<unsigned char>(head));
+        return emit_ubjson_number(number);
     }
 
     /*!
@@ -24513,11 +24861,21 @@ class binary_reader
                 return false;
             }
 
-            return size_and_type.second == 0
-                   || parse_ubjson_typed_run(container_stack.back().remaining, size_and_type.second, std::integral_constant<bool, bulk_scan> {});
+            if (size_and_type.second == 0)
+            {
+                // as for CBOR (see enter_cbor_array), one element is not tried
+                return size_and_type.first <= 1 || parse_ubjson_scalar_run(std::integral_constant<bool, bulk_scan> {});
+            }
+            return parse_ubjson_typed_run(container_stack.back().remaining, size_and_type.second, std::integral_constant<bool, bulk_scan> {});
         }
 
-        return enter_array(detail::unknown_size());
+        if (JSON_HEDLEY_UNLIKELY(!enter_array(detail::unknown_size())))
+        {
+            return false;
+        }
+        // an empty array and one of containers or strings are not tried: the
+        // run could not read an element
+        return current == ']' || current == '[' || current == '{' || current == 'S' || parse_ubjson_scalar_run(std::integral_constant<bool, bulk_scan> {});
     }
 
     /*!
@@ -25073,7 +25431,7 @@ class binary_reader
             return;
         }
         const auto* const data = reinterpret_cast<const unsigned char*>(ia.bulk_data());
-        const std::size_t length = valid_utf8_prefix(data, remaining);
+        const std::size_t length = valid_utf8_prefix<true>(data, remaining);
         if (length != 0)
         {
             result.append(reinterpret_cast<const typename string_t::value_type*>(data), length);
@@ -25274,31 +25632,17 @@ class binary_reader
         std::memcpy(&number, &bits, sizeof(bits));
     }
 
+    /// a single byte has no byte order
+    static void byte_swap(std::uint8_t& /*number*/) noexcept {}
+    static void byte_swap(std::int8_t& /*number*/) noexcept {}
+
+    /// reverse the byte order of an integer of 2, 4, or 8 bytes with a single
+    /// byteswap(), which is defined for the unsigned types
     template<class NumberType>
-    static void byte_swap(NumberType& number)
+    static void byte_swap(NumberType& number) noexcept
     {
-        constexpr std::size_t sz = sizeof(number);
-#ifdef __cpp_lib_byteswap
-        if constexpr (sz == 1)
-        {
-            return;
-        }
-        else if constexpr(std::is_integral_v<NumberType>)
-        {
-            number = std::byteswap(number);
-            return;
-        }
-        else
-        {
-#endif
-            auto* ptr = reinterpret_cast<std::uint8_t*>(&number);
-            for (std::size_t i = 0; i < sz / 2; ++i)
-            {
-                std::swap(ptr[i], ptr[sz - i - 1]);
-            }
-#ifdef __cpp_lib_byteswap
-        }
-#endif
+        using unsigned_type = typename std::make_unsigned<NumberType>::type;
+        number = bit_cast<NumberType>(byteswap(bit_cast<unsigned_type>(number)));
     }
 
     /*!
@@ -25324,7 +25668,7 @@ class binary_reader
         {
             return false;
         }
-        if (is_little_endian != (InputIsLittleEndian || input_format == input_format_t::bjdata))
+        if (little_endianness() != (InputIsLittleEndian || input_format == input_format_t::bjdata))
         {
             byte_swap(result);
         }
@@ -25907,9 +26251,6 @@ class binary_reader
     /// UBJSON: the sum of the element counts of the containers of a valueless
     /// type read so far; see @ref charge_valueless_elements
     std::size_t valueless_elements = 0;
-
-    /// whether we can assume little endianness
-    const bool is_little_endian = little_endianness();
 
     /// input format
     const input_format_t input_format = input_format_t::json;
@@ -32135,6 +32476,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <cmath> // isnan, isinf
 #include <cstdint> // uint8_t, uint16_t, uint32_t, uint64_t
 #include <cstring> // memcpy
+#include <iterator> // next
 #include <limits> // numeric_limits
 #include <string> // string
 #include <type_traits> // enable_if, is_constructible
@@ -32169,7 +32511,8 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <cstddef> // size_t
 #include <cstdint> // uint32_t
 #include <cstring> // memcpy
-#include <memory> // shared_ptr, make_shared
+#include <memory> // addressof, shared_ptr, make_shared
+#include <new> // placement new
 #include <string> // basic_string
 #include <type_traits> // conditional, integral_constant, is_same
 #include <utility> // move
@@ -32183,6 +32526,8 @@ NLOHMANN_JSON_NAMESPACE_END
 // #include <nlohmann/detail/macro_scope.hpp>
 
 // #include <nlohmann/detail/meta/cpp_future.hpp>
+
+// #include <nlohmann/detail/uninitialized_array.hpp>
 
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
@@ -32760,7 +33105,9 @@ class output_adapter_sink
     output_adapter_t<CharType> oa;
     /// number of characters of @ref buffer not yet passed on
     std::size_t used = 0;
-    std::array<CharType, buffer_size> buffer{};
+    /// only the first @ref used characters are ever read, and zeroing the buffer
+    /// costs much of what writing a small value does
+    uninitialized_array<CharType, buffer_size> buffer{};
 };
 
 /// @brief whether std::basic_string<CharType> has a non-deprecated std::char_traits
@@ -32844,23 +33191,47 @@ class output_adapter
   public:
     template<typename AllocatorType = std::allocator<CharType>>
     output_adapter(std::vector<CharType, AllocatorType>& vec)
-        : oa(std::make_shared<output_vector_adapter<CharType, AllocatorType>>(vec)) {}
+        : target(std::addressof(vec)), make(&make_adapter<output_vector_adapter<CharType, AllocatorType>, std::vector<CharType, AllocatorType>>) {}
 
 #ifndef JSON_NO_IO
     output_adapter(typename output_adapter_ostream_type<CharType>::type& s)
-        : oa(std::make_shared<output_stream_adapter<CharType>>(s)) {}
+        : target(std::addressof(s)), make(&make_adapter<output_stream_adapter<CharType>, typename output_adapter_ostream_type<CharType>::type>) {}
 #endif  // JSON_NO_IO
 
     output_adapter(StringType& s)
-        : oa(std::make_shared<output_string_adapter<CharType, StringType>>(s)) {}
+        : target(std::addressof(s)), make(&make_adapter<output_string_adapter<CharType, StringType>, StringType>) {}
 
+    /// an adapter of its own, which may outlive this object
     operator output_adapter_t<CharType>()
     {
-        return oa;
+        return make(target, nullptr);
+    }
+
+    /// the adapter in the space of this object, without an allocation; the
+    /// pointer does not own it and must not outlive this object
+    output_adapter_t<CharType> borrow()
+    {
+        return make(target, storage);
     }
 
   private:
-    output_adapter_t<CharType> oa = nullptr;
+    // the adapters only hold a reference, so they can be created when needed
+    template<typename Adapter, typename Target>
+    static output_adapter_t<CharType> make_adapter(void* t, void* space)
+    {
+        static_assert(sizeof(Adapter) <= 2 * sizeof(void*), "the adapter does not fit");
+        static_assert(alignof(Adapter) <= alignof(void*), "the adapter is over-aligned");
+        if (space == nullptr)
+        {
+            return std::make_shared<Adapter>(*static_cast<Target*>(t));
+        }
+        // nothing to destroy: the adapter holds a reference only
+        return output_adapter_t<CharType>(output_adapter_t<CharType>(), ::new (space) Adapter(*static_cast<Target*>(t)));
+    }
+
+    void* target;
+    output_adapter_t<CharType> (*make)(void*, void*);
+    alignas(void*) unsigned char storage[2 * sizeof(void*)] = {}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
 };
 
 }  // namespace detail
@@ -33084,24 +33455,7 @@ class binary_writer
 
             case value_t::number_float:
             {
-                if (std::isnan(j.m_data.m_value.number_float))
-                {
-                    // NaN is 0xf97e00 in CBOR
-                    oa.write_character(to_char_type(0xF9));
-                    oa.write_character(to_char_type(0x7E));
-                    oa.write_character(to_char_type(0x00));
-                }
-                else if (std::isinf(j.m_data.m_value.number_float))
-                {
-                    // Infinity is 0xf97c00, -Infinity is 0xf9fc00
-                    oa.write_character(to_char_type(0xf9));
-                    oa.write_character(j.m_data.m_value.number_float > 0 ? to_char_type(0x7C) : to_char_type(0xFC));
-                    oa.write_character(to_char_type(0x00));
-                }
-                else
-                {
-                    write_compact_float(j.m_data.m_value.number_float, to_char_type(0xFA), to_char_type(0xFB));
-                }
+                write_cbor_float(j.m_data.m_value.number_float);
                 break;
             }
 
@@ -33203,26 +33557,22 @@ class binary_writer
         else if (n <= (std::numeric_limits<std::uint8_t>::max)())
         {
             // uint 8
-            oa.write_character(to_char_type(0xCC));
-            write_number(static_cast<std::uint8_t>(n));
+            write_marked_number(to_char_type(0xCC), static_cast<std::uint8_t>(n));
         }
         else if (n <= (std::numeric_limits<std::uint16_t>::max)())
         {
             // uint 16
-            oa.write_character(to_char_type(0xCD));
-            write_number(static_cast<std::uint16_t>(n));
+            write_marked_number(to_char_type(0xCD), static_cast<std::uint16_t>(n));
         }
         else if (n <= (std::numeric_limits<std::uint32_t>::max)())
         {
             // uint 32
-            oa.write_character(to_char_type(0xCE));
-            write_number(static_cast<std::uint32_t>(n));
+            write_marked_number(to_char_type(0xCE), static_cast<std::uint32_t>(n));
         }
         else
         {
             // uint 64
-            oa.write_character(to_char_type(0xCF));
-            write_number(n);
+            write_marked_number(to_char_type(0xCF), n);
         }
     }
 
@@ -33789,14 +34139,12 @@ class binary_writer
         else if (n <= (std::numeric_limits<std::uint16_t>::max)())
         {
             // array 16, map 16
-            oa.write_character(to_char_type(marker_16));
-            write_number(static_cast<std::uint16_t>(n));
+            write_marked_number(to_char_type(marker_16), static_cast<std::uint16_t>(n));
         }
         else
         {
             // array 32, map 32
-            oa.write_character(to_char_type(marker_32));
-            write_number(static_cast<std::uint32_t>(n));
+            write_marked_number(to_char_type(marker_32), static_cast<std::uint32_t>(n));
         }
     }
 
@@ -34012,6 +34360,39 @@ class binary_writer
         write_container_iterative<msgpack_walk>(root);
     }
 
+    /*!
+    @brief whether the values of the non-empty array or object @a container all
+           have the type marker @a prefix, which is that of the first one
+
+    A loop over the container itself: an iterator of basic_json looks at the
+    type of the value it belongs to in each step.
+    */
+    template<typename ContainerType>
+    bool all_ubjson_prefixes(const ContainerType& container, const CharType prefix, const bool use_bjdata) const
+    {
+        // the first element has been compared with itself
+        for (auto it = std::next(container.begin()); it != container.end(); ++it)
+        {
+            if (ubjson_prefix(element_value(*it), use_bjdata) != prefix)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// the value of an element of an array
+    static const BasicJsonType& element_value(const BasicJsonType& element) noexcept
+    {
+        return element; // NOLINT(bugprone-return-const-ref-from-parameter): only called with elements of an array
+    }
+
+    /// the value of a member of an object
+    static const BasicJsonType& element_value(const typename BasicJsonType::object_t::value_type& member) noexcept
+    {
+        return member.second;
+    }
+
     // a function, not an inline condition: for an object the type is never
     // valueless and MSVC would warn about a constant expression (C4127)
     static constexpr bool valueless_array_fits(const bool valueless_type, const std::size_t size,
@@ -34046,12 +34427,9 @@ class binary_writer
                 throw_size_marker_required(j);
             }
             const CharType first_prefix = ubjson_prefix(j.front(), use_bjdata);
-            // the first element of an array has been compared with itself
-            const bool same_prefix = std::all_of(IsArray ? j.begin() + 1 : j.begin(), j.end(),
-                                                 [this, first_prefix, use_bjdata](const BasicJsonType & v)
-            {
-                return ubjson_prefix(v, use_bjdata) == first_prefix;
-            });
+            const bool same_prefix = IsArray
+                                     ? all_ubjson_prefixes(*j.m_data.m_value.array, first_prefix, use_bjdata)
+                                     : all_ubjson_prefixes(*j.m_data.m_value.object, first_prefix, use_bjdata);
 
             // an optimized array of a valueless type carries no payload, so a
             // reader has nothing but the declared count to bound the allocation
@@ -34650,7 +35028,7 @@ class binary_writer
     void store_little_endian(CharType* out, const NumberType n) const noexcept
     {
         std::memcpy(out, &n, sizeof(NumberType));
-        if (!is_little_endian)
+        if (!little_endianness())
         {
             std::reverse(out, out + sizeof(NumberType)); // LCOV_EXCL_LINE (big-endian hosts only)
         }
@@ -35241,7 +35619,7 @@ class binary_writer
             return false; // LCOV_EXCL_LINE (a document of 2 GiB or more)
         }
         const auto le_size = static_cast<std::uint32_t>(size);
-        oa.overwrite(pos, is_little_endian ? le_size : byteswap(le_size));
+        oa.overwrite(pos, little_endianness() ? le_size : byteswap(le_size));
         return true;
     }
 
@@ -35563,23 +35941,19 @@ class binary_writer
         }
         else if (argument <= (std::numeric_limits<std::uint8_t>::max)())
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x18)));
-            write_number(static_cast<std::uint8_t>(argument));
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x18)), static_cast<std::uint8_t>(argument));
         }
         else if (argument <= (std::numeric_limits<std::uint16_t>::max)())
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x19)));
-            write_number(static_cast<std::uint16_t>(argument));
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x19)), static_cast<std::uint16_t>(argument));
         }
         else if (argument <= (std::numeric_limits<std::uint32_t>::max)())
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x1A)));
-            write_number(static_cast<std::uint32_t>(argument));
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x1A)), static_cast<std::uint32_t>(argument));
         }
         else
         {
-            oa.write_character(to_char_type(static_cast<std::uint8_t>(major_type + 0x1B)));
-            write_number(argument);
+            write_marked_number(to_char_type(static_cast<std::uint8_t>(major_type + 0x1B)), argument);
         }
     }
 
@@ -35623,7 +35997,7 @@ class binary_writer
     {
         out[0] = to_char_type(first_byte);
         const unsigned unused_bits = 64u - ((8u << size_class) >> 1u);
-        const std::uint64_t tail = is_little_endian ? byteswap(value) >> unused_bits : value << unused_bits;
+        const std::uint64_t tail = little_endianness() ? byteswap(value) >> unused_bits : value << unused_bits;
         std::memcpy(out + 1, &tail, sizeof(tail));
         return ((std::size_t{1} << size_class) >> 1u) + 1;
     }
@@ -35852,6 +36226,13 @@ class binary_writer
     void write_cbor_integer(const BasicJsonType& j, std::true_type /*fits_64_bits*/)
     {
         oa.commit(encode_cbor_integer(oa.reserve(integer_encoding_space), j));
+    }
+
+    /// write a float as CBOR, into space reserved from the sink
+    JSON_HEDLEY_NEVER_INLINE
+    void write_cbor_float(const number_float_t n)
+    {
+        oa.commit(encode_cbor_float(oa.reserve(integer_encoding_space), n));
     }
 
     /// write a number_integer or number_unsigned value of a number type wider
@@ -36434,11 +36815,11 @@ class binary_writer
         std::uint64_t tail = 0;
         if (use_bjdata)
         {
-            tail = is_little_endian ? raw : byteswap(raw);
+            tail = little_endianness() ? raw : byteswap(raw);
         }
         else
         {
-            tail = is_little_endian ? byteswap(raw) >> unused_bits : raw << unused_bits;
+            tail = little_endianness() ? byteswap(raw) >> unused_bits : raw << unused_bits;
         }
         std::memcpy(out, &tail, sizeof(tail));
         return out + (std::size_t{1} << size_class);
@@ -36719,7 +37100,7 @@ class binary_writer
     {
         std::array<CharType, sizeof(NumberType)> vec{};
         std::memcpy(vec.data(), &n, sizeof(NumberType));
-        if (is_little_endian != output_little_endian)
+        if (little_endianness() != output_little_endian)
         {
             reverse_bytes(vec);
         }
@@ -37129,54 +37510,85 @@ class binary_writer
     */
     static bool bjdata_ndarray_elements_in_range(const BasicJsonType& array_data, const CharType dtype)
     {
-        for (const auto& el : array_data)
+        // 'D' (double) already spans the full range of number_float_t
+        if (dtype == 'D')
         {
-            bool ok = true;
-            switch (dtype)
-            {
-                case 'U':
-                case 'B':
-                    ok = bjdata_ndarray_value_in_range<std::uint8_t>(el);
-                    break;
-                case 'C':
-                    // BJData limits a char to 0..127 (the intersection of the int8 and uint8 ranges)
-                    ok = bjdata_ndarray_value_in_range<std::int8_t>(el) && bjdata_ndarray_value_in_range<std::uint8_t>(el);
-                    break;
-                case 'i':
-                    ok = bjdata_ndarray_value_in_range<std::int8_t>(el);
-                    break;
-                case 'u':
-                    ok = bjdata_ndarray_value_in_range<std::uint16_t>(el);
-                    break;
-                case 'I':
-                    ok = bjdata_ndarray_value_in_range<std::int16_t>(el);
-                    break;
-                case 'm':
-                    ok = bjdata_ndarray_value_in_range<std::uint32_t>(el);
-                    break;
-                case 'l':
-                    ok = bjdata_ndarray_value_in_range<std::int32_t>(el);
-                    break;
-                case 'M':
-                    ok = bjdata_ndarray_value_in_range<std::uint64_t>(el);
-                    break;
-                case 'L':
-                    ok = bjdata_ndarray_value_in_range<std::int64_t>(el);
-                    break;
-                case 'd':
-                    ok = bjdata_ndarray_float_in_range(el);
-                    break;
-                case 'D':
-                default:
-                    // 'D' (double) already spans the full range of number_float_t
-                    break;
-            }
-            if (!ok)
+            return true;
+        }
+
+        // the dtype is looked at once and not for every element
+        const bool is_float = dtype == 'd';
+        std::int64_t lowest = 0;
+        std::uint64_t highest = 0;
+        bjdata_ndarray_limits(dtype, lowest, highest);
+        for (const auto& el : *array_data.m_data.m_value.array) // NOLINT(readability-use-anyofallof)
+        {
+            if (!(is_float ? bjdata_ndarray_float_in_range(el) : bjdata_ndarray_integer_in_range(el, lowest, highest)))
             {
                 return false;
             }
         }
         return true;
+    }
+
+    /// the smallest and the largest integer of the ND-array dtype marker
+    /// @a dtype; not used for the floating-point ones
+    static void bjdata_ndarray_limits(const CharType dtype, std::int64_t& lowest, std::uint64_t& highest) noexcept
+    {
+        switch (dtype)
+        {
+            case 'U':
+            case 'B':
+                highest = (std::numeric_limits<std::uint8_t>::max)();
+                break;
+            case 'C':
+                // BJData limits a char to 0..127 (the intersection of the int8 and uint8 ranges)
+                highest = 127;
+                break;
+            case 'i':
+                lowest = (std::numeric_limits<std::int8_t>::min)(); // NOLINT(bugprone-signed-char-misuse,cert-str34-c): the sign is wanted
+                highest = 127;
+                break;
+            case 'u':
+                highest = (std::numeric_limits<std::uint16_t>::max)();
+                break;
+            case 'I':
+                lowest = (std::numeric_limits<std::int16_t>::min)();
+                highest = 32767;
+                break;
+            case 'm':
+                highest = (std::numeric_limits<std::uint32_t>::max)();
+                break;
+            case 'l':
+                lowest = (std::numeric_limits<std::int32_t>::min)();
+                highest = 2147483647;
+                break;
+            case 'M':
+                highest = (std::numeric_limits<std::uint64_t>::max)();
+                break;
+            case 'L':
+                lowest = (std::numeric_limits<std::int64_t>::min)();
+                highest = static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)());
+                break;
+            default:
+                break;
+        }
+    }
+
+    /// whether the integer @a el, of either kind, is in [@a lowest, @a highest];
+    /// see @ref bjdata_ndarray_value_in_range
+    static bool bjdata_ndarray_integer_in_range(const BasicJsonType& el, const std::int64_t lowest, const std::uint64_t highest) noexcept
+    {
+        if (el.is_number_unsigned())
+        {
+            return integer_fits_max<std::uint64_t>(el.m_data.m_value.number_unsigned) && static_cast<std::uint64_t>(el.m_data.m_value.number_unsigned) <= highest;
+        }
+        if (!integer_fits<std::int64_t>(el.m_data.m_value.number_integer))
+        {
+            return false;
+        }
+        const auto value = static_cast<std::int64_t>(el.m_data.m_value.number_integer);
+        return value < 0 ? value >= lowest : static_cast<std::uint64_t>(value) <= highest;
     }
 
     /*!
@@ -37292,7 +37704,7 @@ class binary_writer
         // API stores int literals as signed), so both are accepted here and the
         // writes below go through get<>, which reads the member that is active.
         const bool ndarray_is_float = (dtype == 'd' || dtype == 'D');
-        for (const auto& el : array_data)
+        for (const auto& el : *array_data.m_data.m_value.array)
         {
             if (ndarray_is_float ? !el.is_number_float() : !el.is_number_integer())
             {
@@ -37832,7 +38244,7 @@ class binary_writer
     @throw type_error.316 if @a s is not valid UTF-8, because the end of a
            string is determined from its encoding
     */
-    void write_bon8_string(const string_t& s, bool& string_open, const BasicJsonType& context)
+    JSON_HEDLEY_ALWAYS_INLINE void write_bon8_string(const string_t& s, bool& string_open, const BasicJsonType& context)
     {
         check_utf8(s, context);
 
@@ -37884,6 +38296,23 @@ class binary_writer
         JSON_THROW(type_error::create(exception_id::invalid_utf8, concat("invalid UTF-8 byte at index ", std::to_string(index), ": 0x", detail::hex_byte(data[index])), &context));
     }
 
+    /// whether @a s is valid UTF-8: with the vector check of check_utf8() for
+    /// strings of bytes, which only replace and ignore still did byte by byte
+    static bool is_well_formed_utf8(const string_t& s) noexcept
+    {
+        return is_well_formed_utf8(s, std::integral_constant<bool, sizeof(typename string_t::value_type) == 1> {});
+    }
+
+    static bool is_well_formed_utf8(const string_t& s, std::true_type /*is_byte*/) noexcept
+    {
+        return valid_utf8_string(reinterpret_cast<const unsigned char*>(s.data()), s.size());
+    }
+
+    static bool is_well_formed_utf8(const string_t& s, std::false_type /*is_byte*/) noexcept
+    {
+        return is_valid_utf8(s);
+    }
+
     /*!
     @brief return @a s as it should be written, honoring @ref error_handler
 
@@ -37931,7 +38360,7 @@ class binary_writer
             case error_handler_t::replace:
             case error_handler_t::ignore:
             default:
-                if (is_valid_utf8(s))
+                if (is_well_formed_utf8(s))
                 {
                     return s; // NOLINT(bugprone-return-const-ref-from-parameter): callers pass lvalues that outlive the call
                 }
@@ -37957,7 +38386,7 @@ class binary_writer
     */
     const string_t& sanitize_utf8_for_bson_write(const string_t& s, string_t& storage) const
     {
-        if (error_handler == error_handler_t::keep || error_handler == error_handler_t::strict || is_valid_utf8(s))
+        if (error_handler == error_handler_t::keep || error_handler == error_handler_t::strict || is_well_formed_utf8(s))
         {
             return s; // NOLINT(bugprone-return-const-ref-from-parameter): callers pass lvalues that outlive the call
         }
@@ -37985,13 +38414,11 @@ class binary_writer
     {
         if (value < (std::numeric_limits<std::int32_t>::min)() || value > (std::numeric_limits<std::int32_t>::max)())
         {
-            oa.write_character(to_char_type(0x8D));
-            write_number(value);
+            write_marked_number(to_char_type(0x8D), value);
         }
         else if (value < -33818506 || value > 67637031)
         {
-            oa.write_character(to_char_type(0x8C));
-            write_number(static_cast<std::int32_t>(value));
+            write_marked_number(to_char_type(0x8C), static_cast<std::int32_t>(value));
         }
         else if (value <= -264075)
         {
@@ -38148,13 +38575,24 @@ class binary_writer
         std::memcpy(vec.data(), &n, sizeof(NumberType));
 
         // step 2: write the array to output (with possible reordering)
-        if (is_little_endian != OutputIsLittleEndian)
+        if (little_endianness() != OutputIsLittleEndian)
         {
             // reverse byte order prior to conversion if necessary
             reverse_bytes(vec);
         }
 
         oa.write_characters(vec.data(), sizeof(NumberType));
+    }
+
+    /// write @a marker and then @a n in network order, with one check for
+    /// space in the sink instead of one for each
+    template<typename NumberType>
+    void write_marked_number(const CharType marker, const NumberType n)
+    {
+        CharType* const out = oa.reserve(1 + sizeof(NumberType));
+        *out = marker;
+        store_number(out + 1, n, false);
+        oa.commit(1 + sizeof(NumberType));
     }
 
     /// whether @a n is written as a float32 by @ref write_compact_float
@@ -38227,16 +38665,7 @@ class binary_writer
     /// no longer needs to be passed in.
     void write_compact_float(const number_float_t n, const CharType float32_marker, const CharType float64_marker)
     {
-        if (fits_float32(n))
-        {
-            oa.write_character(float32_marker);
-            write_number(static_cast<float>(n));
-        }
-        else
-        {
-            oa.write_character(float64_marker);
-            write_number(n);
-        }
+        oa.commit(encode_compact_float(oa.reserve(integer_encoding_space), n, float32_marker, float64_marker));
     }
 
   public:
@@ -38292,9 +38721,6 @@ class binary_writer
     }
 
   private:
-    /// whether we can assume little endianness
-    const bool is_little_endian = little_endianness();
-
     /// the output
     OutputSinkType oa;
 
@@ -39287,6 +39713,8 @@ NLOHMANN_JSON_NAMESPACE_END
 // #include <nlohmann/detail/string_concat.hpp>
 
 // #include <nlohmann/detail/string_utils.hpp>
+
+// #include <nlohmann/detail/uninitialized_array.hpp>
 
 // #include <nlohmann/detail/value_t.hpp>
 
@@ -41443,10 +41871,10 @@ class serializer
         // convert decimal point to '.'
         if ((decimal_point_len > 1) || (decimal_point_len == 1 && decimal_point[0] != '.'))
         {
-            const auto first = number_buffer.begin();
-            const auto last = first + len;
-            // NOLINTNEXTLINE(readability-qualified-auto,llvm-qualified-auto): std::search returns an iterator, see https://github.com/nlohmann/json/issues/3081
-            const auto dec_pos = std::search(first, last, decimal_point, decimal_point + decimal_point_len);
+            // (pointers: begin() returns one or an iterator, depending on the standard library)
+            char* const first = number_buffer.data();
+            char* const last = first + len;
+            char* const dec_pos = std::search(first, last, decimal_point, decimal_point + decimal_point_len);
             if (dec_pos != last)
             {
                 *dec_pos = '.';
@@ -41519,22 +41947,15 @@ class serializer
     /// the output of the serializer (non-owning; the adapter lives at the call site)
     output_adapter_protocol<char>* o = nullptr;
 
-    /// a character buffer left uninitialized: the buffers below are written
-    /// before they are read (only the part written is ever read), and zeroing
-    /// 1.6 KiB took more than half of what dumping a small value costs (the
-    /// user-provided constructor keeps the member initialization, which
-    /// -Weffc++ asks for, from zeroing them)
-    template<std::size_t N>
-    struct uninitialized_buffer : std::array<char, N>
-    {
-        uninitialized_buffer() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-    };
+    // The buffers below are written before they are read (only the part written
+    // is ever read), and zeroing 1.6 KiB took more than half of what dumping a
+    // small value costs.
 
     /// a (hopefully) large enough character buffer
-    uninitialized_buffer<64> number_buffer;
+    uninitialized_array<char, 64> number_buffer;
 
     /// string buffer
-    uninitialized_buffer<512> string_buffer;
+    uninitialized_array<char, 512> string_buffer;
 
     /// the indentation character
     const char indent_char;
@@ -41554,7 +41975,7 @@ class serializer
     /// buffer collecting output before it is flushed to the output adapter, so
     /// that the many small structural writes become few bulk writes
     static constexpr std::size_t write_buffer_size = 1024;
-    uninitialized_buffer<write_buffer_size> write_buffer;
+    uninitialized_array<char, write_buffer_size> write_buffer;
     /// number of valid bytes currently held in @ref write_buffer
     std::size_t write_buffer_pos = 0;
 };
@@ -41563,6 +41984,8 @@ class serializer
 NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/recursion_depth_limit.hpp>
+
+// #include <nlohmann/detail/uninitialized_array.hpp>
 
 // #include <nlohmann/detail/value_t.hpp>
 
@@ -49051,7 +49474,7 @@ public:
     static void to_cbor(const basic_json& j, detail::output_adapter<std::uint8_t> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_cbor(j);
         writer.flush();
     }
@@ -49061,7 +49484,7 @@ public:
     static void to_cbor(const basic_json& j, detail::output_adapter<char> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_cbor(j);
         writer.flush();
     }
@@ -49082,7 +49505,7 @@ public:
     static void to_msgpack(const basic_json& j, detail::output_adapter<std::uint8_t> o,
                            const error_handler_t error_handler = error_handler_t::keep)
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_msgpack(j);
         writer.flush();
     }
@@ -49092,7 +49515,7 @@ public:
     static void to_msgpack(const basic_json& j, detail::output_adapter<char> o,
                            const error_handler_t error_handler = error_handler_t::keep)
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_msgpack(j);
         writer.flush();
     }
@@ -49116,7 +49539,7 @@ public:
                           const bool use_size = false, const bool use_type = false,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type);
         writer.flush();
     }
@@ -49127,7 +49550,7 @@ public:
                           const bool use_size = false, const bool use_type = false,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type);
         writer.flush();
     }
@@ -49153,7 +49576,7 @@ public:
                           const bjdata_version_t version = bjdata_version_t::draft2,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type, true, true, version);
         writer.flush();
     }
@@ -49165,7 +49588,7 @@ public:
                           const bjdata_version_t version = bjdata_version_t::draft2,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type, true, true, version);
         writer.flush();
     }
@@ -49186,7 +49609,7 @@ public:
     static void to_bson(const basic_json& j, detail::output_adapter<std::uint8_t> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_bson(j);
         writer.flush();
     }
@@ -49196,7 +49619,7 @@ public:
     static void to_bson(const basic_json& j, detail::output_adapter<char> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_bson(j);
         writer.flush();
     }
@@ -49215,7 +49638,7 @@ public:
     /// @sa https://json.nlohmann.me/api/basic_json/to_bon8/
     static void to_bon8(const basic_json& j, detail::output_adapter<std::uint8_t> o)
     {
-        binary_writer<std::uint8_t> writer(o);
+        binary_writer<std::uint8_t> writer(o.borrow());
         writer.write_bon8(j);
         writer.flush();
     }
@@ -49224,7 +49647,7 @@ public:
     /// @sa https://json.nlohmann.me/api/basic_json/to_bon8/
     static void to_bon8(const basic_json& j, detail::output_adapter<char> o)
     {
-        binary_writer<char> writer(o);
+        binary_writer<char> writer(o.borrow());
         writer.write_bon8(j);
         writer.flush();
     }
@@ -50308,17 +50731,10 @@ public:
 
       private:
         static constexpr std::size_t inline_size = 16;
-        /// the values of a small object, left uninitialized: they are written
-        /// before they are read (the user-provided constructor keeps the
-        /// member initialization, which -Weffc++ asks for, from zeroing them)
-        struct uninitialized_items : std::array<const basic_json*, inline_size>
-        {
-            uninitialized_items() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-        };
-
         std::size_t count = 0;
         std::vector<const basic_json*> large{}; // NOLINT(readability-redundant-member-init)
-        uninitialized_items inline_items;
+        /// the values of a small object; they are written before they are read
+        detail::uninitialized_array<const basic_json*, inline_size> inline_items;
         const basic_json** items = inline_items.data();
     };
 

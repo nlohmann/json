@@ -426,6 +426,47 @@ TEST_CASE("UTF-8 error_handler for the binary readers and writers")
 // string_t&. If key_type is not string_t but converts to it, the converted
 // temporary must outlive that reference; this was a use-after-scope found by
 // AddressSanitizer. Keys exceed the small string optimization on purpose.
+TEST_CASE("binary writers replace or ignore ill-formed UTF-8 at every position")
+{
+    // whether there is anything to replace is found out in blocks; every
+    // position in strings and keys up to a few blocks long is checked against
+    // the text dump() writes
+    const std::vector<std::string> sequences =
+    {
+        "", "\xC3\xA9", "\xF0\x9F\x98\x80", "\xFF", "\x80", "\xC3", "\xE2\x82", "\xED\xA0\x80", "\xF4\x90\x80\x80"
+    };
+    std::string mismatches;
+    for (std::size_t length = 0; length <= 70; length += (length < 34 ? 1 : 7))
+    {
+        for (std::size_t pos = 0; pos <= length; ++pos)
+        {
+            for (const auto& sequence : sequences)
+            {
+                std::string s(length, 'x');
+                s.insert(pos, sequence);
+                for (const auto h :
+                        {
+                            eh::replace, eh::ignore
+                        })
+                {
+                    const std::string expected = dump_and_parse(s, h);
+                    const json value = {{s, s}};
+                    const json sanitized = {{expected, expected}};
+                    if (json::to_cbor(value, h) != json::to_cbor(sanitized, eh::strict)
+                            || json::to_msgpack(value, h) != json::to_msgpack(sanitized, eh::strict)
+                            || json::to_ubjson(value, false, false, h) != json::to_ubjson(sanitized, false, false, eh::strict)
+                            || json::to_bjdata(value, false, false, json::bjdata_version_t::draft2, h) != json::to_bjdata(sanitized, false, false, json::bjdata_version_t::draft2, eh::strict)
+                            || json::to_bson(value, h) != json::to_bson(sanitized, eh::strict))
+                    {
+                        mismatches += std::to_string(pos) + "/" + std::to_string(length) + " ";
+                    }
+                }
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+}
+
 TEST_CASE("UBJSON and BJData writers with an object_t whose key_type is not string_t")
 {
     const std::string long_prefix(70, 'k');

@@ -83,6 +83,7 @@
 #include <nlohmann/detail/output/output_adapters.hpp>
 #include <nlohmann/detail/output/serializer.hpp>
 #include <nlohmann/detail/recursion_depth_limit.hpp>
+#include <nlohmann/detail/uninitialized_array.hpp>
 #include <nlohmann/detail/value_t.hpp>
 #include <nlohmann/json_fwd.hpp> // IWYU pragma: export
 #include <nlohmann/ordered_map.hpp> // IWYU pragma: keep
@@ -7126,7 +7127,7 @@ public:
     static void to_cbor(const basic_json& j, detail::output_adapter<std::uint8_t> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_cbor(j);
         writer.flush();
     }
@@ -7136,7 +7137,7 @@ public:
     static void to_cbor(const basic_json& j, detail::output_adapter<char> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_cbor(j);
         writer.flush();
     }
@@ -7157,7 +7158,7 @@ public:
     static void to_msgpack(const basic_json& j, detail::output_adapter<std::uint8_t> o,
                            const error_handler_t error_handler = error_handler_t::keep)
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_msgpack(j);
         writer.flush();
     }
@@ -7167,7 +7168,7 @@ public:
     static void to_msgpack(const basic_json& j, detail::output_adapter<char> o,
                            const error_handler_t error_handler = error_handler_t::keep)
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_msgpack(j);
         writer.flush();
     }
@@ -7191,7 +7192,7 @@ public:
                           const bool use_size = false, const bool use_type = false,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type);
         writer.flush();
     }
@@ -7202,7 +7203,7 @@ public:
                           const bool use_size = false, const bool use_type = false,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type);
         writer.flush();
     }
@@ -7228,7 +7229,7 @@ public:
                           const bjdata_version_t version = bjdata_version_t::draft2,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type, true, true, version);
         writer.flush();
     }
@@ -7240,7 +7241,7 @@ public:
                           const bjdata_version_t version = bjdata_version_t::draft2,
                           const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_ubjson(j, use_size, use_type, true, true, version);
         writer.flush();
     }
@@ -7261,7 +7262,7 @@ public:
     static void to_bson(const basic_json& j, detail::output_adapter<std::uint8_t> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<std::uint8_t> writer(o, error_handler);
+        binary_writer<std::uint8_t> writer(o.borrow(), error_handler);
         writer.write_bson(j);
         writer.flush();
     }
@@ -7271,7 +7272,7 @@ public:
     static void to_bson(const basic_json& j, detail::output_adapter<char> o,
                         const error_handler_t error_handler = detail::binary_writer_default_error_handler())
     {
-        binary_writer<char> writer(o, error_handler);
+        binary_writer<char> writer(o.borrow(), error_handler);
         writer.write_bson(j);
         writer.flush();
     }
@@ -7290,7 +7291,7 @@ public:
     /// @sa https://json.nlohmann.me/api/basic_json/to_bon8/
     static void to_bon8(const basic_json& j, detail::output_adapter<std::uint8_t> o)
     {
-        binary_writer<std::uint8_t> writer(o);
+        binary_writer<std::uint8_t> writer(o.borrow());
         writer.write_bon8(j);
         writer.flush();
     }
@@ -7299,7 +7300,7 @@ public:
     /// @sa https://json.nlohmann.me/api/basic_json/to_bon8/
     static void to_bon8(const basic_json& j, detail::output_adapter<char> o)
     {
-        binary_writer<char> writer(o);
+        binary_writer<char> writer(o.borrow());
         writer.write_bon8(j);
         writer.flush();
     }
@@ -8383,17 +8384,10 @@ public:
 
       private:
         static constexpr std::size_t inline_size = 16;
-        /// the values of a small object, left uninitialized: they are written
-        /// before they are read (the user-provided constructor keeps the
-        /// member initialization, which -Weffc++ asks for, from zeroing them)
-        struct uninitialized_items : std::array<const basic_json*, inline_size>
-        {
-            uninitialized_items() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-        };
-
         std::size_t count = 0;
         std::vector<const basic_json*> large{}; // NOLINT(readability-redundant-member-init)
-        uninitialized_items inline_items;
+        /// the values of a small object; they are written before they are read
+        detail::uninitialized_array<const basic_json*, inline_size> inline_items;
         const basic_json** items = inline_items.data();
     };
 

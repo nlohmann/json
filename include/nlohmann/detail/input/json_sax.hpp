@@ -9,7 +9,6 @@
 #pragma once
 
 #include <algorithm> // copy, find_if, min
-#include <array> // array
 #include <cstddef>
 #include <functional> // hash
 #include <limits> // numeric_limits
@@ -30,6 +29,7 @@
 #include <nlohmann/detail/meta/detected.hpp>
 #include <nlohmann/detail/meta/type_traits.hpp>
 #include <nlohmann/detail/string_concat.hpp>
+#include <nlohmann/detail/uninitialized_array.hpp>
 NLOHMANN_JSON_NAMESPACE_BEGIN
 
 /*!
@@ -1036,15 +1036,8 @@ class json_sax_dom_parser : public json_sax_dom_error_state
 
         static constexpr std::size_t local_capacity = 8;
 
-        /// the first frames, left uninitialized: a frame is written before it is
-        /// read (the user-provided constructor keeps the member initialization,
-        /// which -Weffc++ asks for, from zeroing them)
-        struct local_frames : std::array<frame, local_capacity>
-        {
-            local_frames() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-        };
-
-        local_frames local;
+        /// the first frames; a frame is written before it is read
+        uninitialized_array<frame, local_capacity> local;
         /// the frames once there are more than local_capacity of them
         std::unique_ptr<frame[]> heap {}; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays,readability-redundant-member-init)
         frame* data = local.data();

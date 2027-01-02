@@ -471,9 +471,15 @@ TEST_CASE("Binary formats with narrow number types from contiguous and non-conti
         {"MessagePack", json::input_format_t::msgpack, json::to_msgpack(values)},
         {"MessagePack doubles", json::input_format_t::msgpack, json::to_msgpack(doubles)},
         {"UBJSON", json::input_format_t::ubjson, json::to_ubjson(values, true)},
+        {"UBJSON without count", json::input_format_t::ubjson, json::to_ubjson(values)},
+        {"UBJSON doubles without type", json::input_format_t::ubjson, json::to_ubjson(doubles, true)},
+        {"BJData without count", json::input_format_t::bjdata, json::to_bjdata(values)},
+        {"BJData doubles without type", json::input_format_t::bjdata, json::to_bjdata(doubles, true)},
         {"UBJSON typed doubles", json::input_format_t::ubjson, json::to_ubjson(doubles, true, true)},
         {"BJData", json::input_format_t::bjdata, json::to_bjdata(values, true)},
         {"BJData typed doubles", json::input_format_t::bjdata, json::to_bjdata(doubles, true, true)},
+        {"BSON", json::input_format_t::bson, json::to_bson({{"values", values}})},
+        {"BSON doubles", json::input_format_t::bson, json::to_bson({{"doubles", doubles}})},
     };
 
     for (const auto& input : inputs)

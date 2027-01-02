@@ -1537,23 +1537,15 @@ class builder
         bool is_object;
     };
 
-    /// 64 frames, left uninitialized: they are filled as containers open (the
-    /// user-provided constructor keeps the member initialization, which
-    /// -Weffc++ asks for, from zeroing them; that costs up to 30 % on small
-    /// documents)
-    struct frame_stack : std::array<frame, 64>
-    {
-        frame_stack() noexcept {} // NOLINT(modernize-use-equals-default,hicpp-use-equals-default,cppcoreguidelines-pro-type-member-init,hicpp-member-init): see above
-    };
-
     document_data& m_doc;
     const unsigned char* const m_begin;
     const unsigned char* const m_end;
     parse_failure m_failure{};
 
     // the open array/object is in the cursor; enclosing ones on a stack that is
-    // inline for the first 64 levels
-    frame_stack m_shallow;
+    // inline for the first 64 levels, filled as containers open (zeroing them
+    // costs up to 30 % on small documents)
+    uninitialized_array<frame, 64> m_shallow;
     std::vector<frame> m_deep{};
 
     /// remember an object to index after parsing (out of line, so that the
@@ -8127,7 +8119,7 @@ inline bool check_contents(const unsigned char* text, const unsigned char* arena
     })
     && check_distinct_ranges(decoded_strings, [arena](const byte_range & r)
     {
-        return valid_utf8_prefix(arena + r.off, r.len) == r.len;
+        return valid_utf8_string(arena + r.off, r.len);
     })
     && check_float_ranges(floats, text);
 }
