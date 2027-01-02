@@ -76,11 +76,12 @@ std::size_t hash(const BasicJsonType& j, const std::size_t depth = 0)
             }
 
             auto seed = combine(type, j.size());
-            for (const auto& element : j.items())
+            // the object itself, not items(), whose iterators carry two strings
+            for (const auto& member : *j.template get_ptr<const typename BasicJsonType::object_t*>())
             {
-                const auto h = std::hash<string_t> {}(element.key());
+                const auto h = std::hash<string_t> {}(member.first);
                 seed = combine(seed, h);
-                seed = combine(seed, hash(element.value(), depth + 1));
+                seed = combine(seed, hash(member.second, depth + 1));
             }
             return seed;
         }
@@ -93,7 +94,7 @@ std::size_t hash(const BasicJsonType& j, const std::size_t depth = 0)
             }
 
             auto seed = combine(type, j.size());
-            for (const auto& element : j)
+            for (const auto& element : *j.template get_ptr<const typename BasicJsonType::array_t*>())
             {
                 seed = combine(seed, hash(element, depth + 1));
             }

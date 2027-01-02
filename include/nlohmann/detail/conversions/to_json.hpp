@@ -247,6 +247,11 @@ struct external_constructor<value_t::array>
         // no range constructor: a view's begin() and end() may have different
         // types, and the view may only be iterable once
         typename BasicJsonType::array_t elements;
+        // only a sized_range knows its size without being iterated
+        if constexpr (std::ranges::sized_range<CompatibleArrayType>)
+        {
+            reserve_if_possible(elements, static_cast<typename BasicJsonType::array_t::size_type>(std::ranges::size(arr)), priority_tag<1> {});
+        }
         for (auto&& x : std::forward<CompatibleArrayType>(arr))
         {
             elements.push_back(x);

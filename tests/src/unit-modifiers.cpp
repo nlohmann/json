@@ -58,6 +58,63 @@ std::string nested_objects(const std::size_t depth, const int variant)
 }
 } // namespace
 
+TEST_CASE_TEMPLATE("push_back() and operator+= of a key and a value to an object", Json, json, nlohmann::ordered_json)
+{
+    // key and value may be parts of the object itself, and a member that
+    // exists already is not changed
+    const Json value = Json::parse(R"({"b":"a string that is longer than a short string","a":[1,{"x":"a"}],"name":"new"})");
+
+    Json j = value;
+    for (int i = 0; i < 20; ++i)
+    {
+        // (an object in a vector has to grow)
+        j.push_back({"n" + std::to_string(i), i});
+        CHECK(j.size() == value.size() + static_cast<std::size_t>(i) + 1);
+        CHECK(j["n" + std::to_string(i)] == i);
+    }
+
+    for (const char* const key :
+            {
+                "new", "b"
+            })
+    {
+        CAPTURE(key)
+        const bool is_new = !value.contains(key);
+        for (const char* const path :
+                {
+                    "", "/a", "/a/1/x", "/b"
+                })
+        {
+            CAPTURE(path)
+            const typename Json::json_pointer pointer(path);
+            Json expected = value;
+            if (is_new)
+            {
+                expected[key] = value.at(pointer);
+            }
+            j = value;
+            j.push_back({key, j.at(pointer)});
+            CHECK((j == expected));
+            // (a constant is not copied on the way)
+            j = value;
+            const Json& constant = j;
+            j.push_back({key, constant.at(pointer)});
+            CHECK((j == expected));
+            j = value;
+            j += {key, constant.at(pointer)};
+            CHECK((j == expected));
+        }
+    }
+
+    // the key is a value of the object
+    j = value;
+    const Json& name = j["name"];
+    j.push_back({name, name});
+    CHECK(j["new"] == "new");
+    CHECK(j["name"] == "new");
+    CHECK(j.size() == value.size() + 1);
+}
+
 TEST_CASE("modifiers")
 {
     SECTION("clear()")
@@ -1119,6 +1176,90 @@ TEST_CASE("modifiers")
     }
 }
 
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+TEST_CASE("emplace() with all kinds of keys and values")
+{
+    // some arguments are searched for before a member is created; the result is
+    // the one of std::map::emplace() for new keys at every position and for
+    // those that exist
+    const std::vector<std::string> keys = {"", "a", "b", "ba", "c", "a key that is longer than a short string", std::string("a\0b", 3)};
+    std::string mismatches;
+    // all subsets of the keys exist before
+    for (unsigned int subset = 0; subset < (1u << keys.size()); ++subset)
+    {
+        json j = json::object();
+        for (std::size_t i = 0; i < keys.size(); ++i)
+        {
+            if (((subset >> i) & 1u) != 0)
+            {
+                j[keys[i]] = i;
+            }
+        }
+        for (std::size_t i = 0; i < keys.size(); ++i)
+        {
+            const std::string& key = keys[i];
+            const bool is_new = ((subset >> i) & 1u) == 0;
+            const auto check = [&](json & target, const std::pair<json::iterator, bool>& result, const json & value)
+            {
+                json expected = j;
+                if (is_new)
+                {
+                    expected[key] = value;
+                }
+                if (result.second != is_new || result.first.key() != key || *result.first != (is_new ? value : json(i)) || target != expected)
+                {
+                    mismatches += std::to_string(subset) + "/" + std::to_string(i) + " ";
+                }
+            };
+
+            const std::string string_value = "a value that is longer than a short string";
+            const json json_value = {1, {{"x", string_value}}};
+            json t = j;
+            check(t, t.emplace(key, string_value), string_value);
+            t = j;
+            check(t, t.emplace(key, json_value), json_value);
+            t = j;
+            check(t, t.emplace(std::string(key), 1.5), 1.5);
+            t = j;
+            json moved = json_value;
+            check(t, t.emplace(key, std::move(moved)), json_value);
+            if (key.find('\0') == std::string::npos) // NOLINT(abseil-string-find-str-contains)
+            {
+                t = j;
+                check(t, t.emplace(key.c_str(), "text"), "text");
+                t = j;
+                check(t, t.emplace(key.c_str(), nullptr), nullptr);
+                t = j;
+                std::vector<char> characters(key.begin(), key.end());
+                characters.push_back('\0');
+                check(t, t.emplace(characters.data(), true), true);
+            }
+#ifdef JSON_HAS_CPP_17
+            t = j;
+            check(t, t.emplace(std::string_view(key), -1), -1);
+            // (not followed by a null character)
+            const std::string longer = key + "zz";
+            t = j;
+            check(t, t.emplace(std::string_view(longer.data(), key.size()), string_value), string_value);
+#endif
+            // arguments that belong to the object
+            for (auto it = j.begin(); it != j.end(); ++it)
+            {
+                t = j;
+                const auto member = t.find(it.key());
+                check(t, t.emplace(key, *member), it.value());
+            }
+            t = j;
+            check(t, t.emplace(key, t), j);
+        }
+    }
+    CHECK(mismatches.empty());
+
+    json ordered_by_null;
+    CHECK(ordered_by_null.emplace("self", ordered_by_null).second);
+    CHECK(ordered_by_null == json({{"self", json::object()}}));
+}
+
 TEST_CASE("update() on deeply nested values")
 {
     SECTION("merging past the descent bound gives the same result")
@@ -1158,6 +1299,58 @@ TEST_CASE("update() on deeply nested values")
         CHECK(p->at("x") == 1);
         CHECK(p->at("y") == 2);
     }
+}
+
+TEST_CASE("insert() of one element at every position of arrays with and without room")
+{
+    // with room for one more element, the others are shifted in place
+    const std::vector<json> elements = {1, "a string that is longer than a short string", json::array({1, 2}), nullptr, {{"k", 2.5}}, json::binary({1, 2}), true};
+    std::string mismatches;
+    for (std::size_t size = 0; size <= elements.size(); ++size)
+    {
+        for (std::size_t room = 0; room <= 2; ++room)
+        {
+            for (std::size_t pos = 0; pos <= size; ++pos)
+            {
+                const auto make = [&]
+                {
+                    json j = json::array();
+                    j.get_ref<json::array_t&>().reserve(size + room);
+                    for (std::size_t i = 0; i < size; ++i)
+                    {
+                        j.push_back(elements[i]);
+                    }
+                    return j;
+                };
+                const auto offset = static_cast<json::difference_type>(pos);
+                const auto check = [&](const json & j, const json::const_iterator & result, const json & value)
+                {
+                    json::array_t expected(elements.begin(), elements.begin() + static_cast<std::ptrdiff_t>(size));
+                    expected.insert(expected.begin() + static_cast<std::ptrdiff_t>(pos), value);
+                    if (result - j.cbegin() != offset || j.get_ref<const json::array_t&>() != expected)
+                    {
+                        mismatches += std::to_string(pos) + "/" + std::to_string(size) + "+" + std::to_string(room) + " ";
+                    }
+                };
+
+                const json value = {"new", {{"x", 1}}};
+                // copied, moved, and an element of the array itself
+                json j = make();
+                check(j, j.insert(j.begin() + offset, value), value);
+                j = json();
+                j = make();
+                json moved = value;
+                check(j, j.insert(j.cbegin() + offset, std::move(moved)), value);
+                for (std::size_t i = 0; i < size; ++i)
+                {
+                    json self = make();
+                    const json& element = self[i];
+                    check(self, self.insert(self.cbegin() + offset, element), elements[i]);
+                }
+            }
+        }
+    }
+    CHECK(mismatches.empty());
 }
 
 TEST_CASE("update() with an argument that aliases *this (#5641)")
@@ -1228,5 +1421,71 @@ TEST_CASE("update() with an argument that aliases *this (#5641)")
             j.update(j, true);
             CHECK(j == expected);
         }
+    }
+}
+
+TEST_CASE_TEMPLATE("update() with members of the object itself, of its values, and of an object that holds it", Json, json, nlohmann::ordered_json)
+{
+    // the values are copied before the first change, but not the keys and not
+    // the object, which must stay valid until the end
+    const auto reference = [](Json target, const Json & source, const std::size_t first, const std::size_t last)
+    {
+        std::size_t i = 0;
+        for (auto it = source.begin(); it != source.end(); ++it, ++i)
+        {
+            if (i >= first && i < last)
+            {
+                target[it.key()] = it.value();
+            }
+        }
+        return target;
+    };
+
+    // "x" has members of all kinds: its own key, others of the target, and
+    // enough new ones that an object in a vector has to grow
+    const Json value = Json::parse(R"({"b":1,"x":{"z1":[1,[2]],"x":{"x":1,"b":{"q":2}},"b":{"x":[3]},"a":"a string that is longer than a short string",
+                                       "z2":2,"z3":3,"z4":4,"z5":5,"z6":6,"z7":{"b":[1]},"z8":8,"z9":9},"c":[1,2]})");
+    CHECK(value.size() == 3);
+
+    for (const char* const path :
+            {
+                "", "/x", "/x/x", "/x/b", "/x/z7"
+            })
+    {
+        CAPTURE(path)
+        const typename Json::json_pointer pointer(path);
+        const Json source = value.at(pointer); // NOLINT(performance-unnecessary-copy-initialization)
+        for (std::size_t first = 0; first <= source.size(); ++first)
+        {
+            for (std::size_t last = first; last <= source.size(); ++last)
+            {
+                // a value of the object
+                Json j = value;
+                Json& self = j.at(pointer);
+                j.update(std::next(self.begin(), static_cast<std::ptrdiff_t>(first)), std::next(self.begin(), static_cast<std::ptrdiff_t>(last)));
+                CHECK((j == reference(value, source, first, last)));
+
+                // an object that holds the target
+                j = value;
+                Json expected = value;
+                j.at(pointer).update(std::next(j.begin(), static_cast<std::ptrdiff_t>((std::min)(first, j.size()))), std::next(j.begin(), static_cast<std::ptrdiff_t>((std::min)(last, j.size()))));
+                expected.at(pointer) = reference(source, value, first, last); // NOLINT(readability-suspicious-call-argument)
+                CHECK((j == expected));
+            }
+        }
+        Json j = value;
+        j.update(j.at(pointer));
+        CHECK((j == reference(value, source, 0, source.size())));
+        j = value;
+        j.at(pointer).update(j);
+        Json expected = value;
+        expected.at(pointer) = reference(source, value, 0, value.size()); // NOLINT(readability-suspicious-call-argument)
+        CHECK((j == expected));
+
+        // a null value becomes an object, and the source is not changed
+        Json from_null;
+        from_null.update(source);
+        CHECK((from_null == source));
+        CHECK((source == value.at(pointer)));
     }
 }

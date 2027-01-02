@@ -390,20 +390,6 @@ auto from_json_array_impl(const BasicJsonType& j, std::array<T, N>& arr,
     from_json_std_array(j, arr);
 }
 
-// reserve() is called through this pair (used for arrays and objects alike)
-// so from_json_array_impl and the object from_json have a single body for both
-// containers that support reserve() and those that don't.
-template<typename ConstructibleContainerType>
-auto reserve_if_possible(ConstructibleContainerType& c, typename ConstructibleContainerType::size_type size, priority_tag<1> /*unused*/)
--> decltype(c.reserve(size), void())
-{
-    c.reserve(size);
-}
-
-template<typename ConstructibleContainerType>
-void reserve_if_possible(ConstructibleContainerType& /*c*/, std::size_t /*size*/, priority_tag<0> /*unused*/)
-{}
-
 // append through push_back() where available; containers without it (such as
 // std::set) fall back to insert(end(), ...), which is what std::inserter did
 template<typename ConstructibleArrayType, typename ValueType>
@@ -599,8 +585,24 @@ void from_json_object_assign(ConstructibleObjectType& obj, Key&& key, Value&& va
     obj.emplace(std::forward<Key>(key), std::forward<Value>(value));
 }
 
+// whether a JSON type's own object type can be copied as a whole: the member by
+// member copy below neither takes over the state of a comparator nor, for types
+// that are not known, anything else the object may hold
+template<typename ObjectType>
+struct is_copied_as_a_whole : is_nlohmann_ordered_map<ObjectType> {};
+
+template<typename Key, typename T, typename Compare, typename Allocator>
+struct is_copied_as_a_whole<std::map<Key, T, Compare, Allocator>> : std::is_empty<Compare> {};
+
+// (only for object_t itself: a type derived from it is filled member by member)
+template<typename BasicJsonType, typename ConstructibleObjectType, enable_if_t<conjunction<negation<is_json_view<BasicJsonType>>, std::is_same<ConstructibleObjectType, typename BasicJsonType::object_t>, is_copied_as_a_whole<ConstructibleObjectType>>::value, int> = 0>
+void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret, priority_tag<1> /*unused*/)
+{
+    ret = *j.template get_ptr<const typename BasicJsonType::object_t*>();
+}
+
 template<typename BasicJsonType, typename ConstructibleObjectType, enable_if_not_view_t<BasicJsonType> = 0>
-void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret)
+void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret, priority_tag<0> /*unused*/)
 {
     const auto* inner_object = j.template get_ptr<const typename BasicJsonType::object_t*>();
     reserve_if_possible(ret, inner_object->size(), priority_tag<1> {});
@@ -611,7 +613,7 @@ void from_json_object_impl(const BasicJsonType& j, ConstructibleObjectType& ret)
 }
 
 template<typename View, typename ConstructibleObjectType, enable_if_t<is_json_view<View>::value, int> = 0>
-void from_json_object_impl(const View& v, ConstructibleObjectType& ret)
+void from_json_object_impl(const View& v, ConstructibleObjectType& ret, priority_tag<0> /*unused*/)
 {
     using string_t = typename View::basic_json_type::object_t::key_type;
     reserve_if_possible(ret, v.size(), priority_tag<1> {});
@@ -632,7 +634,7 @@ inline void from_json(const BasicJsonType& j, ConstructibleObjectType& obj)
     }
 
     ConstructibleObjectType ret;
-    from_json_object_impl(j, ret);
+    from_json_object_impl(j, ret, priority_tag<1> {});
     obj = std::move(ret);
 }
 
@@ -684,6 +686,26 @@ detail::uncvref_t<Type> from_json_tuple_get_impl(BasicJsonType && j, detail::ide
 template<std::size_t PTagValue, typename BasicJsonType, typename... Types>
 using tuple_type = std::tuple < decltype(from_json_tuple_get_impl(std::declval<BasicJsonType>(), detail::identity_tag<Types> {}, detail::priority_tag<PTagValue> {}))... >;
 
+// element idx of j, which the caller has found to be an array: only the bounds
+// are left to check, and at() reports a missing element as before
+template<typename BasicJsonType, enable_if_not_view_t<BasicJsonType> = 0>
+const BasicJsonType & array_element(const BasicJsonType& j, const std::size_t idx)
+{
+    const auto& arr = array_elements(j);
+    if (JSON_HEDLEY_LIKELY(idx < arr.size()))
+    {
+        return arr[static_cast<typename BasicJsonType::size_type>(idx)];
+    }
+    return j.at(static_cast<typename BasicJsonType::size_type>(idx));
+}
+
+// (a view has no random access to the elements)
+template<typename View, enable_if_t<is_json_view<View>::value, int> = 0>
+auto array_element(const View& v, const std::size_t idx) -> decltype(v.at(idx))
+{
+    return v.at(idx);
+}
+
 template<std::size_t PTagValue, typename... Args, typename BasicJsonType, std::size_t... Idx>
 tuple_type<PTagValue, const BasicJsonType&, Args...> from_json_tuple_impl_base(const BasicJsonType& j, index_sequence<Idx...> /*unused*/)
 {
@@ -699,8 +721,8 @@ std::tuple<> from_json_tuple_impl_base(const BasicJsonType& /*unused*/, index_se
 template < typename BasicJsonType, class A1, class A2 >
 std::pair<A1, A2> from_json_tuple_impl(const BasicJsonType& j, identity_tag<std::pair<A1, A2>> /*unused*/, priority_tag<0> /*unused*/)
 {
-    return {j.at(0).template get<A1>(),
-            j.at(1).template get<A2>()};
+    return {array_element(j, 0).template get<A1>(),
+            array_element(j, 1).template get<A2>()};
 }
 
 template<typename BasicJsonType, typename A1, typename A2>
@@ -745,13 +767,14 @@ void from_json_pair_array_to_map(const BasicJsonType& j, MapType& m)
         throw_type_must_be("array", j);
     }
     m.clear();
-    for (const auto& p : j)
+    for (const auto& p : array_elements(j))
     {
         if (JSON_HEDLEY_UNLIKELY(!p.is_array()))
         {
             throw_type_must_be("array", p);
         }
-        m.emplace(p.at(0).template get<typename MapType::key_type>(), p.at(1).template get<typename MapType::mapped_type>());
+        // the keys are sorted if a std::map wrote them: hint the end
+        from_json_object_emplace(m, array_element(p, 0).template get<typename MapType::key_type>(), array_element(p, 1).template get<typename MapType::mapped_type>(), priority_tag<1> {});
     }
 }
 

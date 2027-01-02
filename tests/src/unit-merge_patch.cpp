@@ -15,6 +15,7 @@ using nlohmann::json;
 #endif
 
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -366,6 +367,77 @@ TEST_CASE("JSON Merge Patch on deeply nested values")
         // {"y":2} patched with {"x":1,"y":null}
         CHECK(p->size() == 1);
         CHECK(p->at("x") == 1);
+    }
+}
+
+// JSON_HAS_CPP_17 (do not remove; see note at top of file)
+TEST_CASE("merge_patch() moves the members of its copy of the patch")
+{
+    // members that are neither null nor an object are moved from the private
+    // copy of the patch as whole nodes (since C++17): new ones, and those that
+    // overwrite a member of each type
+    const std::vector<json> values =
+    {
+        nullptr, 1, "a string that is longer than a short string", json::array({1, {{"x", nullptr}}}), json::object(), {{"y", 1}, {"z", nullptr}}
+    };
+    const std::vector<std::string> keys = {"a", "b", "a key that is longer than a short string", ""};
+
+    json target = json::object();
+    json patch = json::object();
+    for (std::size_t i = 0; i <= values.size(); ++i)
+    {
+        for (std::size_t k = 0; k <= values.size(); ++k)
+        {
+            for (const auto& key : keys)
+            {
+                const std::string name = key + std::to_string(i) + std::to_string(k);
+                // (one more: the member is only in the other one)
+                if (i < values.size())
+                {
+                    target[name] = values[i];
+                }
+                if (k < values.size())
+                {
+                    patch[name] = values[k];
+                }
+            }
+        }
+    }
+
+    for (const std::size_t depth :
+            {
+                std::size_t{0}, std::size_t{1}, std::size_t{126}, std::size_t{127}, std::size_t{128}, std::size_t{129}, std::size_t{200}
+            })
+    {
+        CAPTURE(depth)
+        json deep_target = target;
+        json deep_patch = patch;
+        for (std::size_t i = 0; i < depth; ++i)
+        {
+            deep_target = json{{"n", std::move(deep_target)}, {"k", i}};
+            deep_patch = json{{"n", std::move(deep_patch)}, {"k", "new"}, {"l", json::array({i})}};
+        }
+        const json patch_before = deep_patch;
+        json expected = deep_target;
+        reference_merge_patch(expected, deep_patch);
+
+        deep_target.merge_patch(deep_patch);
+        CHECK((deep_target == expected));
+        CHECK((deep_patch == patch_before));
+
+        // the moved members are part of the target
+        deep_target["added"] = 1;
+        deep_target.erase("added");
+        deep_target.erase("l");
+        expected.erase("l");
+        CHECK((deep_target == expected));
+
+        // the patch is a part of the target
+        json outer = {{"patch", patch_before}, {"b11", 0}};
+        expected = outer;
+        reference_merge_patch(expected, patch_before);
+        outer.merge_patch(outer["patch"]);
+        CHECK((outer == expected));
     }
 }
 

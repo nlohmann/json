@@ -44,10 +44,10 @@ template<typename IteratorType> class iteration_proxy_value
     std::size_t array_index = 0;
     /// last stringified array index
     mutable std::size_t array_index_last = 0;
-    /// a string representation of the array index
-    mutable string_type array_index_str = "0";
-    /// an empty string (to return a reference for primitive values)
-    string_type empty_str{};
+    /// a string representation of array_index_last; empty until it is needed,
+    /// and always for other values than arrays, so that it is also the key of
+    /// primitive values
+    mutable string_type array_index_str{};
 
   public:
     explicit iteration_proxy_value() = default;
@@ -58,7 +58,19 @@ template<typename IteratorType> class iteration_proxy_value
         , array_index(array_index_)
     {}
 
-    iteration_proxy_value(iteration_proxy_value const&) = default;
+    // a loop variable taken by value is copied in every iteration, so leave the
+    // string alone where it is empty or quickly made again: array_index_str is
+    // empty or "0" until key() sets array_index_last
+    iteration_proxy_value(iteration_proxy_value const& other)
+        : anchor(other.anchor)
+        , array_index(other.array_index)
+        , array_index_last(other.array_index_last)
+    {
+        if (array_index_last != 0)
+        {
+            array_index_str = other.array_index_str;
+        }
+    }
     iteration_proxy_value& operator=(iteration_proxy_value const&) = default;
     // older GCCs are a bit fussy and require explicit noexcept specifiers on defaulted functions
     iteration_proxy_value(iteration_proxy_value&&)
@@ -112,7 +124,7 @@ template<typename IteratorType> class iteration_proxy_value
         if (anchor.m_object->is_array())
         {
             // use integer array index as key
-            if (array_index != array_index_last)
+            if (array_index != array_index_last || array_index_str.empty())
             {
                 int_to_string( array_index_str, array_index );
                 array_index_last = array_index;
@@ -127,7 +139,7 @@ template<typename IteratorType> class iteration_proxy_value
         }
 
         // use an empty key for all primitive types
-        return empty_str;
+        return array_index_str;
     }
 
     /// return value of the iterator
