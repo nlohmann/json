@@ -311,12 +311,51 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t accumulate_digits(const char* data, std::s
         w = (w * 100000000u) + parse_eight_digits(v);
         i += 8;
     }
-    while ((is_stopped || i < avail) && data[i] >= '0' && data[i] <= '9')
+    for (; is_stopped || i < avail; ++i)
     {
-        w = (w * 10u) + static_cast<std::uint64_t>(data[i] - '0');
-        ++i;
+        // (unsigned: one comparison, and its operand is the digit to add)
+        const unsigned digit = static_cast<unsigned char>(data[i]) - static_cast<unsigned>('0');
+        if (digit > 9)
+        {
+            break;
+        }
+        w = (w * 10u) + digit;
     }
     return i;
+}
+
+/*!
+@brief accumulate_digits() for the digits after the decimal point
+
+Fractions are short (prices) or long (coordinates, shortest representations of
+doubles). After eight digits, the one to seven that are left are also taken at
+once; short ones are read digit by digit, which is cheaper for them.
+*/
+JSON_HEDLEY_ALWAYS_INLINE std::size_t accumulate_fraction(const char* data, std::size_t i, std::size_t avail, std::uint64_t& w, const bool is_stopped) noexcept
+{
+    if (avail - i < 16 || !is_eight_digits(read_eight_bytes(data + i)))
+    {
+        return accumulate_digits(data, i, avail, w, is_stopped);
+    }
+    w = (w * 100000000u) + parse_eight_digits(read_eight_bytes(data + i));
+    i += 8;
+    const std::uint64_t v = read_eight_bytes(data + i);
+    // the high bit of the first byte that is not a digit (a carry can only
+    // change the bytes after it)
+    const std::uint64_t x = v ^ 0x3030303030303030u;
+    const std::uint64_t other = ((x + 0x7676767676767676u) | x) & 0x8080808080808080u;
+    if (other == 0)
+    {
+        return accumulate_digits(data, i, avail, w, is_stopped);
+    }
+    const auto count = static_cast<std::size_t>(count_trailing_zeros(other)) / 8;
+    if (count != 0)
+    {
+        // the digits move to the end of the word, behind leading zeros
+        static constexpr std::array<std::uint32_t, 8> powers_of_ten = {{1, 10, 100, 1000, 10000, 100000, 1000000, 10000000}};
+        w = (w * powers_of_ten[count]) + parse_eight_digits(v << (64 - (8 * count)));
+    }
+    return i + count;
 }
 
 /// the index of the first byte at or after @a i that is not a digit: the

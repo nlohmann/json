@@ -11501,9 +11501,11 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <limits> // numeric_limits
 #include <memory> // unique_ptr
 #include <new> // operator new
+#include <map> // map
 #include <string> // string
+#include <tuple> // forward_as_tuple, tuple
 #include <type_traits> // enable_if_t
-#include <utility> // move, pair
+#include <utility> // move, pair, piecewise_construct
 #include <vector> // vector
 
 // #include <nlohmann/detail/exceptions.hpp>
@@ -12227,12 +12229,51 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t accumulate_digits(const char* data, std::s
         w = (w * 100000000u) + parse_eight_digits(v);
         i += 8;
     }
-    while ((is_stopped || i < avail) && data[i] >= '0' && data[i] <= '9')
+    for (; is_stopped || i < avail; ++i)
     {
-        w = (w * 10u) + static_cast<std::uint64_t>(data[i] - '0');
-        ++i;
+        // (unsigned: one comparison, and its operand is the digit to add)
+        const unsigned digit = static_cast<unsigned char>(data[i]) - static_cast<unsigned>('0');
+        if (digit > 9)
+        {
+            break;
+        }
+        w = (w * 10u) + digit;
     }
     return i;
+}
+
+/*!
+@brief accumulate_digits() for the digits after the decimal point
+
+Fractions are short (prices) or long (coordinates, shortest representations of
+doubles). After eight digits, the one to seven that are left are also taken at
+once; short ones are read digit by digit, which is cheaper for them.
+*/
+JSON_HEDLEY_ALWAYS_INLINE std::size_t accumulate_fraction(const char* data, std::size_t i, std::size_t avail, std::uint64_t& w, const bool is_stopped) noexcept
+{
+    if (avail - i < 16 || !is_eight_digits(read_eight_bytes(data + i)))
+    {
+        return accumulate_digits(data, i, avail, w, is_stopped);
+    }
+    w = (w * 100000000u) + parse_eight_digits(read_eight_bytes(data + i));
+    i += 8;
+    const std::uint64_t v = read_eight_bytes(data + i);
+    // the high bit of the first byte that is not a digit (a carry can only
+    // change the bytes after it)
+    const std::uint64_t x = v ^ 0x3030303030303030u;
+    const std::uint64_t other = ((x + 0x7676767676767676u) | x) & 0x8080808080808080u;
+    if (other == 0)
+    {
+        return accumulate_digits(data, i, avail, w, is_stopped);
+    }
+    const auto count = static_cast<std::size_t>(count_trailing_zeros(other)) / 8;
+    if (count != 0)
+    {
+        // the digits move to the end of the word, behind leading zeros
+        static constexpr std::array<std::uint32_t, 8> powers_of_ten = {{1, 10, 100, 1000, 10000, 100000, 1000000, 10000000}};
+        w = (w * powers_of_ten[count]) + parse_eight_digits(v << (64 - (8 * count)));
+    }
+    return i + count;
 }
 
 /// the index of the first byte at or after @a i that is not a digit: the
@@ -18086,6 +18127,15 @@ struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_
 /// the number of keys from which an object looks them up in a hash table
 JSON_INLINE_VARIABLE constexpr std::size_t key_index_threshold = 64;
 
+/// whether @a ObjectType is the std::map of libstdc++ with keys of type @a StringType
+template<typename ObjectType, typename StringType>
+struct is_libstdcxx_map : std::false_type {};
+
+#ifdef __GLIBCXX__
+template<typename StringType, typename Value, typename Compare, typename Allocator>
+struct is_libstdcxx_map<std::map<StringType, Value, Compare, Allocator>, StringType> : std::true_type {};
+#endif
+
 /*!
 @brief SAX implementation to create a JSON value from SAX events
 
@@ -18182,6 +18232,8 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     /// (what string() does with a string that was collected first)
     bool string_chars(const char* first, const std::size_t length)
     {
+        // (they are in the input: spares the test of the constructor for a null pointer)
+        JSON_HEDLEY_ASSUME(first != nullptr);
         handle_value(string_t(first, length));
         return true;
     }
@@ -18189,8 +18241,8 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     /// a key from [first, first + length), constructed in place
     bool key_chars(const char* first, const std::size_t length)
     {
-        string_t k(first, length);
-        return key(k);
+        JSON_HEDLEY_ASSUME(first != nullptr); // (see string_chars())
+        return key_chars(first, length, is_libstdcxx_map<object_t, string_t> {});
     }
 
     bool binary(binary_t& val)
@@ -18490,10 +18542,46 @@ class json_sax_dom_parser : public json_sax_dom_error_state
 
     static void release_key_index(const frame& /*f*/, std::false_type /*indexed*/) noexcept {}
 
+    /// a key from characters: constructed in the new member, not moved there
+    bool key_chars(const char* first, const std::size_t length, std::true_type /*libstdc++ map*/)
+    {
+        JSON_ASSERT(!frames.empty());
+        JSON_ASSERT(frames.back().object != nullptr);
+        object_element = emplace_null(*frames.back().object, first, length);
+        return true;
+    }
+
+    bool key_chars(const char* first, const std::size_t length, std::false_type /*libstdc++ map*/)
+    {
+        string_t k(first, length);
+        return key(k);
+    }
+
+    /// add null with the key constructed from @a key_args to @a object (or find the key, if it is there)
+    template<typename... KeyArgs>
+    static BasicJsonType* emplace_null(object_t& object, KeyArgs&& ... key_args)
+    {
+        return &object.emplace(std::piecewise_construct, std::forward_as_tuple(std::forward<KeyArgs>(key_args)...), std::tuple<>()).first->second;
+    }
+
     /// add @a key to the object of @a f (or find it, if it is there), searching it in std::map
     static BasicJsonType* insert_key(frame& f, string_t&& key, std::false_type /*indexed*/)
     {
-        return &f.object->operator[](std::move(key));
+        return insert_in_map(*f.object, std::move(key), is_libstdcxx_map<object_t, string_t> {});
+    }
+
+    /// For a new key, operator[] of libstdc++ compares up to three times more
+    /// after the search: once itself, and then to check the hint it passes on.
+    /// emplace() compares once. It creates the member before the search and
+    /// drops it if the key is there, but repeated keys are rare.
+    static BasicJsonType* insert_in_map(object_t& object, string_t&& key, std::true_type /*libstdc++ map*/)
+    {
+        return emplace_null(object, std::move(key));
+    }
+
+    static BasicJsonType* insert_in_map(object_t& object, string_t&& key, std::false_type /*libstdc++ map*/)
+    {
+        return &object[std::move(key)];
     }
 
     /// add @a key to the object of @a f (or find it, if it is there), searching it in a vector
@@ -18623,7 +18711,11 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     /// store the members of a new object directly in it
     bool start_stored_object(std::size_t len)
     {
-        BasicJsonType* const ref = store(BasicJsonType::value_t::object);
+        // a null whose place is known, then the object: storing a value_t selects
+        // the type at run time and moves the value to its place through memory
+        BasicJsonType* const ref = store(nullptr);
+        ref->m_data.m_value.object = BasicJsonType::template create<object_t>();
+        ref->m_data.m_type = BasicJsonType::value_t::object;
         frames.push_back(frame{ref->m_data.m_value.object, nullptr, ref, 0, ordered_state(0, false)});
         in_object = true;
         stored_array = nullptr;
@@ -18819,7 +18911,9 @@ class json_sax_dom_parser : public json_sax_dom_error_state
     /// store the elements of a new array directly in it
     void start_stored_array(const std::size_t len)
     {
-        BasicJsonType* const ref = store(BasicJsonType::value_t::array);
+        BasicJsonType* const ref = store(nullptr); // (see start_stored_object())
+        ref->m_data.m_value.array = BasicJsonType::template create<array_t>();
+        ref->m_data.m_type = BasicJsonType::value_t::array;
         frames.push_back(frame{nullptr, ref->m_data.m_value.array, ref, 0, ordered_state(0, false)});
         in_object = false;
         stored_array = ref->m_data.m_value.array;
@@ -19000,8 +19094,70 @@ class json_sax_dom_parser : public json_sax_dom_error_state
         BasicJsonType* const stored = store(std::forward<Value>(v));
         diagnostic_positions::set_from_lexer(*stored, m_lexer_ref);
 #else
-        store(std::forward<Value>(v));
+        store_value(std::forward<Value>(v), std::integral_constant<bool, std::is_arithmetic<typename std::remove_reference<Value>::type>::value> {});
 #endif
+    }
+
+    /// store a value without returning it
+    template<typename Value>
+    void store_value(Value&& v, std::false_type /*arithmetic*/)
+    {
+        store(std::forward<Value>(v));
+    }
+
+    /// store() for numbers and booleans, which it takes by value, so that they
+    /// stay in a register (the copies are for the functions that want a
+    /// reference: only there, the value goes to memory). What replaces a value
+    /// is out of line, as its destructor would need saved registers here.
+    template<typename Value>
+    void store_value(Value v, std::true_type /*arithmetic*/)
+    {
+        if (stored_array != nullptr)
+        {
+            Value element = v;
+            stored_array->emplace_back(element);
+        }
+        else if (in_object)
+        {
+            JSON_ASSERT(object_element);
+            store_member(*object_element, v, std::is_same<typename BasicJsonType::json_base_class_t, json_default_base> {});
+        }
+        else if (JSON_HEDLEY_UNLIKELY(frames.empty()))
+        {
+            replace_value(root, v);
+        }
+        else
+        {
+            Value element = v;
+            store_collected(element, std::integral_constant<bool, indexed_keys> {});
+        }
+    }
+
+    /// set_member() for numbers and booleans
+    template<typename Value>
+    static void store_member(BasicJsonType& member, Value v, std::true_type /*default base*/)
+    {
+        if (JSON_HEDLEY_LIKELY(member.is_null()))
+        {
+            construct_member(member, v, std::is_nothrow_constructible<BasicJsonType, Value&> {});
+        }
+        else
+        {
+            replace_value(member, v); // the key occurred before
+        }
+    }
+
+    template<typename Value>
+    static void store_member(BasicJsonType& member, Value v, std::false_type /*custom base*/)
+    {
+        replace_value(member, v);
+    }
+
+    template<typename Value>
+    JSON_HEDLEY_PRIVATE JSON_HEDLEY_NEVER_INLINE
+    static void replace_value(BasicJsonType& target, Value v)
+    {
+        target = BasicJsonType(v);
     }
 
     /// the parsed JSON value
@@ -27475,7 +27631,7 @@ done:
                 return false;
             }
             const std::size_t fraction_begin = i;
-            i = keep_values() ? accumulate_digits(data, i, avail, w, is_stopped) : skip_digits(data, i, avail);
+            i = keep_values() ? accumulate_fraction(data, i, avail, w, is_stopped) : skip_digits(data, i, avail);
             fraction_digits = i - fraction_begin;
             digit_count += fraction_digits;
         }

@@ -20,12 +20,15 @@ using nlohmann::ordered_json;
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <list>
 #include <map>
 #include <random>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace
@@ -253,6 +256,131 @@ void check_both(const std::string& text)
 {
     check_same<json>(text);
     check_same<ordered_json>(text);
+}
+
+/// counts its live instances, so that a value that is replaced or moved from
+/// without being destroyed shows up
+struct counted_base
+{
+    static std::int64_t& live() noexcept
+    {
+        static std::int64_t count = 0;
+        return count;
+    }
+    counted_base() noexcept
+    {
+        ++live();
+    }
+    counted_base(const counted_base& /*unused*/) noexcept
+    {
+        ++live();
+    }
+    counted_base(counted_base&& /*unused*/) noexcept
+    {
+        ++live();
+    }
+    counted_base& operator=(const counted_base&) = default;
+    counted_base& operator=(counted_base&&) = default;
+    ~counted_base()
+    {
+        --live();
+    }
+};
+
+using counted_json = json::with_base_class_t<counted_base>;
+
+/// parse() of an object against inserting the members one by one with
+/// operator[]; @a members are pairs of a key and the text of a value
+template<typename Json>
+void check_members(const std::vector<std::pair<std::string, std::string>>& members)
+{
+    std::string text = "{";
+    for (const auto& member : members)
+    {
+        text += (text.size() == 1 ? "\"" : ",\"") + member.first + "\":" + member.second;
+    }
+    text += "}";
+    CAPTURE(text)
+
+    const std::int64_t before = counted_base::live();
+    {
+        Json expected = Json::object();
+        for (const auto& member : members)
+        {
+            expected[member.first] = Json::parse(member.second);
+        }
+        const Json parsed = Json::parse(text);
+        CHECK(parsed == expected);
+        CHECK(parsed.dump() == expected.dump());
+        // the object as an element, and as a member
+        const Json in_array = Json::parse("[0," + text + ",{\"o\":" + text + "}]");
+        CHECK(in_array.at(1).dump() == expected.dump());
+        CHECK(in_array.at(2).at("o").dump() == expected.dump());
+    }
+    CHECK(counted_base::live() == before);
+}
+
+/// arrays with @a size elements, parsed and built with push_back
+template<typename Json>
+void check_array_of_size(const std::size_t size)
+{
+    CAPTURE(size)
+    const std::int64_t before = counted_base::live();
+    {
+        // numbers, strings that do not fit into the string object, and
+        // containers (all of which are moved when the elements are)
+        for (int kind = 0; kind < 3; ++kind)
+        {
+            CAPTURE(kind)
+            Json expected = Json::array();
+            std::string text = "[";
+            for (std::size_t i = 0; i < size; ++i)
+            {
+                const std::string number = std::to_string(i);
+                Json element = i;
+                if (kind == 1)
+                {
+                    element = "a string that is too long to be stored in place " + number;
+                }
+                else if (kind == 2)
+                {
+                    element = i % 2 == 0 ? Json({{"key", number}}) : Json::array({i, "x"});
+                }
+                text += (i == 0 ? "" : ",") + element.dump();
+                expected.push_back(std::move(element));
+            }
+            const Json parsed = Json::parse(text + "]");
+            CHECK((parsed == expected));
+            // an error after the elements, with and without a closing bracket
+            for (const char* const tail :
+                    {"", ",x]", " 1]", "}"
+                    })
+            {
+                CAPTURE(tail)
+                CHECK(Json::parse(text + tail, nullptr, false).is_discarded());
+                CHECK_FALSE(Json::accept(text + tail));
+            }
+        }
+
+        // nested arrays that each stay small and together exceed 32 elements
+        Json expected = Json::array();
+        std::string text;
+        Json* level = &expected;
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            text += "[";
+            for (std::size_t k = 0; k < size % 40; ++k)
+            {
+                level->push_back(k);
+                text += std::to_string(k) + ",";
+            }
+            level->push_back(Json::array());
+            level = &level->back();
+        }
+        text += "[]]]]]";
+        CHECK(Json::parse(text) == expected);
+    }
+    CHECK(counted_base::live() == before);
 }
 
 /// a random JSON text, mostly valid, with the corner cases of the parser
@@ -733,3 +861,276 @@ TEST_CASE("contiguous parser: an array or object ends at its last closing bracke
     CAPTURE(first_mismatch)
     CHECK(mismatches == 0);
 }
+
+TEST_CASE("contiguous parser: a repeated key replaces the earlier value")
+{
+    const std::string long_string = "\"a string that is too long to be stored in place\"";
+    const std::vector<std::string> earlier = {"null", "1", long_string, "[1,[2]," + long_string + "]", "{\"x\":[1]}"};
+    const std::vector<std::string> later = {"2", "-2", "2.5", "true", long_string, "[3,[4]]", "{\"y\":{}}"};
+    // enough other members to reach the sizes where objects are stored differently
+    for (const std::size_t fillers :
+            {
+                std::size_t{0}, std::size_t{20}, std::size_t{70}
+            })
+    {
+        for (const auto& first : earlier)
+        {
+            for (const auto& second : later)
+            {
+                std::vector<std::pair<std::string, std::string>> members = {{"k", first}, {"m", "[5]"}};
+                for (std::size_t i = 0; i < fillers; ++i)
+                {
+                    members.emplace_back("f" + std::to_string(i), "0");
+                }
+                members.emplace_back("k", second);
+                members.emplace_back("z", "null");
+                check_members<json>(members);
+                check_members<ordered_json>(members);
+                check_members<counted_json>(members);
+            }
+        }
+    }
+}
+
+TEST_CASE("contiguous parser: keys in ascending, descending and mixed order")
+{
+    const std::vector<std::string> values = {"1", "-1", "true", "null", "\"s\"", "[1]", "{}", "1.5"};
+    for (std::size_t size = 1; size <= 40; ++size)
+    {
+        for (int order = 0; order < 3; ++order)
+        {
+            std::vector<std::pair<std::string, std::string>> members;
+            for (std::size_t i = 0; i < size; ++i)
+            {
+                // (17 and 41 have no common divisor, so the keys are distinct)
+                const std::size_t n = order == 0 ? i : (order == 1 ? size - i : (i * 17) % 41); // NOLINT(readability-avoid-nested-conditional-operator)
+                members.emplace_back(std::string(n < 10 ? "key0" : "key") + std::to_string(n), values[i % values.size()]);
+            }
+            check_members<json>(members);
+            check_members<ordered_json>(members);
+            check_members<counted_json>(members);
+        }
+    }
+}
+
+TEST_CASE("contiguous parser: arrays around the sizes of the element stack")
+{
+    for (const std::size_t size :
+            {
+                std::size_t{1}, std::size_t{31}, std::size_t{32}, std::size_t{33}, std::size_t{64}, std::size_t{65}, std::size_t{1000}
+            })
+    {
+        check_array_of_size<json>(size);
+        check_array_of_size<counted_json>(size);
+        check_array_of_size<json::with_array_t<std::deque>>(size);
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    json _;
+    CHECK_THROWS_WITH_AS(_ = json::parse("[1,2,x"), "[json.exception.parse_error.101] parse error at line 1, column 6: syntax error while parsing value - invalid literal; last read: '2,x'", json::parse_error&);
+    CHECK_THROWS_WITH_AS(_ = json::parse("[1,2"), "[json.exception.parse_error.101] parse error at line 1, column 5: syntax error while parsing array - unexpected end of input; expected ']'", json::parse_error&);
+    CHECK_THROWS_WITH_AS(_ = json::parse("[1,2,]"), "[json.exception.parse_error.101] parse error at line 1, column 6: syntax error while parsing value - unexpected ']'; expected '[', '{', or a literal", json::parse_error&);
+#endif
+}
+
+TEST_CASE("contiguous parser: fractions of 1 to 25 digits")
+{
+    std::mt19937 rng(20261226u); // NOLINT(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed): reproducible
+    std::string mismatches;
+    for (std::size_t length = 1; length <= 25; ++length)
+    {
+        for (int round = 0; round < 4; ++round)
+        {
+            std::string fraction;
+            for (std::size_t i = 0; i < length; ++i)
+            {
+                fraction += static_cast<char>('0' + (rng() % 10));
+            }
+            for (const char* const sign :
+                    {"", "-"
+                    })
+            {
+                for (const char* const integer :
+                        {"0", "7", "123456789"
+                        })
+                {
+                    for (const char* const exponent :
+                            {"", "e5", "E+30", "e-7"
+                            })
+                    {
+                        const std::string number = std::string(sign) + integer + "." + fraction + exponent;
+                        const double expected = std::strtod(number.c_str(), nullptr);
+                        const auto same = [&expected](const json & j)
+                        {
+                            const double actual = j.get<double>();
+                            return std::memcmp(&actual, &expected, sizeof(double)) == 0; // NOLINT(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c)
+                        };
+                        // at the end of the input, and with more text behind it
+                        const std::vector<char> exact(number.begin(), number.end());
+                        if (!same(json::parse(exact.data(), exact.data() + exact.size()))
+                                || !same(json::parse("[" + number + "]")[0])
+                                || !same(json::parse("[" + number + std::string(20, ' ') + "]")[0])
+                                || !json::accept("[" + number + "]"))
+                        {
+                            mismatches += number + " ";
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+}
+
+namespace
+{
+/// fractions of @a from to @a to digits (without @a from_skip to @a to_skip)
+/// followed by bytes around the digits, exponents, a comma and a bracket
+void check_followers_of_fractions(const std::size_t from, const std::size_t to, const std::size_t from_skip, const std::size_t to_skip)
+{
+    // what follows the fraction: bytes next to the digits in ASCII, bytes that
+    // differ from a digit only in the top bit, 0xff, an exponent, a comma and
+    // a bracket
+    std::vector<std::string> followers = {"/", ":", std::string(1, static_cast<char>(0x80)), std::string(1, static_cast<char>(0xff))};
+    for (int byte = 0xb0; byte <= 0xb9; ++byte)
+    {
+        followers.emplace_back(1, static_cast<char>(byte));
+    }
+    const std::size_t bad_followers = followers.size();
+    for (const char* const good :
+            {"e5", "E-3", ",", "]"
+            })
+    {
+        followers.emplace_back(good);
+    }
+
+    std::mt19937 rng(20261227u); // NOLINT(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed): reproducible
+    const std::string padding(20, ' ');
+    std::string mismatches;
+    for (std::size_t length = from; length <= to; ++length)
+    {
+        if (length >= from_skip && length <= to_skip)
+        {
+            continue;
+        }
+        std::string number = length % 2 == 0 ? "-7." : "12345678.";
+        for (std::size_t i = 0; i < length; ++i)
+        {
+            number += static_cast<char>('0' + (rng() % 10));
+        }
+        for (std::size_t f = 0; f < followers.size(); ++f)
+        {
+            const std::string& follower = followers[f];
+            const bool bad = f < bad_followers;
+            const bool exponent = follower[0] == 'e' || follower[0] == 'E';
+            const std::string value = exponent ? number + follower : number;
+            const double expected = std::strtod(value.c_str(), nullptr);
+
+            // the text ends right after the follower (or the closing bracket
+            // is 20 bytes away), at the top level and in an array
+            struct input
+            {
+                std::string text;
+                bool valid;
+                bool in_array;
+            };
+            const std::string tail = follower == "," ? "7" + padding + "]" : (follower == "]" ? padding : ",7" + padding + "]"); // NOLINT(readability-avoid-nested-conditional-operator)
+            const std::vector<input> inputs =
+            {
+                {number + follower, exponent, false},
+                {number + follower + padding, exponent, false}, // NOLINT(performance-inefficient-string-concatenation)
+                {"[" + number + follower, follower == "]", true}, // NOLINT(performance-inefficient-string-concatenation)
+                {"[" + number + follower + tail, !bad, true} // NOLINT(performance-inefficient-string-concatenation)
+            };
+            for (std::size_t i = 0; i < inputs.size(); ++i)
+            {
+                // a heap buffer of exactly the size of the text
+                const std::vector<char> exact(inputs[i].text.begin(), inputs[i].text.end());
+                const char* const first = exact.data();
+                const char* const last = first + exact.size();
+                bool ok = json::accept(first, last) == inputs[i].valid;
+                if (ok && inputs[i].valid)
+                {
+                    const json j = json::parse(first, last, nullptr, false);
+                    ok = !j.is_discarded();
+                    if (ok)
+                    {
+                        const double actual = inputs[i].in_array ? j.at(0).get<double>() : j.get<double>();
+                        ok = std::memcmp(&actual, &expected, sizeof(double)) == 0; // NOLINT(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c)
+                    }
+                }
+                else if (ok)
+                {
+#if defined(JSON_NOEXCEPTION)
+                    ok = json::parse(first, last, nullptr, false).is_discarded();
+#else
+                    ok = false;
+                    try
+                    {
+                        json _;
+                        _ = json::parse(first, last);
+                    }
+                    catch (const json::parse_error&)
+                    {
+                        ok = true;
+                    }
+#endif
+                }
+                if (!ok)
+                {
+                    mismatches += std::to_string(length) + "/" + std::to_string(f) + "/" + std::to_string(i) + " ";
+                }
+            }
+        }
+    }
+    // fraction length / follower / input
+    CHECK(mismatches == "");
+}
+} // namespace
+
+TEST_CASE("contiguous parser: bytes and exponents right after a fraction of 9 to 23 digits")
+{
+    check_followers_of_fractions(9, 23, 16, 16);
+}
+
+TEST_CASE("contiguous parser: bytes and exponents right after a fraction of 26 to 40 digits")
+{
+    check_followers_of_fractions(26, 40, 0, 0);
+}
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("contiguous parser: error messages for what follows the digits")
+{
+    for (const std::string digits :
+            {"1", "1234567", "12345678", "123456789", "1234567890123456", "12345678901234567", "1234567890123456789012345", "1.5", "1.1234567890123456789", "1e5"
+            })
+    {
+        for (const char* const bad :
+                {"/", ":", "\x80", "\xff"
+                })
+        {
+            for (int where = 0; where < 3; ++where)
+            {
+                const std::string prefix = where == 0 ? "" : (where == 1 ? "[" : "{\"a\":"); // NOLINT(readability-avoid-nested-conditional-operator)
+                const std::string context = where == 0 ? "value" : (where == 1 ? "array" : "object"); // NOLINT(readability-avoid-nested-conditional-operator)
+                const std::string expected_token = where == 0 ? "end of input" : (where == 1 ? "']'" : "'}'"); // NOLINT(readability-avoid-nested-conditional-operator)
+                const std::string problem = *bad == ':' ? std::string("unexpected ':'") : "invalid literal; last read: '" + digits + bad + "'";
+                const std::string message = "[json.exception.parse_error.101] parse error at line 1, column "
+                                            + std::to_string(prefix.size() + digits.size() + 1) + ": syntax error while parsing " + context
+                                            + " - " + problem + "; expected " + expected_token; // NOLINT(performance-inefficient-string-concatenation)
+                // with and without a closing bracket after it
+                for (const char* const tail :
+                        {"", "]}"
+                        })
+                {
+                    const std::string text = prefix + digits + bad + tail;
+                    CAPTURE(text)
+                    json _;
+                    CHECK_THROWS_WITH_AS(_ = json::parse(text), message.c_str(), json::parse_error&);
+                    CHECK_FALSE(json::accept(text));
+                }
+            }
+        }
+    }
+}
+#endif

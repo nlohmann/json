@@ -322,6 +322,25 @@ TEST_CASE("alternative string type")
                 CHECK(false);
             }
         }
+
+        // taken by value, and copied before and after key()
+        std::size_t index = 0;
+        for (auto item : doc_array.items()) // NOLINT(performance-for-range-copy)
+        {
+            const std::string expected = std::to_string(index);
+            const auto before = item; // NOLINT(performance-unnecessary-copy-initialization) the copy is tested
+            CHECK(item.key() == expected.c_str());
+            const auto after = item; // NOLINT(performance-unnecessary-copy-initialization) the copy is tested
+            CHECK(before.key() == expected.c_str());
+            CHECK(after.key() == expected.c_str());
+            ++index;
+        }
+        CHECK(index == 2);
+
+        auto it = doc_array.items().begin();
+        const auto first = it++;
+        CHECK(first.key() == "0");
+        CHECK(it.key() == "1");
     }
 
     SECTION("equality")

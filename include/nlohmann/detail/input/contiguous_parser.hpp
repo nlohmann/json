@@ -1074,7 +1074,7 @@ done:
                 return false;
             }
             const std::size_t fraction_begin = i;
-            i = keep_values() ? accumulate_digits(data, i, avail, w, is_stopped) : skip_digits(data, i, avail);
+            i = keep_values() ? accumulate_fraction(data, i, avail, w, is_stopped) : skip_digits(data, i, avail);
             fraction_digits = i - fraction_begin;
             digit_count += fraction_digits;
         }
