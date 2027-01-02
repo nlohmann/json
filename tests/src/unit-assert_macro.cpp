@@ -8,6 +8,8 @@
 
 #include "doctest_compatibility.h"
 
+#include <cstdlib>
+
 // avoid warning when assert does not abort
 DOCTEST_GCC_SUPPRESS_WARNING_PUSH
 DOCTEST_GCC_SUPPRESS_WARNING("-Wstrict-overflow")
@@ -18,7 +20,12 @@ DOCTEST_CLANG_SUPPRESS_WARNING("-Wstrict-overflow")
 static int assert_counter;
 
 /// set failure variable to true instead of calling assert(x)
-#define JSON_ASSERT(x) do { if (!(x)) { ++assert_counter; } } while (false)
+#ifdef __clang_analyzer__
+    // end the execution as assert does; otherwise, the analyzer follows paths that the assertions exclude
+    #define JSON_ASSERT(x) do { if (!(x)) { ++assert_counter; std::abort(); } } while (false)
+#else
+    #define JSON_ASSERT(x) do { if (!(x)) { ++assert_counter; } } while (false)
+#endif
 
 #include <nlohmann/json.hpp>
 using nlohmann::json;

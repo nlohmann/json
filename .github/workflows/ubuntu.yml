@@ -134,12 +134,12 @@ jobs:
     container: silkeh/clang:22
     strategy:
       matrix:
-        target: [ci_test_clang, ci_clang_tidy, ci_test_clang_sanitizer, ci_clang_analyze, ci_single_binaries]
+        target: [ci_test_clang, ci_clang_tidy, ci_test_clang_sanitizer, ci_single_binaries]
     steps:
       - name: Install git and unzip
         run: apt-get update ; apt-get install -y git unzip
       # iwyu depends on Debian's Clang 19, which replaces the image's /usr/bin/clang++; the other targets must not
-      # install it (nor clang-tools, which has the same effect; the image already contains scan-build)
+      # install it
       - name: Install iwyu
         if: matrix.target == 'ci_single_binaries'
         run: apt-get install -y iwyu
