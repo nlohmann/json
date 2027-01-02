@@ -2803,8 +2803,11 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <array> // array
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint32_t, uint64_t
-#include <functional> // equal_to
-#include <string> // string
+#include <functional> // equal_to, less
+#include <iterator> // iterator_traits
+#include <map> // map
+#include <string> // char_traits, basic_string, string
+#include <type_traits> // false_type, integral_constant, is_same, true_type
 #include <utility> // move, pair, swap
 #include <vector> // vector
 
@@ -3748,6 +3751,34 @@ class view_side
     View m_view;
 };
 
+/// whether the members of an object type are in the order of key_less() already: a std::map of standard strings
+/// with the default comparator
+template<typename ObjectType>
+struct is_sorted_by_bytes : std::false_type {};
+
+template<typename CharAlloc, typename V, typename Compare, typename A>
+struct is_sorted_by_bytes<std::map<std::basic_string<char, std::char_traits<char>, CharAlloc>, V, Compare, A>>
+    : disjunction<std::is_same<Compare, std::less<void>>, std::is_same<Compare, std::less<std::basic_string<char, std::char_traits<char>, CharAlloc>>>> {}; // NOLINT(modernize-use-transparent-functors): names the comparator to detect
+
+/// sort the members from first on by key, if they are not sorted yet
+template<typename Iterator>
+void sort_members(Iterator first, Iterator last, std::false_type /*sorted by bytes*/)
+{
+    using entry = typename std::iterator_traits<Iterator>::value_type;
+    const auto less = [](const entry & a, const entry & b)
+    {
+        return key_less(a.first, b.first);
+    };
+    if (!std::is_sorted(first, last, less))
+    {
+        std::sort(first, last, less);
+    }
+}
+
+template<typename Iterator>
+void sort_members(Iterator /*first*/, Iterator /*last*/, std::true_type /*sorted by bytes*/) noexcept
+{}
+
 /// the other side of a comparison: a basic_json value
 template<typename BasicJsonType, typename StringView>
 class json_side
@@ -3845,15 +3876,7 @@ class json_side
         }
         if (!ordered)
         {
-            const auto less = [](const std::pair<string_view_t, json_side>& a, const std::pair<string_view_t, json_side>& b)
-            {
-                return key_less(a.first, b.first);
-            };
-            const auto first = out.begin() + static_cast<std::ptrdiff_t>(base);
-            if (!std::is_sorted(first, out.end(), less))
-            {
-                std::sort(first, out.end(), less);
-            }
+            sort_members(out.begin() + static_cast<std::ptrdiff_t>(base), out.end(), is_sorted_by_bytes<typename BasicJsonType::object_t> {});
         }
         return true;
     }
@@ -4534,7 +4557,8 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <map> // map
 #include <type_traits> // false_type, is_same
 #include <string> // string
-#include <utility> // forward, move
+#include <tuple> // forward_as_tuple, tuple
+#include <utility> // forward, move, piecewise_construct
 #include <vector> // vector
 
 // #include <nlohmann/json.hpp>
@@ -5044,6 +5068,20 @@ NLOHMANN_VIEW_ALWAYS_INLINE void construct_leaf(BasicJsonType* slot, const docum
     }
 }
 
+/// the null value of the member with the n bytes at key as its key. The key is made in the map's node: emplace() then
+/// searches the map once (operator[], and emplace() with a key in C++17, search in libstdc++ and then compare the key
+/// with both neighbors again).
+template<typename BasicJsonType, typename ObjectType>
+NLOHMANN_VIEW_ALWAYS_INLINE BasicJsonType* member_slot(ObjectType& members, const char* key, std::size_t n)
+{
+    BasicJsonType* const slot = &members.emplace(std::piecewise_construct, std::forward_as_tuple(key, n), std::tuple<>()).first->second;
+    if (NLOHMANN_VIEW_UNLIKELY(!slot->is_null()))
+    {
+        *slot = nullptr; // (a duplicate key: the last value wins)
+    }
+    return slot;
+}
+
 /// append the value of a leaf node (a scalar or an empty container) to an array
 template<typename BasicJsonType, typename ArrayType>
 NLOHMANN_VIEW_ALWAYS_INLINE void append_leaf(ArrayType& arr, const document_data& d, const node& e)
@@ -5091,7 +5129,6 @@ template<typename BasicJsonType, bool Editable>
 BasicJsonType materialize_direct(const document_data& d, const node* n)
 {
     static_assert(builds_directly<BasicJsonType>::value, "objects in a std::map keyed by string_t");
-    using string_t = typename BasicJsonType::string_t;
     using array_t = typename BasicJsonType::array_t;
     using object_t = typename BasicJsonType::object_t;
     using nav = navigation<Editable>;
@@ -5137,12 +5174,7 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
                         const node* const last = n + (2 * std::size_t{n->len});
                         for (const node* k = n + 1; k < last; k += 2)
                         {
-                            BasicJsonType* member = &members[string_t(d.str(*k), k->len)];
-                            if (NLOHMANN_VIEW_UNLIKELY(!member->is_null()))
-                            {
-                                *member = nullptr; // (a duplicate key: the last value wins)
-                            }
-                            construct_leaf(member, d, k[1]);
+                            construct_leaf(member_slot<BasicJsonType>(members, d.str(*k), k->len), d, k[1]);
                         }
                         break; // (the enclosing container goes on after the object's nodes)
                     }
@@ -5204,13 +5236,7 @@ BasicJsonType materialize_direct(const document_data& d, const node* n)
             const node* entry = f.pos;
             if (f.object)
             {
-                string_t key(d.str(*entry), entry->len);
-                auto& members = *static_cast<object_t*>(f.container);
-                slot = &members[std::move(key)];
-                if (NLOHMANN_VIEW_UNLIKELY(!slot->is_null()))
-                {
-                    *slot = nullptr; // (a duplicate key: the last value wins)
-                }
+                slot = member_slot<BasicJsonType>(*static_cast<object_t*>(f.container), d.str(*entry), entry->len);
                 ++entry;
             }
             else
@@ -10657,12 +10683,15 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 
+#include <array> // array
 #include <cstddef> // nullptr_t, size_t
 #include <cstdint> // int64_t
 #include <map> // map
 #include <string> // basic_string
-#include <type_traits> // decay, enable_if, is_arithmetic, is_constructible, is_integral, is_same
+#include <tuple> // tuple
+#include <type_traits> // decay, enable_if, false_type, is_arithmetic, is_constructible, is_integral, is_pointer, is_same, true_type
 #include <unordered_map> // unordered_map
+#include <utility> // declval, pair
 #include <vector> // vector
 
 // #include <nlohmann/json.hpp>
@@ -10824,6 +10853,42 @@ struct is_direct_value<std::map<K, View, C, A>, BasicJsonType, View> : is_string
 
 template<typename K, typename H, typename E, typename A, typename BasicJsonType, typename View>
 struct is_direct_value<std::unordered_map<K, View, H, E, A>, BasicJsonType, View> : is_string_key<K> {};
+
+template<typename BasicJsonType, typename T>
+using get_ptr_t = decltype(std::declval<BasicJsonType&>().template get_ptr<T>());
+
+/// whether T is a pointer that View::get<T>() must not return: a pointer to a
+/// value stored in a BasicJsonType (see BasicJsonType::get_ptr()) would point
+/// into the temporary made by materialize(). Other pointers are up to the
+/// from_json() of their serializer.
+template<typename T, typename BasicJsonType, typename View>
+struct is_dangling_pointer : conjunction<std::is_pointer<T>,
+    is_detected<get_ptr_t, BasicJsonType, T>,
+    negation<has_view_from_json<typename BasicJsonType::template json_serializer<T, void>, View, T>>> {};
+
+template<typename T>
+struct is_tuple_or_array : std::false_type {};
+
+template<typename... Args>
+struct is_tuple_or_array<std::tuple<Args...>> : std::true_type {};
+
+template<typename A1, typename A2>
+struct is_tuple_or_array<std::pair<A1, A2>> : std::true_type {};
+
+template<typename T, std::size_t N>
+struct is_tuple_or_array<std::array<T, N>> : std::true_type {};
+
+template<typename Serializer, typename View>
+using serializer_make_from_json_t = decltype(Serializer::from_json(std::declval<const View&>()));
+
+/// whether T is a tuple, a pair, or an array without a default constructor
+/// that its serializer makes from a view. These must be read element by
+/// element: read from the temporary made by materialize(), an element that
+/// does not own its value (a string_view_t, say) would dangle.
+template<typename T, typename BasicJsonType, typename View>
+struct is_made_from_view : conjunction<is_tuple_or_array<T>,
+    negation<is_default_constructible<T>>,
+    is_detected_exact<T, serializer_make_from_json_t, typename BasicJsonType::template json_serializer<T, void>, View>> {};
 
 }  // namespace view
 }  // namespace detail
@@ -11329,11 +11394,16 @@ class basic_json_view
     /// from_json() accepts views (those of the NLOHMANN_DEFINE_TYPE_* and
     /// NLOHMANN_JSON_SERIALIZE_ENUM macros, say) read the view; other types
     /// go through materialize().get<T>()
-    template<typename T>
+    template<typename T, detail::enable_if_t<detail::negation<detail::view::is_dangling_pointer<typename std::remove_cv<T>::type, BasicJsonType, basic_json_view>>::value, int> = 0>
     NLOHMANN_VIEW_ALWAYS_INLINE typename std::remove_cv<T>::type get() const
     {
         return get_impl(detail::view::value_tag<typename std::remove_cv<T>::type> {}, detail::priority_tag<2> {});
     }
+
+    /// a view has no stored value to point to: use get_string() for a string
+    /// without a copy, or materialize() and keep the value
+    template<typename T, detail::enable_if_t<detail::view::is_dangling_pointer<typename std::remove_cv<T>::type, BasicJsonType, basic_json_view>::value, int> = 0>
+    typename std::remove_cv<T>::type get() const = delete;
 
     /// as BasicJsonType::get_to(): the types get<T>() converts directly are
     /// assigned, all others are passed to from_json with v as it is (with
@@ -11707,12 +11777,19 @@ class basic_json_view
                         ? 2 : static_cast<int>(reads_view<T>::value) >;
 
     /// types whose from_json() reads views, without materialize()
-    template<typename T, detail::enable_if_t<detail::conjunction<reads_view<T>, std::is_default_constructible<T>>::value, int> = 0>
+    template<typename T, detail::enable_if_t<detail::conjunction<reads_view<T>, detail::is_default_constructible<T>>::value, int> = 0>
     T get_impl(detail::view::value_tag<T> /*unused*/, detail::priority_tag<1> /*unused*/) const
     {
         auto v = T();
         BasicJsonType::template json_serializer<T, void>::from_json(*this, v);
         return v;
+    }
+
+    /// tuples, pairs, and arrays without a default constructor
+    template<typename T, detail::enable_if_t<detail::view::is_made_from_view<T, BasicJsonType, basic_json_view>::value, int> = 0>
+    T get_impl(detail::view::value_tag<T> /*unused*/, detail::priority_tag<1> /*unused*/) const
+    {
+        return BasicJsonType::template json_serializer<T, void>::from_json(*this);
     }
 
     /// everything else through the BasicJsonType value (from_json included)

@@ -867,7 +867,7 @@ add_custom_target(ci_icpx
 
 # nvc++ defaults to a relaxed, non-IEEE floating-point model that flushes denormals
 # to zero and does not honor NaN ordering; -Kieee restores strict IEEE 754 behavior
-# (needed for the dtoa/grisu and NaN-comparison code paths).
+# (needed for the dtoa and NaN-comparison code paths).
 #
 # -tp=px pins the target processor to the generic x86-64 baseline (SSE2-only) to avoid
 # a nvc++ 25.5 / LLVM issue: when nvc++ auto-detects -tp from the runner's CPU (e.g. -tp znver4),

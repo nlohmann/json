@@ -14,7 +14,8 @@ A parse error occurred.
 :   the position in the input where the error occurs
 
 `last_token` (in)
-:   the last read token
+:   the text that was last read; it ends at the error position and begins with the most recent string or number, or at
+    the beginning of the input if there is none
 
 `ex` (in)
 :   an exception object describing the error

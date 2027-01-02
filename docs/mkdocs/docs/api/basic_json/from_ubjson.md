@@ -77,6 +77,8 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
 
 ## Exceptions
 
+- Throws [`parse_error.101`](../../home/exceptions.md#jsonexceptionparse_error101) in case of a null `FILE*` or `char*`
+  pointer, or an `std::istream` without a stream buffer
 - Throws [parse_error.110](../../home/exceptions.md#jsonexceptionparse_error110) if the given input ends prematurely or
   the end of the file was not reached when `strict` was set to true
 - Throws [parse_error.112](../../home/exceptions.md#jsonexceptionparse_error112) if an invalid type marker is read
@@ -137,12 +139,16 @@ Linear in the size of the input.
 - Extended container support (1) to include types with lvalue-only ADL `begin`/`end` (matching `std::begin`/`std::end` semantics) in version 3.13.0.
 - Extended overload (2) to accept heterogeneous iterator+sentinel pairs (C++20 ranges support) in version 3.13.0.
 - Added `error_handler` parameter in version 3.13.0.
+- Fixed `allow_exceptions` being ignored for a null `FILE*` or `char*` pointer and for an `std::istream` without a stream
+  buffer in version 3.13.0: if it is `#!cpp false`, a discarded value is returned instead of throwing `parse_error.101`.
 - Report `start_array(0)` to a SAX handler for an optimized array of type `N` (`[$N#n`), whatever its count, in version
   3.13.0.
 - Limited the total number of elements of optimized arrays of `Z`, `T`, and `F` in one input in version 3.13.0; the
   number of elements per byte can be set with
   [`JSON_UBJSON_VALUELESS_ELEMENTS_PER_BYTE`](../macros/json_ubjson_valueless_elements_per_byte.md), for example to read
   files written by version 3.12.0 and earlier that exceed the default.
+- Input that ends after `#` or `H` is reported with `parse_error.110` in
+  version 3.13.0; before that, `parse_error.113` was used.
 
 !!! warning "Deprecation"
 
