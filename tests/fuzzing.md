@@ -18,6 +18,13 @@ safely (with `image_check::full`, the document must also serialize to the JSON i
 image must load and serialize to the same text. A corpus of images can be made from JSON files with a small program
 that calls `json_document::parse(text).save()`; plain JSON files work as well.
 
+`json_patch_fuzzer` (`tests/src/fuzzer-json_patch.cpp`) tests JSON Pointer, JSON Patch, JSON Merge Patch, and
+`flatten()`/`unflatten()` for `json` and `ordered_json`. The input consists of up to three texts, separated by NUL
+bytes: two JSON values `a` and `b`, and a text that is used as JSON Pointer and as JSON Patch. The fuzzer checks, for instance,
+that applying `diff(a, b)` to `a` yields `b`, and that every key of `a.flatten()` leads to its value in `a`. Plain JSON
+files work as a corpus, but `b` is then `null`; the documents and patches of
+[json-patch-tests](https://github.com/json-patch/json-patch-tests), joined by NUL bytes, reach much more code.
+
 ## What the fuzzers check
 
 Each fuzzer driver (`tests/src/fuzzer-parse_*.cpp`) parses its input twice: once with `allow_exceptions = false` and
