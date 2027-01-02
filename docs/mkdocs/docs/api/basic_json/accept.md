@@ -86,7 +86,12 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
 
 ## Exceptions
 
-Throws [`parse_error.101`](../../home/exceptions.md#jsonexceptionparse_error101) in case of an empty input like a null `#!c FILE*` or `#!c char*` pointer.
+- Throws [`parse_error.101`](../../home/exceptions.md#jsonexceptionparse_error101) in case of a null `#!c FILE*` or
+  `#!c char*` pointer, or an `std::istream` without a stream buffer. Any other invalid input, including an empty string,
+  is reported by the return value `#!cpp false`.
+- If reading from an `std::istream` reaches the end of the input and `eofbit` is part of the stream's
+  [`exceptions()`](https://en.cppreference.com/w/cpp/io/basic_ios/exceptions) mask, the `std::ios_base::failure`
+  thrown by the stream itself propagates.
 
 ## Complexity
 

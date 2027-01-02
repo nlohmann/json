@@ -16,7 +16,8 @@ reference operator+=(initializer_list_t init);
    empty array is created before appending `val`.
 
 2. Inserts the given element `val` to the JSON object. If the function is called on a JSON null value, an empty object
-   is created before inserting `val`.
+   is created before inserting `val`. If the object already contains the key, it is not changed; use
+   [`operator[]`](operator[].md) or [`update`](update.md) to overwrite the value.
 
 3. This function allows using `operator+=` with an initializer list. In case
 

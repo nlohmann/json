@@ -22,7 +22,8 @@ void insert(const_iterator first, const_iterator last);
 2. Inserts `cnt` copies of `val` into an array before iterator `pos`.
 3. Inserts elements from range `[first, last)` into an array before iterator `pos`.
 4. Inserts elements from initializer list `ilist` into an array before iterator `pos`.
-5. Inserts elements from range `[first, last)` into an object.
+5. Inserts elements from range `[first, last)` into an object. Elements whose key already exists in the object are
+   skipped; use [`update`](update.md) to overwrite them.
 
 ## Iterator invalidation
 

@@ -47,10 +47,11 @@ Basic guarantee: if an exception is thrown during the operation, the JSON value 
 
 1. The function can throw the following exceptions:
     - Throws [`type_error.312`](../../home/exceptions.md#jsonexceptiontype_error312) if called on JSON values other than
-      objects; example: `"cannot use update() with string"`
+      objects or `#!json null`, or if `j` is not an object; example: `"cannot use update() with string"`
 2. The function can throw the following exceptions:
     - Throws [`type_error.312`](../../home/exceptions.md#jsonexceptiontype_error312) if called on JSON values other than
-      objects; example: `"cannot use update() with string"`
+      objects or `#!json null`, or if `first` does not belong to an object; example:
+      `"cannot use update() with string"`
     - Throws [`invalid_iterator.210`](../../home/exceptions.md#jsonexceptioninvalid_iterator210) if `first` and `last`
       do not belong to the same JSON value; example: `"iterators do not fit"`
 

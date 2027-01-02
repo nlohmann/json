@@ -13,6 +13,9 @@ Therefore, adding object elements can yield a reallocation in which case all ite
 [`end()`](basic_json/end.md) iterator) and all references to the elements are invalidated. Also, any iterator or
 reference after the insertion point will point to the same index, which is now a different value.
 
+Likewise, [erasing](basic_json/erase.md#iterator-invalidation) an object element invalidates all iterators and
+references at or after the erased element, whereas for `json` only those to the erased element are invalidated.
+
 ## Complexity
 
 [`ordered_map`](ordered_map.md) has no lookup index: every key-based object operation is a linear scan, so building or

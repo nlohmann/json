@@ -26,7 +26,8 @@ A minimal map-like container that preserves insertion order for use within [`nlo
 ## Iterator invalidation
 
 The type uses a `std::vector` to store object elements. Therefore, adding elements can yield a reallocation in which
-case all iterators (including the `end()` iterator) and all references to the elements are invalidated.
+case all iterators (including the `end()` iterator) and all references to the elements are invalidated. Erasing elements
+invalidates all iterators and references at or after the first erased element.
 
 When the storage grows, the keys are copied and the mapped values are moved to the new storage. A plain `std::vector`
 would copy the whole elements instead, because their `#!cpp const` keys make them not nothrow move constructible; for

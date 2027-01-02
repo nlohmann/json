@@ -112,8 +112,12 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
 
 ## Exceptions
 
-- Throws [`parse_error.101`](../../home/exceptions.md#jsonexceptionparse_error101) in case of an unexpected token, or
-  empty input like a null `FILE*` or `char*` pointer.
+- Throws [`parse_error.101`](../../home/exceptions.md#jsonexceptionparse_error101) in case of a null `FILE*` or `char*`
+  pointer, or an `std::istream` without a stream buffer.
+
+Any other error in the input, such as an unexpected token, is not thrown: it is passed to the
+[`parse_error`](../json_sax/parse_error.md) function of the SAX event listener. Exceptions thrown by the listener or by
+the input stream are propagated.
 
 ## Complexity
 

@@ -23,6 +23,7 @@ using nlohmann::ordered_json;
 #if JSON_HAS_STD_FORMAT
 
 #include <iterator>
+#include <list>
 #include <string>
 
 TEST_CASE("std::formatter<nlohmann::json>")
@@ -179,6 +180,41 @@ TEST_CASE("std::formatter<nlohmann::json>")
         std::string out;
         std::format_to(std::back_inserter(out), "{}", j);
         CHECK(out == j.dump());
+    }
+}
+
+TEST_CASE("std::formatter<nlohmann::json> passes the text on completely")
+{
+    // the text is written as one string; it can be longer than the buffer of
+    // the output, contain characters that mean something in a format string,
+    // and be cut off
+    for (const std::size_t length :
+            {
+                std::size_t{0}, std::size_t{1}, std::size_t{255}, std::size_t{256}, std::size_t{257}, std::size_t{100000}
+            })
+    {
+        CAPTURE(length)
+        const json j = {{"{}", std::string(length, '{')}, {"}", std::string("\0\xC3\xA9", 3)}, {"n", {1, 2.5, nullptr}}};
+        const std::string text = j.dump();
+        CHECK((std::format("{}", j) == text));
+        CHECK((std::format("<{:#}|{}>", j, 1) == "<" + j.dump(4) + "|1>"));
+        CHECK(std::formatted_size("{}", j) == text.size());
+
+        std::list<char> characters;
+        std::format_to(std::back_inserter(characters), "{}{}", j, j);
+        CHECK((std::string(characters.begin(), characters.end()) == text + text));
+
+        for (const std::size_t n :
+                {
+                    std::size_t{0}, std::size_t{1}, text.size() - 1, text.size(), text.size() + 1
+                })
+        {
+            CAPTURE(n)
+            std::string cut(n, '#');
+            const auto result = std::format_to_n(cut.begin(), static_cast<std::ptrdiff_t>(n), "{}", j);
+            CHECK(static_cast<std::size_t>(result.size) == text.size());
+            CHECK((cut.substr(0, text.size()) == text.substr(0, n)));
+        }
     }
 }
 
