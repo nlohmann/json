@@ -386,7 +386,10 @@ JSON_HEDLEY_NEVER_INLINE inline const unsigned char* utf8_dfa_prefix(const unsig
 // character boundary.
 inline const unsigned char* utf8_block_boundary(const unsigned char* start, const unsigned char* block) noexcept
 {
-    for (int i = 1; i <= 3 && block - i >= start; ++i)
+    // the guard subtracts the pointers: `block - i >= start` would form a
+    // pointer before the buffer where @a block is @a start, which is undefined
+    // and lets a compiler assume the comparison holds and drop the check
+    for (int i = 1; i <= 3 && block - start >= i; ++i)
     {
         const unsigned char c = block[-i];
         if (c < 0x80)
