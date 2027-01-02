@@ -24,8 +24,10 @@ using nlohmann::json;
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <istream>
 #include <limits>
+#include <list>
 #include <memory>
 #include <random>
 #include <sstream>
@@ -842,3 +844,128 @@ TEST_CASE("callbacks may move the input that is parsed")
         static_cast<void>(std::remove(name.c_str()));
     }
 }
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("line and column of an error are the same for streams and strings")
+{
+    // The lexer counts the lines and columns of a stream while it reads, but
+    // finds them in the text for contiguous input. An "!" at each position of
+    // texts with line breaks in every place - between tokens, right after a
+    // number (where the character that ends the number is given back), several
+    // in a row, and inside comments - must yield the same message.
+    const auto message = [](const std::function<json()>& parse)
+    {
+        try
+        {
+            return parse().dump();
+        }
+        catch (const json::parse_error& e)
+        {
+            return std::to_string(e.byte) + " " + e.what();
+        }
+    };
+
+    const std::vector<std::string> texts =
+    {
+        "\n1\n",
+        "[1\n,\n\n-2.5e3\n\n\n,true\n,\r\n\"ab\"\r\n]\n\n",
+        "{\n\"a\"\n:\n12\n,\"b\":{\n\n\"c\":0\n}\n}\n",
+        "/* a\nb */[ // c\n1/*\n\n*/\n,2// d\n\n]",
+        "\xEF\xBB\xBF\n[\n  7\n]",
+    };
+
+    std::string mismatches;
+    for (const auto& text : texts)
+    {
+        for (std::size_t pos = 0; pos <= text.size(); ++pos)
+        {
+            for (const std::string& inserted : std::vector<std::string> {"", "!", "\n!", "!\n", "\"\n", "5\n!", "5\n\n6"})
+            {
+                // without an insertion, the text ends at pos
+                const std::string input = text.substr(0, pos) + inserted + (inserted.empty() ? "" : text.substr(pos));
+                for (const bool ignore_comments : std::vector<bool> {false, true})
+                {
+                    const std::string expected = message([&]()
+                    {
+                        return json::parse(input, nullptr, true, ignore_comments);
+                    });
+
+                    for (const std::size_t chunk_size :
+                            {
+                                0u, 1u, 2u, 5u, 8u, 64u
+                            })
+                    {
+                        const std::string actual = message([&]()
+                        {
+                            chunked_streambuf buf(input, chunk_size);
+                            std::istream is(&buf);
+                            return json::parse(is, nullptr, true, ignore_comments);
+                        });
+                        if (actual != expected)
+                        {
+                            mismatches.append("chunk size ").append(std::to_string(chunk_size)).append(": ").append(actual).append("\nexpected: ").append(expected).append("\n");
+                        }
+                    }
+
+                    // iterators that are not contiguous
+                    const std::list<char> chars(input.begin(), input.end());
+                    const std::string actual = message([&]()
+                    {
+                        return json::parse(chars.begin(), chars.end(), nullptr, true, ignore_comments);
+                    });
+                    if (actual != expected)
+                    {
+                        mismatches.append("list: ").append(actual).append("\nexpected: ").append(expected).append("\n");
+                    }
+                }
+            }
+        }
+    }
+    CHECK(mismatches == "");
+
+    // the position after a line break was given back
+    std::istringstream stream("[1\n\n2]");
+    json _;
+    CHECK_THROWS_WITH_AS(_ = json::parse(stream), "[json.exception.parse_error.101] parse error at line 3, column 1: syntax error while parsing array - unexpected number literal; expected ']'", json::parse_error&);
+}
+#endif // !defined(JSON_NOEXCEPTION)
+
+#if !defined(JSON_NOEXCEPTION)
+TEST_CASE("arrays and objects are the same for every size of the get area")
+{
+    // a get area may end anywhere: in or after a string that contains commas and
+    // brackets, in a number, between a key and its colon, or in whitespace
+    const std::vector<std::string> documents =
+    {
+        R"({"a": 1, "b": [1, 2.5, -3e2, [], {}, [ ], { }], "c,]}": {"d": "x, y] z}", "e": null},"f":true ,"g" : false})",
+        "{\n  \"id\": 123456789,\n  \"text\": \"a, \\\"b\\\" [c] {d}\",\n  \"list\": [\n    1,\n    2,\n\n    {\n      \"k\": \"v\"\n    }\n  ],\t\"z\":  0\r\n}\n",
+        R"([[1.25,2.5],[3.75,4],[[[]]],[[[5]]], "long string without any structure at all in it", [], 7])",
+        "[" + std::string(20, ' ') + "1 ," + std::string(20, ' ') + "2" + std::string(20, ' ') + "]" + std::string(9, ' '),
+        std::string(70, '[') + R"({"a":[1,2]})" + std::string(70, ']')
+    };
+    std::string mismatches;
+    const auto check = [&mismatches](const std::string & input)
+    {
+        const std::string expected = observe(input, 0, read_mode::extract);
+        for (std::size_t chunk_size = 16; chunk_size <= input.size() + 1; ++chunk_size)
+        {
+            if (observe(input, chunk_size, read_mode::extract) != expected)
+            {
+                mismatches.append("chunk size ").append(std::to_string(chunk_size)).append(": ").append(input).append("\n");
+            }
+        }
+    };
+
+    for (const auto& document : documents)
+    {
+        check(document);
+        for (std::size_t i = 1; i < document.size(); i += 3)
+        {
+            // cut off, and with a character that doesn't belong there
+            check(document.substr(0, i));
+            check(document.substr(0, i) + ",]:\"x"[i % 5] + document.substr(i));
+        }
+    }
+    CHECK(mismatches == "");
+}
+#endif // !defined(JSON_NOEXCEPTION)

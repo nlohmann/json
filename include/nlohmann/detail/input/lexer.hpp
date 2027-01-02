@@ -485,7 +485,6 @@ class lexer : public lexer_base<BasicJsonType>
     void bulk_track_position(std::size_t n, std::false_type /*lazy*/) noexcept
     {
         position.chars_read_total += n;
-        position.chars_read_current_line += n;
     }
 
     /// the token is obtained from the adapter
@@ -944,6 +943,45 @@ class lexer : public lexer_base<BasicJsonType>
     }
 
     /*!
+    @brief contiguous input: skip the text of a comment 8 bytes at a time
+
+    Stops at a "*" and at every control character, so that scan_comment() sees
+    everything that can end a comment, and get() every newline. The last 7
+    bytes of the input are left to get() as well.
+    */
+    void skip_comment_text(std::true_type /*bulk*/)
+    {
+        if (next_unget)
+        {
+            return;
+        }
+        const std::size_t remaining = ia.bulk_remaining();
+        if (remaining < 8)
+        {
+            return;
+        }
+        constexpr std::uint64_t ones = 0x0101010101010101ull;
+        const char* const data = reinterpret_cast<const char*>(ia.bulk_data());
+        std::size_t pos = 0;
+        for (; pos + 8 <= remaining; pos += 8)
+        {
+            const std::uint64_t v = read_eight_bytes(data + pos);
+            const std::uint64_t star = v ^ (ones * 0x2Au);
+            const std::uint64_t stop = (((star - ones) & ~star) | ((v - (ones * 0x20u)) & ~v)) & (ones << 7u);
+            if (stop != 0)
+            {
+                // little-endian: the lowest bit set belongs to the first such byte
+                pos += static_cast<std::size_t>(count_trailing_zeros(stop)) / 8;
+                break;
+            }
+        }
+        bulk_consume(data, pos);
+    }
+
+    /// streaming input: no bulk fast path
+    void skip_comment_text(std::false_type /*bulk*/) const noexcept {}
+
+    /*!
      * @brief scan a comment
      * @return whether comment could be scanned successfully
      */
@@ -956,6 +994,7 @@ class lexer : public lexer_base<BasicJsonType>
             {
                 while (true)
                 {
+                    skip_comment_text(std::integral_constant<bool, bulk_scan> {});
                     switch (get())
                     {
                         case '\n':
@@ -984,6 +1023,7 @@ class lexer : public lexer_base<BasicJsonType>
             {
                 while (true)
                 {
+                    skip_comment_text(std::integral_constant<bool, bulk_scan> {});
                     switch (get())
                     {
 #if !JSON_STRICT_NUL_HANDLING
@@ -1884,7 +1924,6 @@ scan_number_done:
     void advance_position_impl(std::false_type /*lazy*/) noexcept
     {
         ++position.chars_read_total;
-        ++position.chars_read_current_line;
     }
 
     /// shared tail of get() / get_ignoring_pending_unget(): capture the
@@ -1908,10 +1947,10 @@ scan_number_done:
         if (current == '\n')
         {
             ++position.lines_read;
-            // remember the column the newline was read at: chars_read_current_line
-            // is about to be cleared, and a matching unget() cannot reconstruct it
-            chars_read_before_newline = position.chars_read_current_line;
-            position.chars_read_current_line = 0;
+            // remember where the line of the newline started: a matching unget()
+            // cannot reconstruct it
+            previous_line_start = line_start;
+            line_start = position.chars_read_total;
         }
     }
 
@@ -1955,7 +1994,7 @@ scan_number_done:
 
     We implement unget by setting variable next_unget to true. The input is not
     changed - we just simulate ungetting by modifying chars_read_total,
-    chars_read_current_line, and token_string. The next call to get() will
+    line_start, and token_string. The next call to get() will
     behave as if the unget character is read again. With lazy_position, the
     pending next_unget is all get_chars_read_total() needs.
     */
@@ -1972,28 +2011,16 @@ scan_number_done:
     /// streaming adapter: step the counters back over the ungotten character
     void unget_position(std::false_type /*lazy*/) noexcept
     {
-        --position.chars_read_total;
-
         // in case we "unget" a newline, we have to also decrement the lines_read
-        // and restore the column that get() cleared when it saw the newline;
-        // chars_read_current_line == 0 can only mean the last get() read one
-        if (position.chars_read_current_line == 0)
+        // and return to the line that get() left when it saw the newline; a line
+        // that starts here can only mean the last get() read one
+        if (position.chars_read_total == line_start)
         {
-            if (position.lines_read > 0)
-            {
-                --position.lines_read;
-            }
-
-            // chars_read_before_newline counts the newline itself, which is the
-            // character being ungotten, hence the -1
-            position.chars_read_current_line = (chars_read_before_newline > 0)
-                                               ? chars_read_before_newline - 1
-                                               : 0;
+            JSON_ASSERT(position.lines_read > 0);
+            --position.lines_read;
+            line_start = previous_line_start;
         }
-        else
-        {
-            --position.chars_read_current_line;
-        }
+        --position.chars_read_total;
     }
 
     /// adapter without lookahead: nothing to do (see release_lookahead)
@@ -2187,16 +2214,19 @@ scan_number_done:
         result.chars_read_total = get_chars_read_total();
         // reads at EOF count as characters but are not part of the input
         const std::size_t consumed = (std::min)(result.chars_read_total, ia.get_consumed_count());
-        std::size_t line_start = 0;
-        result.lines_read = ia.count_consumed_lines(consumed, line_start);
-        result.chars_read_current_line = result.chars_read_total - line_start;
+        std::size_t line_begin = 0;
+        result.lines_read = ia.count_consumed_lines(consumed, line_begin);
+        result.chars_read_current_line = result.chars_read_total - line_begin;
         return result;
     }
 
-    /// streaming adapter: the position is maintained by get() and unget()
+    /// streaming adapter: the position is maintained by get() and unget(),
+    /// except for the column, which only errors need
     position_t get_position_impl(std::false_type /*lazy*/) const noexcept
     {
-        return position;
+        position_t result = position;
+        result.chars_read_current_line = position.chars_read_total - line_start;
+        return result;
     }
 
   public:
@@ -2352,6 +2382,74 @@ scan_number_done:
     }
 
   public:
+
+    /////////////////////
+    // window parsing
+    /////////////////////
+
+    /// whether comments are skipped
+    bool ignores_comments() const noexcept
+    {
+        return ignore_comments;
+    }
+
+    /*!
+    @brief the characters scan() reads next, as far as they are in the window of
+           the input adapter (see input_adapter_bulk_window)
+
+    A character that was ungotten is the first of them: it was returned by the
+    adapter last, so it is still in front of the unread ones.
+
+    @param[out] size  the number of characters (0: nothing is in the window)
+    */
+    const char* window_data(std::size_t& size) const
+    {
+        size = ia.bulk_remaining();
+        if (size == 0)
+        {
+            return nullptr;
+        }
+        const char* const data = ia.bulk_data();
+        if (next_unget)
+        {
+            ++size;
+            return data - 1;
+        }
+        return data;
+    }
+
+    /*!
+    @brief consume the first @a n (at least 1) characters at @a data, the result
+           of window_data(), as if scan() had read the tokens in them
+
+    @param[in] lines  the number of newlines among the characters
+    @param[in] token  the start of the last string or number among them, from
+                      which error messages show the input (nullptr: there is none)
+    */
+    void window_consume(const char* data, const std::size_t n, const std::size_t lines, const char* token)
+    {
+        JSON_ASSERT(n != 0);
+        position.chars_read_total += n;
+        if (lines != 0)
+        {
+            position.lines_read += lines;
+            const char* const last = data + n;
+            const char* line = last;
+            while (*(line - 1) != '\n')
+            {
+                --line;
+            }
+            line_start = position.chars_read_total - static_cast<std::size_t>(last - line);
+        }
+        // (an ungotten character has left the adapter already)
+        ia.bulk_skip(n - (next_unget ? 1u : 0u));
+        next_unget = false;
+        current = char_traits<char_type>::to_int_type(data[n - 1]);
+        if (token != nullptr)
+        {
+            ia.set_token_start(token);
+        }
+    }
 
     /// return syntax error message
     JSON_HEDLEY_RETURNS_NON_NULL
@@ -2592,12 +2690,17 @@ scan_number_done:
     const char* pending_number_text = nullptr;
     std::size_t pending_number_length = 0;
 
-    /// the start position of the current token
+    /// the position in the input; chars_read_current_line is only set in the
+    /// result of get_position()
     position_t position {};
 
-    /// the value chars_read_current_line had when the last newline was read, so
-    /// that unget() can restore the column instead of leaving it at 0
-    std::size_t chars_read_before_newline = 0;
+    /// the value chars_read_total had after the last newline, from which
+    /// get_position() computes the column
+    std::size_t line_start = 0;
+
+    /// the value line_start had when the last newline was read, so that unget()
+    /// can restore it
+    std::size_t previous_line_start = 0;
 
     /// raw input token string for error messages; only populated for streaming
     /// adapters (seekable adapters reconstruct it lazily via token_string_start)

@@ -426,6 +426,13 @@ class file_input_adapter
         }
     }
 
+    /// start a new token at @a first, a character in the buffer that has been read
+    void set_token_start(const char* first) noexcept
+    {
+        token_carry.clear();
+        token_segment = first;
+    }
+
     void copy_token(std::vector<char>& out, bool drop_last) const
     {
         token_carry.copy_to(out);
@@ -866,6 +873,14 @@ class input_stream_adapter
             token_carry.clear();
             keep_token_start(c);
         }
+    }
+
+    // Start a new token at @a first, a character in the get area that has been
+    // read.
+    void set_token_start(const char* first) noexcept
+    {
+        token_carry.clear();
+        token_segment = first;
     }
 
     // Copy the characters read since mark_token_start() to @a out, without the

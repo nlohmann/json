@@ -10050,6 +10050,13 @@ class file_input_adapter
         }
     }
 
+    /// start a new token at @a first, a character in the buffer that has been read
+    void set_token_start(const char* first) noexcept
+    {
+        token_carry.clear();
+        token_segment = first;
+    }
+
     void copy_token(std::vector<char>& out, bool drop_last) const
     {
         token_carry.copy_to(out);
@@ -10490,6 +10497,14 @@ class input_stream_adapter
             token_carry.clear();
             keep_token_start(c);
         }
+    }
+
+    // Start a new token at @a first, a character in the get area that has been
+    // read.
+    void set_token_start(const char* first) noexcept
+    {
+        token_carry.clear();
+        token_segment = first;
     }
 
     // Copy the characters read since mark_token_start() to @a out, without the
@@ -15135,7 +15150,6 @@ class lexer : public lexer_base<BasicJsonType>
     void bulk_track_position(std::size_t n, std::false_type /*lazy*/) noexcept
     {
         position.chars_read_total += n;
-        position.chars_read_current_line += n;
     }
 
     /// the token is obtained from the adapter
@@ -15594,6 +15608,45 @@ class lexer : public lexer_base<BasicJsonType>
     }
 
     /*!
+    @brief contiguous input: skip the text of a comment 8 bytes at a time
+
+    Stops at a "*" and at every control character, so that scan_comment() sees
+    everything that can end a comment, and get() every newline. The last 7
+    bytes of the input are left to get() as well.
+    */
+    void skip_comment_text(std::true_type /*bulk*/)
+    {
+        if (next_unget)
+        {
+            return;
+        }
+        const std::size_t remaining = ia.bulk_remaining();
+        if (remaining < 8)
+        {
+            return;
+        }
+        constexpr std::uint64_t ones = 0x0101010101010101ull;
+        const char* const data = reinterpret_cast<const char*>(ia.bulk_data());
+        std::size_t pos = 0;
+        for (; pos + 8 <= remaining; pos += 8)
+        {
+            const std::uint64_t v = read_eight_bytes(data + pos);
+            const std::uint64_t star = v ^ (ones * 0x2Au);
+            const std::uint64_t stop = (((star - ones) & ~star) | ((v - (ones * 0x20u)) & ~v)) & (ones << 7u);
+            if (stop != 0)
+            {
+                // little-endian: the lowest bit set belongs to the first such byte
+                pos += static_cast<std::size_t>(count_trailing_zeros(stop)) / 8;
+                break;
+            }
+        }
+        bulk_consume(data, pos);
+    }
+
+    /// streaming input: no bulk fast path
+    void skip_comment_text(std::false_type /*bulk*/) const noexcept {}
+
+    /*!
      * @brief scan a comment
      * @return whether comment could be scanned successfully
      */
@@ -15606,6 +15659,7 @@ class lexer : public lexer_base<BasicJsonType>
             {
                 while (true)
                 {
+                    skip_comment_text(std::integral_constant<bool, bulk_scan> {});
                     switch (get())
                     {
                         case '\n':
@@ -15634,6 +15688,7 @@ class lexer : public lexer_base<BasicJsonType>
             {
                 while (true)
                 {
+                    skip_comment_text(std::integral_constant<bool, bulk_scan> {});
                     switch (get())
                     {
 #if !JSON_STRICT_NUL_HANDLING
@@ -16534,7 +16589,6 @@ scan_number_done:
     void advance_position_impl(std::false_type /*lazy*/) noexcept
     {
         ++position.chars_read_total;
-        ++position.chars_read_current_line;
     }
 
     /// shared tail of get() / get_ignoring_pending_unget(): capture the
@@ -16558,10 +16612,10 @@ scan_number_done:
         if (current == '\n')
         {
             ++position.lines_read;
-            // remember the column the newline was read at: chars_read_current_line
-            // is about to be cleared, and a matching unget() cannot reconstruct it
-            chars_read_before_newline = position.chars_read_current_line;
-            position.chars_read_current_line = 0;
+            // remember where the line of the newline started: a matching unget()
+            // cannot reconstruct it
+            previous_line_start = line_start;
+            line_start = position.chars_read_total;
         }
     }
 
@@ -16605,7 +16659,7 @@ scan_number_done:
 
     We implement unget by setting variable next_unget to true. The input is not
     changed - we just simulate ungetting by modifying chars_read_total,
-    chars_read_current_line, and token_string. The next call to get() will
+    line_start, and token_string. The next call to get() will
     behave as if the unget character is read again. With lazy_position, the
     pending next_unget is all get_chars_read_total() needs.
     */
@@ -16622,28 +16676,16 @@ scan_number_done:
     /// streaming adapter: step the counters back over the ungotten character
     void unget_position(std::false_type /*lazy*/) noexcept
     {
-        --position.chars_read_total;
-
         // in case we "unget" a newline, we have to also decrement the lines_read
-        // and restore the column that get() cleared when it saw the newline;
-        // chars_read_current_line == 0 can only mean the last get() read one
-        if (position.chars_read_current_line == 0)
+        // and return to the line that get() left when it saw the newline; a line
+        // that starts here can only mean the last get() read one
+        if (position.chars_read_total == line_start)
         {
-            if (position.lines_read > 0)
-            {
-                --position.lines_read;
-            }
-
-            // chars_read_before_newline counts the newline itself, which is the
-            // character being ungotten, hence the -1
-            position.chars_read_current_line = (chars_read_before_newline > 0)
-                                               ? chars_read_before_newline - 1
-                                               : 0;
+            JSON_ASSERT(position.lines_read > 0);
+            --position.lines_read;
+            line_start = previous_line_start;
         }
-        else
-        {
-            --position.chars_read_current_line;
-        }
+        --position.chars_read_total;
     }
 
     /// adapter without lookahead: nothing to do (see release_lookahead)
@@ -16837,16 +16879,19 @@ scan_number_done:
         result.chars_read_total = get_chars_read_total();
         // reads at EOF count as characters but are not part of the input
         const std::size_t consumed = (std::min)(result.chars_read_total, ia.get_consumed_count());
-        std::size_t line_start = 0;
-        result.lines_read = ia.count_consumed_lines(consumed, line_start);
-        result.chars_read_current_line = result.chars_read_total - line_start;
+        std::size_t line_begin = 0;
+        result.lines_read = ia.count_consumed_lines(consumed, line_begin);
+        result.chars_read_current_line = result.chars_read_total - line_begin;
         return result;
     }
 
-    /// streaming adapter: the position is maintained by get() and unget()
+    /// streaming adapter: the position is maintained by get() and unget(),
+    /// except for the column, which only errors need
     position_t get_position_impl(std::false_type /*lazy*/) const noexcept
     {
-        return position;
+        position_t result = position;
+        result.chars_read_current_line = position.chars_read_total - line_start;
+        return result;
     }
 
   public:
@@ -17002,6 +17047,74 @@ scan_number_done:
     }
 
   public:
+
+    /////////////////////
+    // window parsing
+    /////////////////////
+
+    /// whether comments are skipped
+    bool ignores_comments() const noexcept
+    {
+        return ignore_comments;
+    }
+
+    /*!
+    @brief the characters scan() reads next, as far as they are in the window of
+           the input adapter (see input_adapter_bulk_window)
+
+    A character that was ungotten is the first of them: it was returned by the
+    adapter last, so it is still in front of the unread ones.
+
+    @param[out] size  the number of characters (0: nothing is in the window)
+    */
+    const char* window_data(std::size_t& size) const
+    {
+        size = ia.bulk_remaining();
+        if (size == 0)
+        {
+            return nullptr;
+        }
+        const char* const data = ia.bulk_data();
+        if (next_unget)
+        {
+            ++size;
+            return data - 1;
+        }
+        return data;
+    }
+
+    /*!
+    @brief consume the first @a n (at least 1) characters at @a data, the result
+           of window_data(), as if scan() had read the tokens in them
+
+    @param[in] lines  the number of newlines among the characters
+    @param[in] token  the start of the last string or number among them, from
+                      which error messages show the input (nullptr: there is none)
+    */
+    void window_consume(const char* data, const std::size_t n, const std::size_t lines, const char* token)
+    {
+        JSON_ASSERT(n != 0);
+        position.chars_read_total += n;
+        if (lines != 0)
+        {
+            position.lines_read += lines;
+            const char* const last = data + n;
+            const char* line = last;
+            while (*(line - 1) != '\n')
+            {
+                --line;
+            }
+            line_start = position.chars_read_total - static_cast<std::size_t>(last - line);
+        }
+        // (an ungotten character has left the adapter already)
+        ia.bulk_skip(n - (next_unget ? 1u : 0u));
+        next_unget = false;
+        current = char_traits<char_type>::to_int_type(data[n - 1]);
+        if (token != nullptr)
+        {
+            ia.set_token_start(token);
+        }
+    }
 
     /// return syntax error message
     JSON_HEDLEY_RETURNS_NON_NULL
@@ -17242,12 +17355,17 @@ scan_number_done:
     const char* pending_number_text = nullptr;
     std::size_t pending_number_length = 0;
 
-    /// the start position of the current token
+    /// the position in the input; chars_read_current_line is only set in the
+    /// result of get_position()
     position_t position {};
 
-    /// the value chars_read_current_line had when the last newline was read, so
-    /// that unget() can restore the column instead of leaving it at 0
-    std::size_t chars_read_before_newline = 0;
+    /// the value chars_read_total had after the last newline, from which
+    /// get_position() computes the column
+    std::size_t line_start = 0;
+
+    /// the value line_start had when the last newline was read, so that unget()
+    /// can restore it
+    std::size_t previous_line_start = 0;
 
     /// raw input token string for error messages; only populated for streaming
     /// adapters (seekable adapters reconstruct it lazily via token_string_start)
@@ -25557,7 +25675,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <cstring> // memcmp
 #include <limits> // numeric_limits
 #include <string> // string
-#include <type_traits> // integral_constant, true_type, false_type
+#include <type_traits> // integral_constant, is_same, true_type, false_type
 #include <utility> // move
 #include <vector> // vector
 
@@ -25583,9 +25701,11 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 #include <cmath> // isfinite
+#include <cstddef> // size_t
 #include <cstdint> // uint8_t
 #include <functional> // function
 #include <string> // string
+#include <type_traits> // integral_constant, is_same, true_type, false_type
 #include <utility> // move
 #include <vector> // vector
 
@@ -25655,6 +25775,12 @@ struct sax_ignores_number_text<json_sax_dom_callback_parser<BasicJsonType, Input
 
 template<typename BasicJsonType>
 struct sax_ignores_number_text<json_sax_acceptor<BasicJsonType>> : std::true_type {};
+
+// contiguous_parser.hpp includes this file, and parser uses these two there
+template<typename BasicJsonType, typename SAX, bool KeepValues>
+class contiguous_parser;
+template<typename BasicJsonType, typename InputAdapterType, typename SAX>
+struct can_parse_window;
 
 /*!
 @brief syntax analysis
@@ -26037,6 +26163,22 @@ class parser
                 return true;
             }
 
+            // read what is in the buffer of a stream or file at once
+            switch (parse_window(sax, states, std::integral_constant<bool, can_parse_window<BasicJsonType, InputAdapterType, SAX>::value> {}))
+            {
+                case window_result::done:
+                    return true;
+                case window_result::failed:
+                    return false;
+                case window_result::next_value:
+                    continue;
+                case window_result::after_value:
+                default:
+                    break;
+            }
+
+            // false positive: parse_window() returns done when it closes the last container
+            // cppcheck-suppress containerOutOfBounds
             if (states.back() != 0)  // array
             {
                 // comma -> next value
@@ -26130,6 +26272,81 @@ class parser
 
             return syntax_error(*sax, exception_message(token_type::end_object, "object"));
         }
+    }
+
+    /// where parse_window() left the input
+    enum class window_result : std::uint8_t
+    {
+        after_value, ///< after a value; no token was read
+        next_value,  ///< the first token of a value was read
+        done,        ///< after the outermost array or object
+        failed       ///< an error was reported
+    };
+
+    /*!
+    @brief read the characters in the buffer of a stream or file with the faster
+           contiguous_parser, starting after a value in an array or object
+
+    It stops before the first token that is not completely in the buffer, or
+    that is not valid. This token is read here or by the caller, through the
+    lexer, which refills the buffer or reports the error.
+    */
+    template<typename SAX>
+    window_result parse_window(SAX* sax, std::vector<std::uint8_t>& states, std::true_type /*window*/)
+    {
+        using keeps_values = negation<std::is_same<SAX, json_sax_acceptor<BasicJsonType>>>;
+        using window_parser = contiguous_parser<BasicJsonType, SAX, keeps_values::value>;
+        using window_stop = typename window_parser::window_stop;
+
+        std::size_t size = 0;
+        const char* const data = m_lexer.window_data(size);
+        // (a few characters are not worth the call)
+        if (size < 16 || ignore_trailing_commas || m_lexer.ignores_comments())
+        {
+            return window_result::after_value;
+        }
+
+        const auto* const first = reinterpret_cast<const unsigned char*>(data);
+        window_parser p(first, reinterpret_cast<const unsigned char*>(window_parser::window_end(data, data + size)), sax);
+        const window_stop stop = p.parse_window(states);
+        if (p.window_consumed() != 0)
+        {
+            m_lexer.window_consume(data, p.window_consumed(), p.window_lines(), p.window_token());
+        }
+
+        if (stop == window_stop::done)
+        {
+            return window_result::done;
+        }
+        if (stop == window_stop::after_value)
+        {
+            return window_result::after_value;
+        }
+        if (stop == window_stop::key)
+        {
+            if (JSON_HEDLEY_UNLIKELY(get_token() != token_type::value_string))
+            {
+                static_cast<void>(syntax_error(*sax, exception_message(token_type::value_string, "object key")));
+                return window_result::failed;
+            }
+            if (JSON_HEDLEY_UNLIKELY(!sax->key(m_lexer.get_string_token())))
+            {
+                return window_result::failed;
+            }
+        }
+        if (stop != window_stop::value && JSON_HEDLEY_UNLIKELY(!get_token_expecting(token_type::name_separator)))
+        {
+            static_cast<void>(syntax_error(*sax, exception_message(token_type::name_separator, "object separator")));
+            return window_result::failed;
+        }
+        get_token();
+        return window_result::next_value;
+    }
+
+    template<typename SAX>
+    static window_result parse_window(SAX* /*sax*/, std::vector<std::uint8_t>& /*states*/, std::false_type /*window*/) noexcept
+    {
+        return window_result::after_value;
     }
 
     /// get next token from lexer
@@ -26529,6 +26746,184 @@ done:
 #undef JSON_CONTIGUOUS_CUR
     }
 
+    /// what follows the characters parse_window() has read
+    enum class window_stop
+    {
+        after_value,    ///< a comma or the end of the innermost array or object
+        value,          ///< a value
+        key,            ///< the first key of an object
+        name_separator, ///< the colon after a key
+        done            ///< nothing: the outermost array or object was closed
+    };
+
+    /*!
+    @brief read as much as possible of a window into the input, starting after a
+           value in an array or object
+
+    Stops before the first token that is not valid or that may go on behind the
+    window, without reporting it: the caller reads it with the lexer, which
+    refills the window or reports the error. An array or object is entered only
+    if the token after its bracket is visible, so that an empty one needs no
+    window_stop of its own.
+
+    One loop for arrays and objects, unlike parse(): less code, and the nesting
+    is that of the caller.
+
+    @param[in,out] states  the open arrays (1) and objects (0) of the caller, at
+                           least one
+    */
+    JSON_HEDLEY_NEVER_INLINE window_stop parse_window(std::vector<std::uint8_t>& states)
+    {
+        const uchar* p = begin;
+        const uchar* const e = end;
+        // up to where the input is consumed, and what comes next there
+        const uchar* mark = p;
+        window_stop stop = window_stop::after_value;
+        bool in_object = states.back() == 0;
+
+        // The window ends with a comma or a bracket (see window_end()), so only
+        // after reading one of them can p be at the end: no other token contains
+        // one, or like a string, it looks for the end itself.
+        for (;;)
+        {
+            // after a value
+            mark = p;
+            stop = window_stop::after_value;
+            if (JSON_HEDLEY_UNLIKELY(p == e))
+            {
+                break;
+            }
+            p = skip_inner_whitespace(p, e);
+            uchar c = *p;
+            if (JSON_HEDLEY_LIKELY(c == ','))
+            {
+                p = skip_separator_whitespace(p + 1, e);
+                if (JSON_HEDLEY_UNLIKELY(p == e))
+                {
+                    break;
+                }
+            }
+            else if (JSON_HEDLEY_LIKELY(c == static_cast<uchar>(in_object ? '}' : ']')))
+            {
+                ++p;
+                static_cast<void>(in_object ? sax->end_object() : sax->end_array());
+                states.pop_back();
+                if (JSON_HEDLEY_UNLIKELY(states.empty()))
+                {
+                    mark = p;
+                    stop = window_stop::done;
+                    break;
+                }
+                in_object = states.back() == 0;
+                continue;
+            }
+            else
+            {
+                break;
+            }
+
+            // a member of an object or an element of an array; an array or
+            // object that is not empty continues with its first one
+            bool entered = true;
+            while (entered)
+            {
+                entered = false;
+                const uchar* token = p;
+                if (in_object)
+                {
+                    if (JSON_HEDLEY_UNLIKELY(*p != '"' || !string(p, true)))
+                    {
+                        return stop_window(mark, p, stop);
+                    }
+                    last_token = token;
+                    mark = p;
+                    stop = window_stop::name_separator;
+                    p = skip_inner_whitespace(p, e);
+                    if (JSON_HEDLEY_UNLIKELY(*p != ':'))
+                    {
+                        return stop_window(mark, p, stop);
+                    }
+                    ++p;
+                    mark = p;
+                    stop = window_stop::value;
+                    // (a space is not the last character of the window)
+                    p = (*p == ' ' && p[1] > ' ') ? p + 1 : skip_inner_whitespace(p, e);
+                    token = p;
+                }
+
+                c = *p;
+                if (c == '{' || c == '[')
+                {
+                    const bool is_object = c == '{';
+                    const uchar* const q = skip_window_whitespace(p + 1, e);
+                    const uchar next = current(q, e);
+                    if (JSON_HEDLEY_UNLIKELY(next == 0))
+                    {
+                        return stop_window(mark, q, stop);
+                    }
+                    static_cast<void>(is_object ? sax->start_object(detail::unknown_size()) : sax->start_array(detail::unknown_size()));
+                    p = q;
+                    if (next == static_cast<uchar>(is_object ? '}' : ']'))
+                    {
+                        ++p;
+                        static_cast<void>(is_object ? sax->end_object() : sax->end_array());
+                    }
+                    else
+                    {
+                        states.push_back(is_object ? 0 : 1);
+                        in_object = is_object;
+                        mark = p;
+                        stop = is_object ? window_stop::key : window_stop::value;
+                        entered = true;
+                    }
+                }
+                else if (c == '"' || c == '-' || (c >= '0' && c <= '9'))
+                {
+                    if (JSON_HEDLEY_UNLIKELY(!(c == '"' ? string(p, false) : number(p))))
+                    {
+                        return stop_window(mark, p, stop);
+                    }
+                    last_token = token;
+                }
+                else if (JSON_HEDLEY_UNLIKELY(!scalar_literal(p, c)))
+                {
+                    return stop_window(mark, p, stop);
+                }
+            }
+        }
+        return stop_window(mark, p, stop);
+    }
+
+    /// the end of the part of the window [first, last) that parse_window() can
+    /// read: up to its last comma or bracket. This stops every number, and
+    /// spares a test for the end after the tokens that don't contain one.
+    static const char* window_end(const char* first, const char* last) noexcept
+    {
+        while (last != first && !is_comma_or_bracket(*(last - 1)))
+        {
+            --last;
+        }
+        return last;
+    }
+
+    /// the number of characters parse_window() has read
+    std::size_t window_consumed() const noexcept
+    {
+        return static_cast<std::size_t>(consumed_end - begin);
+    }
+
+    /// the number of newlines among them
+    std::size_t window_lines() const noexcept
+    {
+        return lines;
+    }
+
+    /// the start of the last string or number among them, or nullptr
+    const char* window_token() const noexcept
+    {
+        return reinterpret_cast<const char*>(last_token);
+    }
+
     /// whether the handler stopped the parse (by returning false), as opposed
     /// to a syntax error
     bool aborted() const noexcept
@@ -26575,6 +26970,27 @@ done:
         return p != e ? *p : 0;
     }
 
+    static bool is_comma_or_bracket(const char c) noexcept
+    {
+        return c == ',' || c == ']' || c == '}' || c == '[' || c == '{';
+    }
+
+    /// skip the spaces at p, 8 at a time (up to 7 may be left at the end)
+    static JSON_HEDLEY_ALWAYS_INLINE const uchar* skip_spaces(const uchar* p, const uchar* e) noexcept
+    {
+        while (e - p >= 8)
+        {
+            const std::uint64_t non_space = read_eight_bytes(p) ^ 0x2020202020202020ull;
+            if (non_space != 0)
+            {
+                p += static_cast<std::size_t>(count_trailing_zeros(non_space)) / 8;
+                break;
+            }
+            p += 8;
+        }
+        return p;
+    }
+
     /// the first byte at or after p that is not whitespace, or e
     static JSON_HEDLEY_NEVER_INLINE const uchar* skip_whitespace(const uchar* p, const uchar* e) noexcept
     {
@@ -26588,17 +27004,7 @@ done:
             else if (c == '\n')
             {
                 // the indentation of the next line, 8 spaces at a time
-                ++p;
-                while (e - p >= 8)
-                {
-                    const std::uint64_t non_space = read_eight_bytes(p) ^ 0x2020202020202020ull;
-                    if (non_space != 0)
-                    {
-                        p += static_cast<std::size_t>(count_trailing_zeros(non_space)) / 8;
-                        break;
-                    }
-                    p += 8;
-                }
+                p = skip_spaces(p + 1, e);
             }
             else
             {
@@ -26606,6 +27012,85 @@ done:
             }
         }
         return p;
+    }
+
+    /// skip_whitespace() for parse_window(): most tokens have no whitespace
+    /// before them
+    JSON_HEDLEY_ALWAYS_INLINE const uchar* skip_window_whitespace(const uchar* p, const uchar* e) noexcept
+    {
+        return JSON_HEDLEY_UNLIKELY(current(p, e) <= ' ') ? skip_counted_whitespace(p, e) : p;
+    }
+
+    /// skip_window_whitespace() at p != e, where a comma or bracket follows
+    JSON_HEDLEY_ALWAYS_INLINE const uchar* skip_inner_whitespace(const uchar* p, const uchar* e) noexcept
+    {
+        return JSON_HEDLEY_UNLIKELY(*p <= ' ') ? skip_counted_whitespace(p, e) : p;
+    }
+
+    /// skip_window_whitespace() after a comma or colon, where a single space is common
+    JSON_HEDLEY_ALWAYS_INLINE const uchar* skip_separator_whitespace(const uchar* p, const uchar* e) noexcept
+    {
+        const uchar c = current(p, e);
+        if (JSON_HEDLEY_LIKELY(c > ' '))
+        {
+            return p;
+        }
+        if (c == ' ' && e - p >= 2 && p[1] > ' ')
+        {
+            return p + 1;
+        }
+        return skip_counted_whitespace(p, e);
+    }
+
+    /// skip_whitespace() that also counts the newlines. They are only counted
+    /// here, as no other token can contain one.
+    JSON_HEDLEY_NEVER_INLINE const uchar* skip_counted_whitespace(const uchar* p, const uchar* e) noexcept
+    {
+        for (; p != e; ++p)
+        {
+            while (*p == '\n')
+            {
+                ++lines;
+                p = skip_spaces(p + 1, e);
+                if (p == e)
+                {
+                    return p;
+                }
+            }
+            if (*p != ' ' && *p != '\t' && *p != '\r')
+            {
+                break;
+            }
+        }
+        return p;
+    }
+
+    /// parse_window() is finished: it has read the characters before @a mark,
+    /// and looked at the whitespace up to @a p
+    window_stop stop_window(const uchar* mark, const uchar* p, const window_stop stop) noexcept
+    {
+        consumed_end = mark;
+        for (; mark != p; ++mark)
+        {
+            lines -= *mark == '\n' ? 1u : 0u;
+        }
+        return stop;
+    }
+
+    /// true, false, or null at p, whose first byte is @a c
+    bool scalar_literal(const uchar*& p, const uchar c)
+    {
+        switch (c)
+        {
+            case 't':
+                return literal(p, "true") && report(sax->boolean(true));
+            case 'f':
+                return literal(p, "false") && report(sax->boolean(false));
+            case 'n':
+                return literal(p, "null") && report(sax->null());
+            default:
+                return false;
+        }
     }
 
     /// the literal @a text at p, whose first byte the dispatch has seen
@@ -26983,6 +27468,28 @@ done:
     string_t float_text {};
     /// whether the handler returned false
     bool handler_stopped = false;
+    /// the results of parse_window()
+    const uchar* consumed_end = begin;
+    const uchar* last_token = nullptr;
+    std::size_t lines = 0;
+};
+
+/// whether parser reads the buffer behind @a InputAdapterType (of a stream or
+/// file) with contiguous_parser::parse_window(): for the handlers of parse()
+/// and accept(), which never stop the parse, so that nobody can see the input
+/// position in between
+template<typename BasicJsonType, typename InputAdapterType, typename SAX>
+struct can_parse_window
+{
+    static constexpr bool value =
+#if JSON_DIAGNOSTIC_POSITIONS
+        // the values record the positions the lexer reports
+        false &&
+#endif
+        input_adapter_supports_bulk_scan<InputAdapterType>(is_detected<detect_supports_bulk_scan, InputAdapterType> {})
+        && input_adapter_bulk_window<InputAdapterType>(is_detected<detect_bulk_window, InputAdapterType> {})
+        && (sax_takes_string_chars<SAX>::value || std::is_same<SAX, json_sax_acceptor<BasicJsonType>>::value)
+        && has_native_float_format<typename BasicJsonType::number_float_t>::value;
 };
 
 /// whether parse() and accept() can read the input behind @a InputAdapterType

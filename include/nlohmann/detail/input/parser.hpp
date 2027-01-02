@@ -9,9 +9,11 @@
 #pragma once
 
 #include <cmath> // isfinite
+#include <cstddef> // size_t
 #include <cstdint> // uint8_t
 #include <functional> // function
 #include <string> // string
+#include <type_traits> // integral_constant, is_same, true_type, false_type
 #include <utility> // move
 #include <vector> // vector
 
@@ -73,6 +75,12 @@ struct sax_ignores_number_text<json_sax_dom_callback_parser<BasicJsonType, Input
 
 template<typename BasicJsonType>
 struct sax_ignores_number_text<json_sax_acceptor<BasicJsonType>> : std::true_type {};
+
+// contiguous_parser.hpp includes this file, and parser uses these two there
+template<typename BasicJsonType, typename SAX, bool KeepValues>
+class contiguous_parser;
+template<typename BasicJsonType, typename InputAdapterType, typename SAX>
+struct can_parse_window;
 
 /*!
 @brief syntax analysis
@@ -455,6 +463,22 @@ class parser
                 return true;
             }
 
+            // read what is in the buffer of a stream or file at once
+            switch (parse_window(sax, states, std::integral_constant<bool, can_parse_window<BasicJsonType, InputAdapterType, SAX>::value> {}))
+            {
+                case window_result::done:
+                    return true;
+                case window_result::failed:
+                    return false;
+                case window_result::next_value:
+                    continue;
+                case window_result::after_value:
+                default:
+                    break;
+            }
+
+            // false positive: parse_window() returns done when it closes the last container
+            // cppcheck-suppress containerOutOfBounds
             if (states.back() != 0)  // array
             {
                 // comma -> next value
@@ -548,6 +572,81 @@ class parser
 
             return syntax_error(*sax, exception_message(token_type::end_object, "object"));
         }
+    }
+
+    /// where parse_window() left the input
+    enum class window_result : std::uint8_t
+    {
+        after_value, ///< after a value; no token was read
+        next_value,  ///< the first token of a value was read
+        done,        ///< after the outermost array or object
+        failed       ///< an error was reported
+    };
+
+    /*!
+    @brief read the characters in the buffer of a stream or file with the faster
+           contiguous_parser, starting after a value in an array or object
+
+    It stops before the first token that is not completely in the buffer, or
+    that is not valid. This token is read here or by the caller, through the
+    lexer, which refills the buffer or reports the error.
+    */
+    template<typename SAX>
+    window_result parse_window(SAX* sax, std::vector<std::uint8_t>& states, std::true_type /*window*/)
+    {
+        using keeps_values = negation<std::is_same<SAX, json_sax_acceptor<BasicJsonType>>>;
+        using window_parser = contiguous_parser<BasicJsonType, SAX, keeps_values::value>;
+        using window_stop = typename window_parser::window_stop;
+
+        std::size_t size = 0;
+        const char* const data = m_lexer.window_data(size);
+        // (a few characters are not worth the call)
+        if (size < 16 || ignore_trailing_commas || m_lexer.ignores_comments())
+        {
+            return window_result::after_value;
+        }
+
+        const auto* const first = reinterpret_cast<const unsigned char*>(data);
+        window_parser p(first, reinterpret_cast<const unsigned char*>(window_parser::window_end(data, data + size)), sax);
+        const window_stop stop = p.parse_window(states);
+        if (p.window_consumed() != 0)
+        {
+            m_lexer.window_consume(data, p.window_consumed(), p.window_lines(), p.window_token());
+        }
+
+        if (stop == window_stop::done)
+        {
+            return window_result::done;
+        }
+        if (stop == window_stop::after_value)
+        {
+            return window_result::after_value;
+        }
+        if (stop == window_stop::key)
+        {
+            if (JSON_HEDLEY_UNLIKELY(get_token() != token_type::value_string))
+            {
+                static_cast<void>(syntax_error(*sax, exception_message(token_type::value_string, "object key")));
+                return window_result::failed;
+            }
+            if (JSON_HEDLEY_UNLIKELY(!sax->key(m_lexer.get_string_token())))
+            {
+                return window_result::failed;
+            }
+        }
+        if (stop != window_stop::value && JSON_HEDLEY_UNLIKELY(!get_token_expecting(token_type::name_separator)))
+        {
+            static_cast<void>(syntax_error(*sax, exception_message(token_type::name_separator, "object separator")));
+            return window_result::failed;
+        }
+        get_token();
+        return window_result::next_value;
+    }
+
+    template<typename SAX>
+    static window_result parse_window(SAX* /*sax*/, std::vector<std::uint8_t>& /*states*/, std::false_type /*window*/) noexcept
+    {
+        return window_result::after_value;
     }
 
     /// get next token from lexer
