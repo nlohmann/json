@@ -1388,6 +1388,68 @@ TEST_CASE("json_view images: check")
     }
 }
 
+TEST_CASE("json_view images: unusual damage")
+{
+    SECTION("an object that ends with a key")
+    {
+        // the object takes the string after it as another key
+        std::vector<std::uint8_t> image = json_document::parse(R"([{"a": 1}, "b"])").save();
+        node array = node_at(image, 0);
+        array.len = 1;
+        set_node(image, 0, array);
+        node object = node_at(image, 1);
+        ++object.next;
+        set_node(image, 1, object);
+        CHECK(load_result(image, image_check::full) == check_failed);
+        CHECK(load_result(image, image_check::bounds) == check_failed);
+    }
+
+    SECTION("an array that is longer than the index")
+    {
+        const std::vector<std::uint8_t> image = json_document::parse("[1, [2]]").save();
+        for (const auto i : std::vector<std::size_t> {0, 2})
+        {
+            const auto longer = corrupted(image, i, [](node & n)
+            {
+                ++n.next;
+            });
+            CHECK(load_result(longer, image_check::full) == check_failed);
+            CHECK(load_result(longer, image_check::bounds) == check_failed);
+        }
+    }
+
+    SECTION("float tokens that are not numbers")
+    {
+        // more than 19 digits: the conversion reads the token as a whole
+        const std::string token = "1.2345678901234567890123e10";
+        const std::vector<std::uint8_t> image = json_document::parse("[" + token + "]").save();
+        const std::string digits = token.substr(0, token.size() - 3);
+        for (const std::string& damaged : std::vector<std::string> {digits + "x10", digits + "e1e", digits + "10e", digits + "10E", digits + "1e-", std::string(token.size(), '-'), "x" + token.substr(1), "1.x" + token.substr(3)})
+        {
+            CAPTURE(damaged)
+            std::vector<std::uint8_t> copy = image;
+            const auto it = std::search(copy.begin(), copy.end(), token.begin(), token.end());
+            REQUIRE(it != copy.end());
+            std::copy(damaged.begin(), damaged.end(), it);
+            CHECK(load_result(copy, image_check::full) == check_failed);
+            // the text is not checked, but it does not reach the conversion
+            const json_document d = json_document::load(copy, image_check::bounds);
+            CHECK(d.root()[0].get<double>() == 0.0);
+        }
+    }
+
+    SECTION("a character that is cut off")
+    {
+        // only the third byte of the character is wrong
+        std::vector<std::uint8_t> image = json_document::parse("[\"\xE3\x81\x82\"]").save();
+        const auto it = std::find(image.begin(), image.end(), static_cast<std::uint8_t>(0x82));
+        REQUIRE(it != image.end());
+        *it = 0x28;
+        const json_document d = json_document::load(image, image_check::bounds);
+        CHECK_THROWS_AS(d.root().dump(-1, ' ', true), json::type_error&);
+    }
+}
+
 TEST_CASE("json_view images: damaged images")
 {
     // A damaged image must be rejected, or read safely; with the full check,
@@ -1448,6 +1510,87 @@ TEST_CASE("json_view images: damaged images")
             }
         }
     }
+}
+TEST_CASE("json_view images: every field of every node damaged")
+{
+    // whatever passes the bounds check can be read, written, compared, and copied
+    const std::string text = R"([1.5, -1.25e10, 1.2345678901234567, 100000000000000000000, 1, -2, "a", "b\u00e4\n", {"k": [], "\t": {}}, true, null])";
+    const json_document original = json_document::parse(text);
+    const std::vector<std::uint8_t> image = original.save();
+    const std::vector<std::uint32_t> values = {0, 1, 2, 3, 4, 5, 6, 7, 8, 16, 32, 64, 128, 255, 0x0101, 0x0102, 0x1101, 0xFFFF};
+
+    std::size_t accepted = 0;
+    for (std::size_t i = 0; i < node_count(image); ++i)
+    {
+        for (int field = 0; field < 6; ++field)
+        {
+            for (const std::uint32_t value : values)
+            {
+                CAPTURE(i)
+                CAPTURE(field)
+                CAPTURE(value)
+                const std::vector<std::uint8_t> damaged = corrupted(image, i, [&](node & n)
+                {
+                    switch (field)
+                    {
+                        case 0:
+                            n.kind = static_cast<nlohmann::detail::view::node_kind>(static_cast<std::uint8_t>(value));
+                            break;
+                        case 1:
+                            n.flags = static_cast<std::uint8_t>(value);
+                            break;
+                        case 2:
+                            n.extra = static_cast<std::uint16_t>(value);
+                            break;
+                        case 3:
+                            n.off = value;
+                            break;
+                        case 4:
+                            n.len = value;
+                            break;
+                        default:
+                            n.next = value;
+                            break;
+                    }
+                });
+                if (!load_result(damaged, image_check::bounds).empty())
+                {
+                    continue;
+                }
+                ++accepted;
+                const json_document d = json_document::load(damaged, image_check::bounds);
+                try
+                {
+                    // (outside of an assertion, which would catch the exception)
+                    const std::string pretty = d.root().dump(2);
+                    CHECK_FALSE(pretty.empty());
+                    CHECK(d.root().size() == original.root().size());
+                    CHECK_FALSE(d.root().dump().empty());
+                    CHECK_FALSE(d.root().dump(-1, ' ', false, nlohmann::json_view::number_format::source).empty());
+                    CHECK((d.root() == original.root()) == (original.root() == d.root()));
+                    CHECK((d.root() == original.root().materialize()) == (original.root() == d.root().materialize()));
+                    CHECK(loaded_dump(d.save(), image_check::bounds) == d.root().dump());
+
+                    json_editable_document e = json_editable_document::parse("[]");
+                    for (const auto element : d.root())
+                    {
+                        CHECK_FALSE(element.dump().empty());
+                        e.push_back(e.root(), element);
+                    }
+                    CHECK(e.root().size() == d.root().size());
+                    CHECK_FALSE(e.root().dump().empty());
+                    CHECK_FALSE(e.root().dump(-1, ' ', false, nlohmann::json_editable_view::number_format::source).empty());
+                    CHECK_FALSE(e.save().empty());
+                }
+                catch (const json::type_error& ex)
+                {
+                    // a string that is cut off within a character
+                    CHECK(ex.id == 316);
+                }
+            }
+        }
+    }
+    CHECK(accepted != 0);
 }
 #endif
 

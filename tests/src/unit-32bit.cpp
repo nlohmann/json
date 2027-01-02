@@ -139,3 +139,51 @@ TEST_CASE("MessagePack")
         }
     }
 }
+
+TEST_CASE("BJData ND-array with a dimension that does not fit into size_t")
+{
+    // written as a plain object, as no reader could read the array
+    const json j = {{"_ArrayType_", "uint8"}, {"_ArraySize_", {2, 4294967296u}}, {"_ArrayData_", {1, 2}}};
+    CHECK(json::from_bjdata(json::to_bjdata(j, true, true)) == j);
+}
+
+TEST_CASE("json_view floating-point numbers")
+{
+    // 32-bit x86 has no SSE2 by default
+    const auto document = nlohmann::json_document::parse("[0.1,12345.678901234567,1e300]");
+    CHECK(document.root().dump() == "[0.1,12345.678901234567,1e+300]");
+}
+
+TEST_CASE("json_view index that does not fit into size_t")
+{
+    const auto document = nlohmann::json_document::parse("[10,20]");
+    const std::uint64_t index = UINT64_C(4294967296);
+    CHECK(document.root().at(UINT64_C(1)).get<int>() == 20);
+    CHECK_THROWS_AS(document.root().at(index), json::out_of_range&);
+}
+
+TEST_CASE("multiplication of 64-bit integers without a 128-bit type")
+{
+    const std::uint64_t max = 0xFFFFFFFFFFFFFFFFu;
+    const auto check = [](std::uint64_t a, std::uint64_t b, std::uint64_t high, std::uint64_t low)
+    {
+        const auto product = nlohmann::detail::full_multiplication(a, b);
+        CHECK(product.high == high);
+        CHECK(product.low == low);
+    };
+    check(0, max, 0, 0);
+    check(1, max, 0, max);
+    check(max, max, 0xFFFFFFFFFFFFFFFEu, 1);
+    check(0x100000000u, 0x100000000u, 1, 0);
+    check(0x123456789ABCDEF0u, 0xFEDCBA9876543210u, 0x121FA00AD77D7422u, 0x236D88FE5618CF00u);
+
+    // reading and writing floating-point numbers use it
+    for (const char* text :
+            {"0.1", "1.7976931348623157e+308", "5e-324", "123456789.12345679", "9007199254740993.5"
+            })
+    {
+        CAPTURE(text)
+        CHECK(json::parse(json::parse(text).dump()) == json::parse(text));
+    }
+    CHECK(json::parse("0.1").dump() == "0.1");
+}

@@ -1152,3 +1152,21 @@ TEST_CASE("BON8 with std::byte")
     }
 }
 #endif
+
+TEST_CASE("BON8 numbers that end early are discarded without exceptions")
+{
+    // the readers return false here, whereas they throw in most other tests
+    const std::vector<std::vector<std::uint8_t>> inputs =
+    {
+        {0x8C}, {0x8C, 0x00, 0x00, 0x00}, // int32
+        {0x8D}, {0x8D, 0x00, 0x00, 0x00}, // int64
+        {0x8E}, {0x8E, 0x00, 0x00, 0x00}, // binary32
+        {0x8F}, {0x8F, 0x00, 0x00, 0x00}  // binary64
+    };
+
+    for (const auto& input : inputs)
+    {
+        CAPTURE(input)
+        CHECK(json::from_bon8(input, true, false).is_discarded());
+    }
+}

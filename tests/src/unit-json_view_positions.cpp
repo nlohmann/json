@@ -202,6 +202,7 @@ TEST_CASE("json_view materialize() source positions")
             R"({"\u0041": "v\n", "k": "\"", "\t":[ "\/" ]})",
             R"([1, 2.5, true, false, null, "s", "\u0000", -0])",
             "\n\t[\r\n  1 ,\n  {\n    \"a\" : [ ]\n  }\n]\n",
+            "[[1\t]\r]", "[{\"a\": [ 1 ]\t}\r\n]",
             "\xef\xbb\xbf[1, {\"a\": \"b\"}]", "\xef\xbb\xbf\"\\n\"",
         };
         for (const auto& text : texts)
@@ -474,6 +475,33 @@ TEST_CASE("json_view materialize() source positions")
             }
         }
 
+        SECTION("a damaged text: a slash that starts no comment before the closing bracket")
+        {
+            const std::string array_text = "[1,2 ]";
+            std::vector<std::uint8_t> damaged = json_document::parse(array_text).save();
+            const auto at = std::search(damaged.begin(), damaged.end(), array_text.begin(), array_text.end());
+            REQUIRE(at != damaged.end());
+            at[4] = static_cast<std::uint8_t>('/');
+            const json_document d = json_document::load(damaged, json_document::image_check::none);
+            const json m = d.root().materialize();
+            CHECK(range(m) == "none");
+            CHECK(range(m[1]) == "3-4");
+        }
+
+        SECTION("a string without an opening quote")
+        {
+            // a damaged offset: no byte is left for the quote
+            std::vector<std::uint8_t> image = json_document::parse(R"(["ab"])").save();
+            nlohmann::detail::view::node n{};
+            std::memcpy(&n, image.data() + 64 + sizeof(n), sizeof(n));
+            REQUIRE(n.off == 2);
+            n.off = 0;
+            std::memcpy(image.data() + 64 + sizeof(n), &n, sizeof(n));
+            const json_document d = json_document::load(image, json_document::image_check::bounds);
+            const json m = d.root().materialize();
+            CHECK(range(m[0]) == "none");
+        }
+
 #if !defined(JSON_NOEXCEPTION)
         SECTION("a decoded string's position must be within the text")
         {
@@ -659,3 +687,56 @@ TEST_CASE("json_view exceptions name the path and the bytes of the value")
     }
 }
 #endif
+
+// (images are only available on little-endian targets)
+#if !defined(JSON_NOEXCEPTION) && !(defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+TEST_CASE("json_view source positions of damaged images")
+{
+    // values that begin at the end of the text pass the check of the bounds
+    using nlohmann::detail::view::node;
+    const std::size_t header_size = 64;
+    const std::string text = R"([[1], {"a": "x"}, true, "\n", null])";
+    const std::vector<std::uint8_t> image = json_document::parse(text).save();
+    const std::size_t nodes = json_document::parse(text).node_count();
+    for (std::size_t i = 0; i < nodes; ++i)
+    {
+        CAPTURE(i)
+        std::vector<std::uint8_t> damaged = image;
+        node n{};
+        std::memcpy(&n, damaged.data() + header_size + (i * sizeof(node)), sizeof(node));
+        n.off = static_cast<std::uint32_t>(text.size());
+        std::memcpy(damaged.data() + header_size + (i * sizeof(node)), &n, sizeof(node));
+        try
+        {
+            const json_document loaded = json_document::load(damaged, json_document::image_check::bounds);
+            const json j = loaded.root().materialize();
+            CHECK(j.size() == 5);
+            CHECK_THROWS_AS(loaded.root().at("x"), json::type_error&);
+            for (const auto element : loaded.root())
+            {
+                CHECK_THROWS_AS(element.at(json::json_pointer("/b/c")), json::exception&);
+            }
+        }
+        catch (const json::parse_error&)
+        {
+            // rejected by the check
+            CHECK(true);
+        }
+    }
+}
+#endif
+
+TEST_CASE("json_view materialize() of values that edits nested more deeply")
+{
+    json_editable_document d = json_editable_document::parse("[]");
+    json expected = json::array();
+    json* innermost = &expected;
+    auto view = d.root();
+    for (int i = 0; i < 100; ++i)
+    {
+        view = d.push_back(view, json::array({i}));
+        innermost->push_back(json::array({i}));
+        innermost = &innermost->back();
+    }
+    CHECK(d.root().materialize() == expected);
+}
