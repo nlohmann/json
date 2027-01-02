@@ -17918,6 +17918,18 @@ class json_sax_dom_error_state
         return false;
     }
 
+    /// what parse_error() does without exceptions, for a caller that has not
+    /// built the error yet; false if parse_error() needs it (see sax_error_filter)
+    bool drop_error() noexcept
+    {
+        if (allow_exceptions)
+        {
+            return false;
+        }
+        errored = true;
+        return true;
+    }
+
     bool is_errored() const
     {
         return errored;
@@ -19588,7 +19600,7 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
         // the key this object will be stored under, read before handle_value()
         // may consume it; kept in lockstep with ref_stack so end_object() can
         // find the object in its parent again
-        container_key_stack.push_back(current_key());
+        container_key_stack.push_back(take_current_key());
 
         auto val = handle_value(BasicJsonType::value_t::object, true);
         ref_stack.push_back(val.second);
@@ -19699,7 +19711,7 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
         keep_stack.push_back(keep);
 
         // see start_object()
-        container_key_stack.push_back(current_key());
+        container_key_stack.push_back(take_current_key());
 
         auto val = handle_value(BasicJsonType::value_t::array, true);
         ref_stack.push_back(val.second);
@@ -19842,17 +19854,19 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
     }
 
     /*!
-    @brief the key the value now being handled will be stored under
+    @brief take the key the array or object that starts now will be stored under
 
     Empty unless the enclosing container is an object, in which case it is the
     key of the pending key() event. Read before handle_value() consumes that
-    key, so it is also correct when the value never reaches its parent.
+    key, so it is also correct when the value never reaches its parent. The key
+    is moved: after key(), nothing but the value reads it, and handle_value()
+    only drops the entry of an array or object.
     */
-    string_t current_key() const
+    string_t take_current_key()
     {
         if (!ref_stack.empty() && ref_stack.back() && ref_stack.back()->is_object())
         {
-            return key_stack.back();
+            return std::move(key_stack.back());
         }
         return string_t{};
     }
@@ -19872,6 +19886,24 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
         string_t object_key = std::move(container_key_stack.back());
         container_key_stack.pop_back();
         return object_key;
+    }
+
+    /// the member @a key of an object that keeps its members in a vector: the
+    /// last one, unless the key is a duplicate
+    template<typename ObjectType>
+    static typename ObjectType::iterator find_latest_member(ObjectType& object, const string_t& key, std::true_type /*in_vector*/)
+    {
+        if (!object.empty() && object.back().first == key)
+        {
+            return std::prev(object.end());
+        }
+        return object.find(key);
+    }
+
+    template<typename ObjectType>
+    static typename ObjectType::iterator find_latest_member(ObjectType& object, const string_t& key, std::false_type /*in_vector*/)
+    {
+        return object.find(key);
     }
 
     /*!
@@ -19905,7 +19937,7 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
         else if (parent.is_object())
         {
             auto& object = *parent.m_data.m_value.object;
-            const auto it = object.find(key);
+            const auto it = find_latest_member(object, key, detect_indexable_keys<typename BasicJsonType::object_t, string_t> {});
             if (it != object.end() && it->second.is_discarded())
             {
                 // a duplicate key's slot has a stashed previous value that
@@ -20135,6 +20167,50 @@ class json_sax_acceptor
         return false;
     }
 };
+
+/*!
+@brief asks a SAX handler whether it will ignore a parse error
+
+If drop() returns true, the error has been handled, as if parse_error() had been
+called and had returned false. The caller then need not build the position, the
+strings and the exception. Only the library's own handlers do that, and only the
+exact types: a handler derived from one of them may want the error.
+*/
+template<typename SAX>
+struct sax_error_filter
+{
+    static bool drop(SAX& /*sax*/) noexcept
+    {
+        return false;
+    }
+};
+
+template<typename BasicJsonType>
+struct sax_error_filter<json_sax_acceptor<BasicJsonType>>
+{
+    static bool drop(json_sax_acceptor<BasicJsonType>& /*sax*/) noexcept
+    {
+        return true;
+    }
+};
+
+/// the DOM parsers ignore errors unless exceptions are allowed
+struct sax_dom_error_filter
+{
+    static bool drop(json_sax_dom_error_state& sax) noexcept
+    {
+        return sax.drop_error();
+    }
+};
+
+template<typename BasicJsonType, typename InputAdapterType, bool Collect, typename LexerType>
+struct sax_error_filter<json_sax_dom_parser<BasicJsonType, InputAdapterType, Collect, LexerType>> : sax_dom_error_filter {};
+
+template<typename BasicJsonType, typename InputAdapterType>
+struct sax_error_filter<json_sax_dom_binary_parser<BasicJsonType, InputAdapterType>> : sax_dom_error_filter {};
+
+template<typename BasicJsonType, typename InputAdapterType>
+struct sax_error_filter<json_sax_dom_callback_parser<BasicJsonType, InputAdapterType>> : sax_dom_error_filter {};
 
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END
@@ -24425,6 +24501,10 @@ class binary_reader
             // the lexer would stop at a NUL and accept the digits before it
             if (JSON_HEDLEY_UNLIKELY(current == '\0'))
             {
+                if (error_is_dropped())
+                {
+                    return false;
+                }
                 return sax->parse_error(chars_read, "00", parse_error::create(exception_id::invalid_high_precision_number, chars_read,
                                         exception_message("invalid number text; last byte: 0x00", "high-precision number"), nullptr));
             }
@@ -24453,6 +24533,10 @@ class binary_reader
 
         if (JSON_HEDLEY_UNLIKELY(result_remainder != token_type::end_of_input))
         {
+            if (error_is_dropped())
+            {
+                return false;
+            }
             return sax->parse_error(chars_read, number_string, parse_error::create(exception_id::invalid_high_precision_number, chars_read,
                                     exception_message(concat("invalid number text: ", number_lexer.get_token_string()), "high-precision number"), nullptr));
         }
@@ -24468,6 +24552,10 @@ class binary_reader
                 const auto parsed_float = number_lexer.get_number_float();
                 if (JSON_HEDLEY_UNLIKELY(!std::isfinite(parsed_float)))
                 {
+                    if (error_is_dropped())
+                    {
+                        return false;
+                    }
                     return sax->parse_error(
                                chars_read,
                                number_string,
@@ -24490,6 +24578,10 @@ class binary_reader
             case token_type::end_of_input:
             case token_type::literal_or_value:
             default:
+                if (error_is_dropped())
+                {
+                    return false;
+                }
                 return sax->parse_error(chars_read, number_string, parse_error::create(exception_id::invalid_high_precision_number, chars_read,
                                         exception_message(concat("invalid number text: ", number_lexer.get_token_string()), "high-precision number"), nullptr));
         }
@@ -25548,6 +25640,13 @@ class binary_reader
         return true;
     }
 
+    /// whether the SAX parser ignores the error that is about to be reported, so
+    /// that it need not be built (see sax_error_filter)
+    bool error_is_dropped() const noexcept
+    {
+        return sax_error_filter<SAX>::drop(*sax);
+    }
+
     /*!
     @brief reports an unexpected end of input (out of line to keep the exception
            construction out of the hot reading functions)
@@ -25559,9 +25658,13 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool report_eof(const char* context, const char* expected = nullptr) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return sax->parse_error(chars_read, "<end of file>",
                                 parse_error::create(exception_id::unexpected_end_of_input, chars_read,
-                                    exception_message(expected == nullptr ? std::string("unexpected end of input") : concat("unexpected end of input; expected ", expected), context), nullptr));
+                                        exception_message(expected == nullptr ? std::string("unexpected end of input") : concat("unexpected end of input; expected ", expected), context), nullptr));
     }
 
     /*!
@@ -25570,12 +25673,20 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool out_of_range_error(const exception_id id_, const char* detail, const char* context) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return sax->parse_error(chars_read, get_token_string(), out_of_range::create(id_, exception_message(detail, context), nullptr));
     }
 
     JSON_HEDLEY_NEVER_INLINE
     bool container_size_error(const char* what) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return sax->parse_error(chars_read, get_token_string(), out_of_range::create(exception_id::container_too_large,
                                 exception_message(concat("excessive ", what, " size"), "size"), nullptr));
     }
@@ -25583,6 +25694,10 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool optimized_type_error() const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return last_byte_error(exception_id::unexpected_byte, concat("marker 0x", get_token_string(), " is not a permitted optimized array type"), "type");
     }
 
@@ -25590,24 +25705,40 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool bson_length_error(const char* prefix, const NumberType len, const char* context) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return last_byte_error(exception_id::unexpected_byte, concat(prefix, std::to_string(len)), context);
     }
 
     JSON_HEDLEY_NEVER_INLINE
     bool bson_document_size_error(const std::int32_t document_size, const std::size_t bytes_read) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return last_byte_error(exception_id::unexpected_byte, concat("document size ", std::to_string(document_size), " does not match the number of bytes read (", std::to_string(bytes_read), ")"), "document");
     }
 
     JSON_HEDLEY_NEVER_INLINE
     bool bson_document_size_error(const char* prefix, const std::int32_t document_size, const char* suffix) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return last_byte_error(exception_id::unexpected_byte, concat(prefix, std::to_string(document_size), suffix), "document");
     }
 
     JSON_HEDLEY_NEVER_INLINE
     bool bson_unsupported_type_error(const std::size_t position, const char_int_type element_type) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         const std::string cr_str = hex_byte(static_cast<std::uint8_t>(element_type));
         return sax->parse_error(position, cr_str,
                                 parse_error::create(exception_id::bson_unsupported_type, position, concat("Unsupported BSON record type 0x", cr_str), nullptr));
@@ -25624,6 +25755,10 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool last_byte_error(const exception_id id_, const std::string& detail, const char* context, const char* tail = nullptr) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         // with a tail, the message reads "<detail><tail>; last byte: 0x<token>"
         return sax->parse_error(chars_read, get_token_string(), parse_error::create(id_, chars_read,
                                 exception_message(tail == nullptr ? detail : concat(detail, tail, "; last byte: 0x", get_token_string()), context), nullptr));
@@ -25638,6 +25773,10 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool unexpected_byte(const char* detail, const char* context) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return last_byte_error(exception_id::unexpected_byte, concat(detail, ": 0x", get_token_string()), context);
     }
 
@@ -25659,6 +25798,10 @@ class binary_reader
     JSON_HEDLEY_NEVER_INLINE
     bool length_type_error(const char* position, const char* context) const
     {
+        if (error_is_dropped())
+        {
+            return false;
+        }
         return last_byte_error(exception_id::invalid_string_or_size,
                                concat("expected ", expected_length_type(), position, "; last byte: 0x", get_token_string()), context);
     }
@@ -26084,7 +26227,7 @@ class parser
             // strict mode: next byte must be EOF
             if (get_token() != token_type::end_of_input)
             {
-                return syntax_error(sax, exception_message(token_type::end_of_input, "value"));
+                return syntax_error(sax, token_type::end_of_input, "value");
             }
         }
         else
@@ -26166,7 +26309,7 @@ class parser
                         // parse key
                         if (JSON_HEDLEY_UNLIKELY(last_token != token_type::value_string))
                         {
-                            return syntax_error(*sax, exception_message(token_type::value_string, "object key"));
+                            return syntax_error(*sax, token_type::value_string, "object key");
                         }
                         if (JSON_HEDLEY_UNLIKELY(!sax->key(m_lexer.get_string_token())))
                         {
@@ -26176,7 +26319,7 @@ class parser
                         // parse separator (:)
                         if (JSON_HEDLEY_UNLIKELY(!get_token_expecting(token_type::name_separator)))
                         {
-                            return syntax_error(*sax, exception_message(token_type::name_separator, "object separator"));
+                            return syntax_error(*sax, token_type::name_separator, "object separator");
                         }
 
                         // remember we are now inside an object
@@ -26217,6 +26360,10 @@ class parser
 
                         if (JSON_HEDLEY_UNLIKELY(!std::isfinite(res)))
                         {
+                            if (sax_error_filter<SAX>::drop(*sax))
+                            {
+                                return false;
+                            }
                             return sax->parse_error(m_lexer.get_position(),
                                                     m_lexer.get_token_string(),
                                                     out_of_range::create(exception_id::number_overflow, concat("number overflow parsing '", m_lexer.get_token_string(), '\''), nullptr));
@@ -26287,16 +26434,16 @@ class parser
                     case token_type::parse_error:
                     {
                         // using "uninitialized" to avoid an "expected" message
-                        return syntax_error(*sax, exception_message(token_type::uninitialized, "value"));
+                        return syntax_error(*sax, token_type::uninitialized, "value");
                     }
                     case token_type::end_of_input:
                     {
                         if (JSON_HEDLEY_UNLIKELY(m_lexer.get_chars_read_total() == 1))
                         {
-                            return syntax_error(*sax, empty_input_message());
+                            return syntax_error(*sax, token_type::uninitialized, nullptr);
                         }
 
-                        return syntax_error(*sax, exception_message(token_type::literal_or_value, "value"));
+                        return syntax_error(*sax, token_type::literal_or_value, "value");
                     }
                     case token_type::uninitialized:
                     case token_type::end_array:
@@ -26306,7 +26453,7 @@ class parser
                     case token_type::literal_or_value:
                     default: // the last token was unexpected
                     {
-                        return syntax_error(*sax, exception_message(token_type::literal_or_value, "value"));
+                        return syntax_error(*sax, token_type::literal_or_value, "value");
                     }
                 }
             }
@@ -26373,7 +26520,7 @@ class parser
                     continue;
                 }
 
-                return syntax_error(*sax, exception_message(token_type::end_array, "array"));
+                return syntax_error(*sax, token_type::end_array, "array");
             }
 
             // states.back() is false -> object
@@ -26390,7 +26537,7 @@ class parser
                     // parse key
                     if (JSON_HEDLEY_UNLIKELY(last_token != token_type::value_string))
                     {
-                        return syntax_error(*sax, exception_message(token_type::value_string, "object key"));
+                        return syntax_error(*sax, token_type::value_string, "object key");
                     }
 
                     if (JSON_HEDLEY_UNLIKELY(!sax->key(m_lexer.get_string_token())))
@@ -26401,7 +26548,7 @@ class parser
                     // parse separator (:)
                     if (JSON_HEDLEY_UNLIKELY(!get_token_expecting(token_type::name_separator)))
                     {
-                        return syntax_error(*sax, exception_message(token_type::name_separator, "object separator"));
+                        return syntax_error(*sax, token_type::name_separator, "object separator");
                     }
 
                     // parse values
@@ -26429,7 +26576,7 @@ class parser
                 continue;
             }
 
-            return syntax_error(*sax, exception_message(token_type::end_object, "object"));
+            return syntax_error(*sax, token_type::end_object, "object");
         }
     }
 
@@ -26485,7 +26632,7 @@ class parser
         {
             if (JSON_HEDLEY_UNLIKELY(get_token() != token_type::value_string))
             {
-                static_cast<void>(syntax_error(*sax, exception_message(token_type::value_string, "object key")));
+                static_cast<void>(syntax_error(*sax, token_type::value_string, "object key"));
                 return window_result::failed;
             }
             if (JSON_HEDLEY_UNLIKELY(!sax->key(m_lexer.get_string_token())))
@@ -26495,7 +26642,7 @@ class parser
         }
         if (stop != window_stop::value && JSON_HEDLEY_UNLIKELY(!get_token_expecting(token_type::name_separator)))
         {
-            static_cast<void>(syntax_error(*sax, exception_message(token_type::name_separator, "object separator")));
+            static_cast<void>(syntax_error(*sax, token_type::name_separator, "object separator"));
             return window_result::failed;
         }
         get_token();
@@ -26524,18 +26671,26 @@ class parser
     /*!
     @brief reports a syntax error at the current token (parse_error.101)
     @param[in] sax      the SAX parser to report the error to
-    @param[in] message  the error message
+    @param[in] expected  the token that was expected (see exception_message())
+    @param[in] context   what was parsed, or nullptr if the input is empty
     @return the result of the SAX parser's parse_error()
     */
     template<typename SAX>
-    bool syntax_error(SAX& sax, const std::string& message)
+    bool syntax_error(SAX& sax, const token_type expected, const char* context)
     {
+        // don't build an error that nobody reads
+        if (sax_error_filter<SAX>::drop(sax))
+        {
+            return false;
+        }
+
         // MSVC 2015 reports C4100 (unreferenced parameter) when SAX::parse_error is static
         static_cast<void>(sax);
         // computing the position is O(input read so far) for seekable input
         const position_t position = m_lexer.get_position();
         return sax.parse_error(position, m_lexer.get_token_string(),
-                               parse_error::create(exception_id::syntax_error, position, message, nullptr));
+                               parse_error::create(exception_id::syntax_error, position,
+                                       context == nullptr ? std::string(empty_input_message()) : exception_message(expected, context), nullptr));
     }
 
     std::string exception_message(const token_type expected, const std::string& context)
@@ -27887,6 +28042,14 @@ bool parse_contiguous(InputAdapterType& adapter, BasicJsonType& result, const bo
         {
             return true;
         }
+    }
+    if (!allow_exceptions)
+    {
+        // nobody sees the message, so the default parser need not read the
+        // input again: it rejects it as well (accept_contiguous() relies on it)
+        JSON_ASSERT(report_contiguous_error<BasicJsonType>(adapter, false));
+        result = BasicJsonType(value_t::discarded);
+        return true;
     }
     // (what was read up to the error)
     result = BasicJsonType();

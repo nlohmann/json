@@ -2462,6 +2462,46 @@ std::string parse_error_message_range(IteratorType first, IteratorType last)
 }
 } // namespace
 
+TEST_CASE("a callback that rejects members gives the same object as ordered_json and as json")
+{
+    // ordered_json looks for the member of a rejected value at the end of the
+    // object first; it is not there if the key is a duplicate
+    using nlohmann::ordered_json;
+    const std::vector<std::string> members =
+    {
+        R"("a":1)", R"("a":0)", R"("a":{"a":0,"b":2})", R"("a":[0])", R"("b":1)", R"("b":0)", R"("b":{"x":3})", R"("c":0)", R"("c":[4,0])"
+    };
+    std::string mismatches;
+    const auto check = [&mismatches](const std::string & text)
+    {
+        // rejected are the numbers 0, and objects with a member "x"
+        const json sorted = json::parse(text, [](int /*unused*/, json::parse_event_t event, json & parsed)
+        {
+            return !(event == json::parse_event_t::value && parsed == 0) && !(event == json::parse_event_t::object_end && parsed.contains("x"));
+        });
+        const ordered_json ordered = ordered_json::parse(text, [](int /*unused*/, ordered_json::parse_event_t event, ordered_json & parsed)
+        {
+            return !(event == ordered_json::parse_event_t::value && parsed == 0) && !(event == ordered_json::parse_event_t::object_end && parsed.contains("x"));
+        });
+        if (json::parse(ordered.dump()) != sorted)
+        {
+            mismatches += text + " ";
+        }
+    };
+    for (const auto& first : members)
+    {
+        for (const auto& second : members)
+        {
+            for (const auto& third : members)
+            {
+                check("{" + first + "," + second + "," + third + "}"); // NOLINT(performance-inefficient-string-concatenation)
+                check("{" + first + ",\"o\":{" + second + "}," + third + "," + second + "}"); // NOLINT(performance-inefficient-string-concatenation)
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+}
+
 TEST_CASE("object keys are moved into the value")
 {
     // json_sax_dom_parser::key() moves the key out of the lexer's buffer into

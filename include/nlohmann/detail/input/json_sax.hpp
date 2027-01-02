@@ -426,6 +426,18 @@ class json_sax_dom_error_state
         return false;
     }
 
+    /// what parse_error() does without exceptions, for a caller that has not
+    /// built the error yet; false if parse_error() needs it (see sax_error_filter)
+    bool drop_error() noexcept
+    {
+        if (allow_exceptions)
+        {
+            return false;
+        }
+        errored = true;
+        return true;
+    }
+
     bool is_errored() const
     {
         return errored;
@@ -2096,7 +2108,7 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
         // the key this object will be stored under, read before handle_value()
         // may consume it; kept in lockstep with ref_stack so end_object() can
         // find the object in its parent again
-        container_key_stack.push_back(current_key());
+        container_key_stack.push_back(take_current_key());
 
         auto val = handle_value(BasicJsonType::value_t::object, true);
         ref_stack.push_back(val.second);
@@ -2207,7 +2219,7 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
         keep_stack.push_back(keep);
 
         // see start_object()
-        container_key_stack.push_back(current_key());
+        container_key_stack.push_back(take_current_key());
 
         auto val = handle_value(BasicJsonType::value_t::array, true);
         ref_stack.push_back(val.second);
@@ -2350,17 +2362,19 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
     }
 
     /*!
-    @brief the key the value now being handled will be stored under
+    @brief take the key the array or object that starts now will be stored under
 
     Empty unless the enclosing container is an object, in which case it is the
     key of the pending key() event. Read before handle_value() consumes that
-    key, so it is also correct when the value never reaches its parent.
+    key, so it is also correct when the value never reaches its parent. The key
+    is moved: after key(), nothing but the value reads it, and handle_value()
+    only drops the entry of an array or object.
     */
-    string_t current_key() const
+    string_t take_current_key()
     {
         if (!ref_stack.empty() && ref_stack.back() && ref_stack.back()->is_object())
         {
-            return key_stack.back();
+            return std::move(key_stack.back());
         }
         return string_t{};
     }
@@ -2380,6 +2394,24 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
         string_t object_key = std::move(container_key_stack.back());
         container_key_stack.pop_back();
         return object_key;
+    }
+
+    /// the member @a key of an object that keeps its members in a vector: the
+    /// last one, unless the key is a duplicate
+    template<typename ObjectType>
+    static typename ObjectType::iterator find_latest_member(ObjectType& object, const string_t& key, std::true_type /*in_vector*/)
+    {
+        if (!object.empty() && object.back().first == key)
+        {
+            return std::prev(object.end());
+        }
+        return object.find(key);
+    }
+
+    template<typename ObjectType>
+    static typename ObjectType::iterator find_latest_member(ObjectType& object, const string_t& key, std::false_type /*in_vector*/)
+    {
+        return object.find(key);
     }
 
     /*!
@@ -2413,7 +2445,7 @@ class json_sax_dom_callback_parser : public json_sax_dom_error_state
         else if (parent.is_object())
         {
             auto& object = *parent.m_data.m_value.object;
-            const auto it = object.find(key);
+            const auto it = find_latest_member(object, key, detect_indexable_keys<typename BasicJsonType::object_t, string_t> {});
             if (it != object.end() && it->second.is_discarded())
             {
                 // a duplicate key's slot has a stashed previous value that
@@ -2643,6 +2675,50 @@ class json_sax_acceptor
         return false;
     }
 };
+
+/*!
+@brief asks a SAX handler whether it will ignore a parse error
+
+If drop() returns true, the error has been handled, as if parse_error() had been
+called and had returned false. The caller then need not build the position, the
+strings and the exception. Only the library's own handlers do that, and only the
+exact types: a handler derived from one of them may want the error.
+*/
+template<typename SAX>
+struct sax_error_filter
+{
+    static bool drop(SAX& /*sax*/) noexcept
+    {
+        return false;
+    }
+};
+
+template<typename BasicJsonType>
+struct sax_error_filter<json_sax_acceptor<BasicJsonType>>
+{
+    static bool drop(json_sax_acceptor<BasicJsonType>& /*sax*/) noexcept
+    {
+        return true;
+    }
+};
+
+/// the DOM parsers ignore errors unless exceptions are allowed
+struct sax_dom_error_filter
+{
+    static bool drop(json_sax_dom_error_state& sax) noexcept
+    {
+        return sax.drop_error();
+    }
+};
+
+template<typename BasicJsonType, typename InputAdapterType, bool Collect, typename LexerType>
+struct sax_error_filter<json_sax_dom_parser<BasicJsonType, InputAdapterType, Collect, LexerType>> : sax_dom_error_filter {};
+
+template<typename BasicJsonType, typename InputAdapterType>
+struct sax_error_filter<json_sax_dom_binary_parser<BasicJsonType, InputAdapterType>> : sax_dom_error_filter {};
+
+template<typename BasicJsonType, typename InputAdapterType>
+struct sax_error_filter<json_sax_dom_callback_parser<BasicJsonType, InputAdapterType>> : sax_dom_error_filter {};
 
 }  // namespace detail
 NLOHMANN_JSON_NAMESPACE_END
