@@ -506,6 +506,10 @@ add_custom_target(ci_cppcheck
             --include=${CMAKE_BINARY_DIR}/cppcheck_feature_tests.hpp --cppcheck-build-dir=cppcheck
             -UJSON_CATCH_USER -UJSON_TRY_USER -UJSON_ASSERT -UJSON_INTERNAL_CATCH -UJSON_THROW
             -DJSON_HAS_CPP_11 -UJSON_HAS_CPP_14 -UJSON_HAS_CPP_17 -UJSON_HAS_CPP_20 -UJSON_HAS_THREE_WAY_COMPARISON
+            # --force explores every #if branch, so without this it would parse the
+            # C++26 reflection splices in json_serde.hpp under --std=c++11 and report
+            # a syntax error. The serde layer is unreachable in a C++11 build anyway.
+            -DJSON_HAS_REFLECTION=0
     COMMENT "Check code with Cppcheck"
 )
 
@@ -825,13 +829,13 @@ add_custom_target(ci_cuda_example
 # C++ 20 modules
 ###############################################################################
 
-add_custom_target(ci_module_cpp20
+add_custom_target(ci_modules
     COMMAND ${CMAKE_COMMAND}
         -DCMAKE_BUILD_TYPE=Debug -GNinja
         -DJSON_CI=ON -DNLOHMANN_JSON_BUILD_MODULES=ON -DJSON_Install=ON
         "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
-        -S${PROJECT_SOURCE_DIR}/tests/module_cpp20 -B${PROJECT_BINARY_DIR}/ci_module_cpp20
-    COMMAND ${CMAKE_COMMAND} --build ${PROJECT_BINARY_DIR}/ci_module_cpp20
+        -S${PROJECT_SOURCE_DIR}/tests/modules -B${PROJECT_BINARY_DIR}/ci_modules
+    COMMAND ${CMAKE_COMMAND} --build ${PROJECT_BINARY_DIR}/ci_modules
     VERBATIM
 )
 
