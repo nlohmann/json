@@ -22,6 +22,7 @@
 #include <exception>
 #include <functional>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -333,7 +334,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT_WITH_NAMES(OldManyDefaults, "b",
 struct NewManyDefaults : ManyMembers {};
 NLOHMANN_JSON_TYPE(NewManyDefaults, options(defaults), (m0, "b"), (m1, ""), (m2, "ab"), (m3, "\xC3\xA4"), (m4, "a"), (m5, "abc"), (m6, "b"))
 
-// keys that are no literals (a pointer and a string) between literals
+// keys that are not literals (a pointer and a string) between literals
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 11
     constexpr const char* pointer_key = "ab";
 #else
@@ -447,6 +448,21 @@ struct UserWithDefaults
 NLOHMANN_JSON_TYPE(UserWithDefaults, options(defaults), a, b, c, (user_name, dashes ? "user-name" : "user_name"))
 // NOLINTEND(misc-use-internal-linkage)
 } // namespace run_time_key
+#endif
+
+#if !(defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 11) // these compilers accept constant keys only
+namespace run_time_name
+{
+// NOLINTBEGIN(misc-use-internal-linkage)
+static bool same = false; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+struct Pair
+{
+    int a = 1;
+    int b = 2;
+};
+NLOHMANN_JSON_TYPE(Pair, (a, same ? "y" : "x"), (b, "y"))
+// NOLINTEND(misc-use-internal-linkage)
+} // namespace run_time_name
 #endif
 
 TEST_CASE("NLOHMANN_JSON_TYPE")
@@ -705,7 +721,7 @@ TEST_CASE("NLOHMANN_JSON_TYPE reads from a value that changes")
         CHECK(x.z == "default");
     }
 
-    SECTION("a member that is no object afterwards")
+    SECTION("a member that is not an object afterwards")
     {
         WithJson x;
         x.any = json::parse(R"({"a": 1, "any": null, "y": 2, "z": "s"})");
@@ -827,6 +843,196 @@ TEST_CASE("NLOHMANN_JSON_TYPE with a key that is chosen on each call")
         CHECK(j.get<run_time_key::UserWithDefaults>().user_name == (dashes ? 20 : 10));
         CHECK(j.get<run_time_key::UserWithDefaults>().c == 3);
     }
+}
+#endif
+
+namespace json_type_macro
+{
+// NOLINTBEGIN(misc-use-internal-linkage)
+// ---- writing into ordered_json: what the names and the target can be ---------
+
+// the same name twice: the last member wins, at the position of the first
+struct TwiceNamed
+{
+    int a = 1;
+    int b = 2;
+    int c = 3;
+};
+NLOHMANN_JSON_TYPE(TwiceNamed, a, b, (c, "a"))
+
+// a name that is not a literal, which is the name of another member
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 11
+// this compiler accepts constant keys only
+constexpr const char* name_at_run_time()
+{
+    return "a";
+}
+#else
+inline std::string name_at_run_time()
+{
+    return "a";
+}
+#endif
+struct NamedAtRunTime
+{
+    int a = 1;
+    int b = 2;
+    int c = 3;
+};
+NLOHMANN_JSON_TYPE(NamedAtRunTime, a, (b, name_at_run_time()), c)
+
+// one member, which is not appended
+struct OneMember
+{
+    int a = 1;
+};
+NLOHMANN_JSON_TYPE(OneMember, a)
+
+// two members, nothing special
+struct TwoMembers
+{
+    int a = 1;
+    int b = 2;
+};
+NLOHMANN_JSON_TYPE(TwoMembers, a, b)
+
+// a base without members, and a member with the name of a member of the base
+struct NoMembers {};
+NLOHMANN_JSON_TYPE(NoMembers)
+struct FromNoMembers : NoMembers
+{
+    int a = 1;
+    int b = 2;
+};
+NLOHMANN_JSON_TYPE(FromNoMembers, options(base(NoMembers)), a, b)
+struct RepeatsBase : Base
+{
+    int a = 1;
+    int derived = 7;
+};
+NLOHMANN_JSON_TYPE(RepeatsBase, options(base(Base)), a, (derived, "base_val"))
+
+// members that are objects themselves
+struct Nested
+{
+    TwiceNamed first{};
+    std::vector<FromNoMembers> second = std::vector<FromNoMembers>(2);
+    RepeatsBase third{};
+};
+NLOHMANN_JSON_TYPE(Nested, first, second, third)
+
+// one of three members cannot be converted
+struct MayThrow
+{
+    int value = 0;
+};
+template<typename BasicJsonType>
+void to_json(BasicJsonType& j, const MayThrow& m)
+{
+    if (m.value < 0)
+    {
+        throw std::runtime_error("negative");
+    }
+    j = m.value;
+}
+struct ThreeThatMayThrow
+{
+    MayThrow a{};
+    MayThrow b{};
+    MayThrow c{};
+};
+NLOHMANN_JSON_TYPE(ThreeThatMayThrow, options(only_serialize), a, b, c)
+// NOLINTEND(misc-use-internal-linkage)
+}  // namespace json_type_macro
+
+TEST_CASE("NLOHMANN_JSON_TYPE writes into ordered_json")
+{
+    // the members of a new object are appended; anything else must look for the
+    // members that exist already
+    SECTION("names")
+    {
+        CHECK(ordered_json(OneMember()).dump() == R"({"a":1})");
+        CHECK(ordered_json(TwiceNamed()).dump() == R"({"a":3,"b":2})");
+        CHECK(ordered_json(NamedAtRunTime()).dump() == R"({"a":2,"c":3})");
+        CHECK(ordered_json(NoMembers()).dump() == json(NoMembers()).dump());
+        CHECK(ordered_json(FromNoMembers()).dump() == R"({"a":1,"b":2})");
+        CHECK(ordered_json(RepeatsBase()).dump() == R"({"base_val":7,"a":1})");
+        CHECK(ordered_json(Nested()).dump() == R"({"first":{"a":3,"b":2},"second":[{"a":1,"b":2},{"a":1,"b":2}],"third":{"base_val":7,"a":1}})");
+    }
+
+    SECTION("the value written to")
+    {
+        ordered_json j = ordered_json::object();
+        to_json(j, TwoMembers());
+        CHECK(j.dump() == R"({"a":1,"b":2})");
+
+        // members that exist are replaced, the others stay
+        j = ordered_json::parse(R"({"b":"old","z":0})");
+        to_json(j, TwoMembers());
+        CHECK(j.dump() == R"({"b":2,"z":0,"a":1})");
+        to_json(j, TwoMembers());
+        CHECK(j.dump() == R"({"b":2,"z":0,"a":1})");
+
+        // a base without members starts with an empty object
+        to_json(j, FromNoMembers());
+        CHECK(j.dump() == R"({"a":1,"b":2})");
+
+        // members can be added afterwards
+        j = TwoMembers();
+        j["c"] = 3;
+        j["a"] = 4;
+        CHECK(j.dump() == R"({"a":4,"b":2,"c":3})");
+
+#if !defined(JSON_NOEXCEPTION)
+        j = ordered_json::array();
+        CHECK_THROWS_WITH_AS(to_json(j, TwoMembers()), "[json.exception.type_error.305] cannot use operator[] with a string argument with array", ordered_json::type_error&);
+        CHECK(j == ordered_json::array());
+        j = 1;
+        CHECK_THROWS_WITH_AS(to_json(j, TwoMembers()), "[json.exception.type_error.305] cannot use operator[] with a string argument with number", ordered_json::type_error&);
+#endif
+    }
+
+#if !defined(JSON_NOEXCEPTION)
+    SECTION("a member whose conversion throws")
+    {
+        // which members exist then depends on the order in which the compiler
+        // evaluates the assignment, but they are the same as for the assignments
+        for (int position = 0; position < 3; ++position)
+        {
+            CAPTURE(position)
+            ThreeThatMayThrow t;
+            (position == 0 ? t.a : position == 1 ? t.b : t.c).value = -1; // NOLINT(readability-avoid-nested-conditional-operator)
+
+            ordered_json expected;
+            const auto assign = [&]()
+            {
+                expected["a"] = t.a;
+                expected["b"] = t.b;
+                expected["c"] = t.c;
+            };
+            CHECK_THROWS_AS(assign(), std::runtime_error&);
+            ordered_json j;
+            CHECK_THROWS_AS(to_json(j, t), std::runtime_error&);
+            CHECK(j.dump() == expected.dump());
+
+            // the value can be used and written again
+            to_json(j, ThreeThatMayThrow());
+            CHECK(j.dump() == R"({"a":0,"b":0,"c":0})");
+        }
+    }
+#endif
+}
+
+#if !(defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 11) // these compilers accept constant keys only
+TEST_CASE("NLOHMANN_JSON_TYPE with names that are equal in some calls")
+{
+    using nlohmann::ordered_json;
+    CHECK(ordered_json(run_time_name::Pair{}).dump() == R"({"x":1,"y":2})");
+    run_time_name::same = true;
+    const ordered_json j = run_time_name::Pair{};
+    run_time_name::same = false;
+    CHECK(j.size() == 1);
+    CHECK(j.dump() == R"({"y":2})");
 }
 #endif
 

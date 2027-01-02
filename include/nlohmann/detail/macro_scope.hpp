@@ -1018,9 +1018,9 @@
 // the options as a type; Options is always "(opts...)" here (see the entry dispatch)
 #define NLOHMANN_JSON_DT_OPTS(Options) NLOHMANN_JSON_DT_OPTIONS Options
 
-#define NLOHMANN_JSON_DT_TO_0(m) nlohmann_json_j[#m] = nlohmann_json_t.m;
+#define NLOHMANN_JSON_DT_TO_0(m) nlohmann_json_w[#m] = nlohmann_json_t.m;
 #define NLOHMANN_JSON_DT_TO_1(km) NLOHMANN_JSON_DT_TO_NAMED km
-#define NLOHMANN_JSON_DT_TO_NAMED(m, key) nlohmann_json_j[key] = nlohmann_json_t.m;
+#define NLOHMANN_JSON_DT_TO_NAMED(m, key) nlohmann_json_w[key] = nlohmann_json_t.m;
 #define NLOHMANN_JSON_DT_TO(x) NLOHMANN_JSON_DT_CAT(NLOHMANN_JSON_DT_TO_, NLOHMANN_JSON_DT_IS_PAREN(x))(x)
 
 // ", name" for names that are kept for later calls: null unless the key is written as a string
@@ -1115,6 +1115,9 @@
         using nlohmann_json_options = NLOHMANN_JSON_DT_OPTS(Options); \
         static_cast<void>(sizeof(::nlohmann::detail::define_type_check_options<nlohmann_json_options>)); \
         ::nlohmann::detail::define_type_to_base<typename nlohmann_json_options::opt_base>(::nlohmann::detail::define_type_has_base<nlohmann_json_options> {}, nlohmann_json_j, nlohmann_json_t); \
+        /* NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays) we don't want to depend on <array> */ \
+        static const char* const nlohmann_json_names[] = {nullptr NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_KEY, __VA_ARGS__))}; \
+        auto&& nlohmann_json_w = ::nlohmann::detail::define_type_target<Type>(::nlohmann::detail::define_type_appends<BasicJsonType, sizeof(nlohmann_json_names) / sizeof(nlohmann_json_names[0])> {}, nlohmann_json_j, nlohmann_json_names); \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_PASTE(NLOHMANN_JSON_DT_TO, __VA_ARGS__)) \
     } \
     NLOHMANN_JSON_DT_FROM_TEMPLATE(Options) Friend void from_json(const BasicJsonType& nlohmann_json_j, Type& nlohmann_json_t) \
