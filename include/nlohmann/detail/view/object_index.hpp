@@ -10,6 +10,7 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint32_t, uint64_t
+#include <cstring> // memcmp, memcpy
 
 #include <nlohmann/json.hpp>
 #include <nlohmann/detail/view/document_data.hpp>
@@ -194,34 +195,12 @@ inline void build_object_indexes(document_data& d)
     }
 }
 
-/// the key node of the first member with this key of an indexed object, or
-/// nullptr
-inline const node* find_indexed(const document_data& d, const node* obj, const char* key, std::size_t n) noexcept
+/// find_indexed() for keys of more than 16 bytes
+NLOHMANN_VIEW_NOINLINE inline const node* find_indexed_long(const document_data& d, const node* obj, const char* key, std::size_t n) noexcept
 {
     const document_data::object_index& ix = d.indexes[obj->extra - 1u];
     const std::uint32_t* const table = d.index_slots.data() + ix.start;
     std::size_t slot = conditional_static_cast<std::size_t>(key_hash(key, n)) & ix.mask;
-    const auto* const k_bytes = reinterpret_cast<const unsigned char*>(key); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-    // (the loop for longer keys comes first, as the code is laid out; it is not the more common case)
-    if (NLOHMANN_VIEW_UNLIKELY(n <= 16))
-    {
-        // (up to 16 bytes, the bytes are compared as two words, without a call)
-        for (std::size_t distance = 0; distance <= index_max_displacement; ++distance)
-        {
-            const std::uint32_t s = table[slot];
-            if (s == 0)
-            {
-                return nullptr;
-            }
-            const node* const k = obj + s;
-            if (k->len == n && same_short_bytes(reinterpret_cast<const unsigned char*>(d.str(*k)), k_bytes, n)) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-            {
-                return k;
-            }
-            slot = (slot + 1) & ix.mask;
-        }
-        return nullptr;
-    }
     for (std::size_t distance = 0; distance <= index_max_displacement; ++distance)
     {
         const std::uint32_t s = table[slot];
@@ -230,13 +209,44 @@ inline const node* find_indexed(const document_data& d, const node* obj, const c
             return nullptr;
         }
         const node* const k = obj + s;
-        if (d.key_equals(*k, key, n))
+        if (k->len == n && std::memcmp(d.str(*k), key, n) == 0)
         {
             return k;
         }
         slot = (slot + 1) & ix.mask;
     }
     return nullptr; // (no key sits further from its home slot)
+}
+
+/// the key node of the first member with this key of an indexed object, or
+/// nullptr (functions of their own, so that no other lookup saves registers for
+/// this one, and none for the call of memcmp for longer keys)
+NLOHMANN_VIEW_NOINLINE inline const node* find_indexed(const document_data& d, const node* obj, const char* key, std::size_t n) noexcept
+{
+    if (NLOHMANN_VIEW_UNLIKELY(n > 16))
+    {
+        return find_indexed_long(d, obj, key, n);
+    }
+    const document_data::object_index& ix = d.indexes[obj->extra - 1u];
+    const std::uint32_t* const table = d.index_slots.data() + ix.start;
+    std::size_t slot = conditional_static_cast<std::size_t>(key_hash(key, n)) & ix.mask;
+    const auto* const k_bytes = reinterpret_cast<const unsigned char*>(key); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    // (up to 16 bytes, the bytes are compared as two words, without a call)
+    for (std::size_t distance = 0; distance <= index_max_displacement; ++distance)
+    {
+        const std::uint32_t s = table[slot];
+        if (s == 0)
+        {
+            return nullptr;
+        }
+        const node* const k = obj + s;
+        if (k->len == n && same_short_bytes(reinterpret_cast<const unsigned char*>(d.str(*k)), k_bytes, n)) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        {
+            return k;
+        }
+        slot = (slot + 1) & ix.mask;
+    }
+    return nullptr;
 }
 
 }  // namespace view

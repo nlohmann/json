@@ -502,8 +502,18 @@ class editor
             r.scalar = copy_scalar(*v.m_doc, *v.m_node);
             return r;
         }
-        r.region = alloc_nodes(m_doc, count_nodes<M == view_mode::editable>(*v.m_doc, v.m_node));
-        fill_nodes<M == view_mode::editable>(*v.m_doc, v.m_node, r.region);
+        if (v.m_doc->edits == nullptr)
+        {
+            // (all nodes of the subtree follow its root)
+            r.region = alloc_nodes(m_doc, v.m_node->next);
+            copy_block(*v.m_doc, v.m_node, r.region);
+        }
+        else
+        {
+            // (only an editable document has edits)
+            r.region = alloc_nodes(m_doc, count_nodes(*v.m_doc, v.m_node));
+            fill_nodes(*v.m_doc, v.m_node, r.region);
+        }
         edit_state_of(m_doc).regions.emplace(r.region, nullptr);
         return r;
     }
@@ -618,24 +628,45 @@ class editor
     /// writes it), or nan, inf, -inf, in the edit arena
     node float_node(number_float_t x)
     {
-        string_t text;
         if (std::isnan(x))
         {
-            text = "nan";
+            return float_token_node("nan");
         }
-        else if (std::isinf(x))
+        if (std::isinf(x))
         {
-            text = x > 0 ? "inf" : "-inf";
+            return x > 0 ? float_token_node("inf") : float_token_node("-inf");
         }
-        else
-        {
-            text = BasicJsonType(x).dump();
-        }
+        return finite_float_node(x, std::integral_constant<bool, has_native_float_format<number_float_t>::value> {});
+    }
+
+    /// (float and double) as serializer::dump_float() writes it, without a basic_json value and a string
+    node finite_float_node(number_float_t x, std::true_type /*has_native_float_format*/)
+    {
+        std::array<char, 64> buf{};
+        const char* const end = ::nlohmann::detail::to_chars(buf.data(), buf.data() + buf.size(), x);
+        return float_token_node(buf.data(), static_cast<std::size_t>(end - buf.data()));
+    }
+
+    node finite_float_node(number_float_t x, std::false_type /*has_native_float_format*/)
+    {
+        const string_t text = BasicJsonType(x).dump();
+        return float_token_node(text.data(), text.size());
+    }
+
+    /// a string literal, without its terminating null
+    template<std::size_t N>
+    node float_token_node(const char (&text)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    {
+        return float_token_node(text, N - 1);
+    }
+
+    node float_token_node(const char* text, std::size_t len)
+    {
         node n = plain_node(node_kind::number_float);
         n.flags = static_cast<std::uint8_t>(n.flags | node_flags::edited);
         n.extra = 0xFFFFu; // (the digit layout is not recorded)
-        n.off = append_text(m_doc, text.data(), text.size());
-        n.len = static_cast<std::uint32_t>(text.size());
+        n.off = append_text(m_doc, text, len);
+        n.len = static_cast<std::uint32_t>(len);
         return n;
     }
 
@@ -731,11 +762,29 @@ class editor
     // The subtrees are walked with an explicit stack (as materialize() does):
     // the nesting depth is limited by memory only, not by the call stack.
 
+    /// copy a subtree of a document without edits, whose nodes are one block in document order
+    void copy_block(const document_data& d, const node* n, node* out)
+    {
+        for (const node* const end = n + n->next; n != end; ++n, ++out)
+        {
+            if (is_container(*n))
+            {
+                // (off and extra belong to the other document)
+                *out = plain_node(n->kind);
+                out->len = n->len;
+                out->next = n->next;
+            }
+            else
+            {
+                *out = copy_scalar(d, *n); // (or a key)
+            }
+        }
+    }
+
     /// number of nodes of a subtree (containers, keys, scalars)
-    template<bool E>
     static std::size_t count_nodes(const document_data& d, const node* n)
     {
-        using walk = navigation<E>;
+        using walk = navigation<true>;
         struct frame
         {
             const node* pos; ///< next element, or key of the next member
@@ -779,10 +828,9 @@ class editor
 
     /// copy a subtree (of any document) as a contiguous sequence of
     /// count_nodes() nodes
-    template<bool E>
     void fill_nodes(const document_data& d, const node* n, node* out)
     {
-        using walk = navigation<E>;
+        using walk = navigation<true>;
         struct frame
         {
             const node* pos; ///< next element, or key of the next member
@@ -848,6 +896,8 @@ class editor
             ++r;
             if (n->is_structured())
             {
+                // false positive: cbegin() and cend() return initialized iterators
+                // @infer-ignore PULSE_UNINITIALIZED_VALUE
                 open.push_back(frame{n->cbegin(), n->cend(), n->is_object()});
             }
             for (;;)
@@ -889,6 +939,8 @@ class editor
                 node* const self = out++;
                 *self = plain_node(static_cast<node_kind>(n->type()));
                 self->len = static_cast<std::uint32_t>(n->size());
+                // false positive: cbegin() and cend() return initialized iterators
+                // @infer-ignore PULSE_UNINITIALIZED_VALUE
                 open.push_back(frame{n->cbegin(), n->cend(), n->is_object(), self});
             }
             else

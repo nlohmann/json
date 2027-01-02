@@ -289,7 +289,7 @@ struct document_data
     }
 
     /// whether the string of node k (a key) is the n bytes at key
-    bool key_equals(const node& k, const char* key, std::size_t n) const noexcept
+    NLOHMANN_VIEW_ALWAYS_INLINE bool key_equals(const node& k, const char* key, std::size_t n) const noexcept
     {
         return k.len == n && (n == 0 || std::memcmp(str(k), key, n) == 0);
     }
