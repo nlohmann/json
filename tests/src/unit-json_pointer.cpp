@@ -729,6 +729,35 @@ TEST_CASE("JSON pointers")
         CHECK(json({{"/a/1", 2}, {"/a/0", 1}}).unflatten() == json({{"a", {1, 2}}}));
         CHECK(json({{"/a/1", 2}, {"/a/x", 1}}).unflatten() == json({{"a", {{"1", 2}, {"x", 1}}}}));
 
+        // an array index must not ask for more elements than the flattened
+        // object can describe: the positions before it are filled with null,
+        // so one short key would otherwise allocate without bound; the second
+        // case checks the index where the array is created for a key, which
+        // needs an object type that keeps the insertion order
+#if JSON_DIAGNOSTICS
+        CHECK_THROWS_WITH_AS(json({{"/a/0", 1}, {"/a/1000", 2}}).unflatten(),
+        "[json.exception.out_of_range.401] (/a) array index 1000 is out of range", json::out_of_range&);
+        CHECK_THROWS_WITH_AS(nlohmann::ordered_json({{"/a/1000", 1}, {"/a/0", 2}}).unflatten(),
+        "[json.exception.out_of_range.401] (/a) array index 1000 is out of range", nlohmann::ordered_json::out_of_range&);
+#else
+        CHECK_THROWS_WITH_AS(json({{"/a/0", 1}, {"/a/1000", 2}}).unflatten(),
+        "[json.exception.out_of_range.401] array index 1000 is out of range", json::out_of_range&);
+        CHECK_THROWS_WITH_AS(nlohmann::ordered_json({{"/a/1000", 1}, {"/a/0", 2}}).unflatten(),
+        "[json.exception.out_of_range.401] array index 1000 is out of range", nlohmann::ordered_json::out_of_range&);
+#endif
+        // an index of 10 or more digits does not take the fast path
+        CHECK_THROWS_WITH_AS(json({{"/0", 1}, {"/1234567890", 2}}).unflatten(),
+        "[json.exception.out_of_range.401] array index 1234567890 is out of range", json::out_of_range&);
+
+        // an array that flatten() wrote is restored whatever order its keys
+        // are iterated in
+        json j_wide = json::array();
+        for (int i = 0; i < 2000; ++i)
+        {
+            j_wide.push_back(i);
+        }
+        CHECK(j_wide.flatten().unflatten() == j_wide);
+
         // roundtrip for primitive values
         json j_null;
         CHECK(j_null.flatten().unflatten() == j_null);

@@ -36,6 +36,9 @@ The function can throw the following exceptions:
   followed by `0` or `1`; example: `"escape character '~' must be followed with '0' or '1'"`
 - Throws [`parse_error.109`](../../home/exceptions.md#jsonexceptionparse_error109) if an array index in a key is not a
   number; example: `"array index 'one' is not a number"`
+- Throws [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) if an array index in a key needs
+  more elements than the object has bytes of keys, which a value flattened by [`flatten()`](flatten.md) never does;
+  example: `"array index 1000 is out of range"`
 - Throws [`out_of_range.404`](../../home/exceptions.md#jsonexceptionout_of_range404) if a level becomes an array
   (because one of its keys is `0`) and another key at that level is empty (as in `/a/`), is `-`, or begins with a digit
   but is not a valid array index (such as `1a`); examples: `"unresolved reference token '-'"`,
@@ -49,6 +52,11 @@ Linear in the size of the JSON value.
 
 Empty objects and arrays are flattened by [`flatten()`](flatten.md) to `#!json null` values and cannot be unflattened to
 their original type.
+
+An array index fills the positions before it with `#!json null`, as [`operator[]`](operator%5B%5D.md) does:
+`#!json {"/0": 1, "/2": 3}` is restored as `#!json [1, null, 3]`. Together, the arrays of the result receive no more
+elements than the object has bytes of keys, so a key such as `#!json "/a/4294967295"` is rejected instead of allocating
+64 GiB. `flatten()` writes a reference token for every element, so no value it flattened reaches that limit.
 
 A flattened array and a flattened object whose keys are array indices are indistinguishable, because both are
 described by the same JSON pointers. A value is therefore restored as an array if and only if one of its keys is the
@@ -91,6 +99,8 @@ Apart from these three cases, for a JSON value `j`, the following is always true
 - Throws [`parse_error.109`](../../home/exceptions.md#jsonexceptionparse_error109) instead of
   [`out_of_range.404`](../../home/exceptions.md#jsonexceptionout_of_range404) for a one-character array index that is
   not a digit (e.g., `/x`) in version 3.13.0, as it already did for longer ones.
+- Throws [`out_of_range.401`](../../home/exceptions.md#jsonexceptionout_of_range401) for an array index that needs more
+  elements than the object has bytes of keys in version 3.13.0; before, such a key allocated without bound.
 - Throws [`type_error.313`](../../home/exceptions.md#jsonexceptiontype_error313) for a key that is a prefix of an
   earlier key in version 3.13.0; before, an object type that keeps the insertion order (such as
   [`ordered_json`](../ordered_json.md)) silently replaced the nested value.

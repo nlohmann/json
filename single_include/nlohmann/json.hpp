@@ -30499,11 +30499,48 @@ class json_pointer
     }
 
     /*!
+    @brief the element at @a index of the array @a value, for unflatten()
+
+    basic_json::operator[] fills the positions before @a index with null, so a
+    single key decides how much the array holds. @a budget is the number of
+    elements the arrays of the result may still receive together: flatten()
+    writes a reference token for every element, so a flattened object has at
+    least one byte of key per element of the value it describes, and an index
+    that needs more than that cannot come from one. Without the budget, the
+    key "/a/4294967295" asks for 64 GiB.
+
+    @param[in,out] value   the array
+    @param[in] index       the index the key holds
+    @param[in,out] budget  the elements the arrays may still receive
+
+    @throw out_of_range.401 if @a index needs more elements than @a budget
+    */
+    template<typename BasicJsonType>
+    static BasicJsonType& unflatten_element(BasicJsonType& value, const typename BasicJsonType::size_type index, std::size_t& budget)
+    {
+        const auto size = static_cast<std::size_t>(value.m_data.m_value.array->size());
+        if (static_cast<std::size_t>(index) >= size)
+        {
+            // the positions size..index are added, index included
+            const std::size_t added = static_cast<std::size_t>(index) - size;
+            if (JSON_HEDLEY_UNLIKELY(added >= budget))
+            {
+                JSON_THROW(detail::out_of_range::create(detail::exception_id::array_index_out_of_range, detail::concat(
+                        "array index ", std::to_string(index), " is out of range"), &value));
+            }
+            budget -= added + 1;
+        }
+        return value.operator[](index);
+    }
+
+    /*!
     @param[in] value  flattened JSON
 
     @return unflattened JSON
 
     @throw parse_error.109 if array index is not a number
+    @throw out_of_range.401 if an array index needs more elements than the
+           flattened object can describe
     @throw type_error.314  if value is not an object
     @throw type_error.315  if object values are not primitive
     @throw type_error.313  if value cannot be unflattened
@@ -30525,10 +30562,14 @@ class json_pointer
         array_prefix_set arrays;
         arrays.reseed(&arrays);
         const string_t* previous_key = nullptr;
+        // the elements the arrays of the result may receive together (see
+        // unflatten_element)
+        std::size_t budget = 0;
         for (const auto& element : *value.m_data.m_value.object)
         {
             scan_key(element.first, previous_key, arrays);
             previous_key = &element.first;
+            budget += element.first.size();
         }
 
         // values[i] is the value after the first i reference tokens of the
@@ -30596,7 +30637,7 @@ class json_pointer
                 }
                 if (plain_index)
                 {
-                    current = &current->operator[](static_cast<typename BasicJsonType::size_type>(index));
+                    current = &unflatten_element(*current, static_cast<typename BasicJsonType::size_type>(index), budget);
                     values.push_back(current);
                     ends.push_back(end);
                     pos = end;
@@ -30621,7 +30662,7 @@ class json_pointer
                             // value is an array
                             *current = BasicJsonType(detail::value_t::array);
                             reserve_elements(*current->m_data.m_value.array, 2, detail::priority_tag<1> {});
-                            current = &current->operator[](array_index<BasicJsonType>(token));
+                            current = &unflatten_element(*current, array_index<BasicJsonType>(token), budget);
                         }
                         else
                         {
@@ -30641,7 +30682,7 @@ class json_pointer
                     case detail::value_t::array:
                     {
                         // create an entry in the array
-                        current = &current->operator[](array_index<BasicJsonType>(token));
+                        current = &unflatten_element(*current, array_index<BasicJsonType>(token), budget);
                         break; // LCOV_EXCL_LINE (needs an array index with 10 or more digits: more than 1e9 elements)
                     }
 
