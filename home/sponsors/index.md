@@ -4,7 +4,6 @@ You can sponsor this library at [GitHub Sponsors](https://github.com/sponsors/nl
 
 ## Priority Sponsors
 
-- [Mercedes-Benz](https://github.com/mercedes-benz)
 - [FastNetMon](https://github.com/FastNetMon)
 
 ## Named Sponsors
