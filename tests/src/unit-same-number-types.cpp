@@ -8,6 +8,11 @@
 
 #include "doctest_compatibility.h"
 
+// skip tests if JSON_DisableEnumSerialization=ON (#4384)
+#if defined(JSON_DISABLE_ENUM_SERIALIZATION) && (JSON_DISABLE_ENUM_SERIALIZATION == 1)
+    #define SKIP_TESTS_FOR_ENUM_SERIALIZATION
+#endif
+
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
@@ -27,6 +32,12 @@ using same_types_json = nlohmann::json::with_integers_t<IntegerType, IntegerType
 
 using json64 = same_types_json<std::int64_t>;
 using json32 = same_types_json<std::int32_t>;
+
+#ifndef SKIP_TESTS_FOR_ENUM_SERIALIZATION
+enum class unsigned_enum : std::uint8_t { large = 200 };
+enum class bool_enum : bool { no, yes };
+enum class signed_enum : std::int8_t { negative = -5 };
+#endif
 
 } // namespace
 
@@ -95,6 +106,37 @@ TEST_CASE_TEMPLATE("same type for number_integer_t and number_unsigned_t", Json,
         const Json j4 = true;
         CHECK(j4.is_boolean());
     }
+
+#ifndef SKIP_TESTS_FOR_ENUM_SERIALIZATION
+    SECTION("construction from enums")
+    {
+        // an enum with an unsigned underlying type
+        const Json j1 = unsigned_enum::large;
+        CHECK(j1.is_number_integer());
+        CHECK(!j1.is_number_unsigned());
+        CHECK(j1.type() == nlohmann::detail::value_t::number_integer);
+        CHECK(j1 == 200);
+        CHECK(std::hash<Json> {}(j1) == std::hash<Json> {}(Json(200)));
+        CHECK(j1.dump() == "200");
+        REQUIRE(j1.template get_ptr<const integer_t*>() != nullptr);
+        CHECK(*j1.template get_ptr<const integer_t*>() == 200);
+        CHECK(j1.template get<integer_t>() == 200);
+        CHECK(j1.template get<unsigned>() == 200u);
+        CHECK(j1.template get<unsigned_enum>() == unsigned_enum::large);
+
+        // bool is an unsigned type as well
+        const Json j2 = bool_enum::yes;
+        CHECK(j2.is_number_integer());
+        CHECK(!j2.is_number_unsigned());
+        CHECK(j2.template get<bool_enum>() == bool_enum::yes);
+
+        // an enum with a signed underlying type
+        const Json j3 = signed_enum::negative;
+        CHECK(j3.is_number_integer());
+        CHECK(!j3.is_number_unsigned());
+        CHECK(j3.template get<signed_enum>() == signed_enum::negative);
+    }
+#endif
 
     SECTION("value_t::number_unsigned creates a number_integer")
     {

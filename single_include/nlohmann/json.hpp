@@ -8103,7 +8103,8 @@ struct external_constructor<value_t::number_unsigned>
     template<typename BasicJsonType>
     static void construct(BasicJsonType& j, typename BasicJsonType::number_unsigned_t val) noexcept
     {
-        j.replace_value(value_t::number_unsigned, val);
+        // number_integer if number_unsigned_t is number_integer_t (#2573)
+        j.replace_value(BasicJsonType::stored_kind(value_t::number_unsigned), val);
     }
 };
 
