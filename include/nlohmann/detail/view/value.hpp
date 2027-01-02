@@ -8,12 +8,15 @@
 
 #pragma once
 
+#include <array> // array
 #include <cstddef> // nullptr_t, size_t
 #include <cstdint> // int64_t
 #include <map> // map
 #include <string> // basic_string
-#include <type_traits> // decay, enable_if, is_arithmetic, is_constructible, is_integral, is_same
+#include <tuple> // tuple
+#include <type_traits> // decay, enable_if, false_type, is_arithmetic, is_constructible, is_integral, is_pointer, is_same, true_type
 #include <unordered_map> // unordered_map
+#include <utility> // declval, pair
 #include <vector> // vector
 
 #include <nlohmann/json.hpp>
@@ -170,6 +173,42 @@ struct is_direct_value<std::map<K, View, C, A>, BasicJsonType, View> : is_string
 
 template<typename K, typename H, typename E, typename A, typename BasicJsonType, typename View>
 struct is_direct_value<std::unordered_map<K, View, H, E, A>, BasicJsonType, View> : is_string_key<K> {};
+
+template<typename BasicJsonType, typename T>
+using get_ptr_t = decltype(std::declval<BasicJsonType&>().template get_ptr<T>());
+
+/// whether T is a pointer that View::get<T>() must not return: a pointer to a
+/// value stored in a BasicJsonType (see BasicJsonType::get_ptr()) would point
+/// into the temporary made by materialize(). Other pointers are up to the
+/// from_json() of their serializer.
+template<typename T, typename BasicJsonType, typename View>
+struct is_dangling_pointer : conjunction<std::is_pointer<T>,
+    is_detected<get_ptr_t, BasicJsonType, T>,
+    negation<has_view_from_json<typename BasicJsonType::template json_serializer<T, void>, View, T>>> {};
+
+template<typename T>
+struct is_tuple_or_array : std::false_type {};
+
+template<typename... Args>
+struct is_tuple_or_array<std::tuple<Args...>> : std::true_type {};
+
+template<typename A1, typename A2>
+struct is_tuple_or_array<std::pair<A1, A2>> : std::true_type {};
+
+template<typename T, std::size_t N>
+struct is_tuple_or_array<std::array<T, N>> : std::true_type {};
+
+template<typename Serializer, typename View>
+using serializer_make_from_json_t = decltype(Serializer::from_json(std::declval<const View&>()));
+
+/// whether T is a tuple, a pair, or an array without a default constructor
+/// that its serializer makes from a view. These must be read element by
+/// element: read from the temporary made by materialize(), an element that
+/// does not own its value (a string_view_t, say) would dangle.
+template<typename T, typename BasicJsonType, typename View>
+struct is_made_from_view : conjunction<is_tuple_or_array<T>,
+    negation<is_default_constructible<T>>,
+    is_detected_exact<T, serializer_make_from_json_t, typename BasicJsonType::template json_serializer<T, void>, View>> {};
 
 }  // namespace view
 }  // namespace detail

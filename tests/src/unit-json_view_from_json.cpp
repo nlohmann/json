@@ -742,5 +742,159 @@ TEST_CASE_TEMPLATE("issue #6212 - nonassignable values use the documented emplac
 }
 
 
+namespace view_from_json
+{
+struct pointee
+{
+    int value;
+};
+
+// neither default constructible nor readable from a view
+class no_default
+{
+  public:
+    explicit no_default(std::string s) : m_text(std::move(s)) {}
+    const std::string& text() const
+    {
+        return m_text;
+    }
+
+  private:
+    std::string m_text;
+};
+
+template<typename View, typename T>
+using get_t = decltype(std::declval<const View&>().template get<T>());
+
+template<typename View, typename T>
+struct can_get : nlohmann::detail::is_detected<get_t, View, T> {};
+}  // namespace view_from_json
+
+NLOHMANN_JSON_NAMESPACE_BEGIN
+template<>
+struct adl_serializer<view_from_json::no_default>
+{
+    static view_from_json::no_default from_json(const json& j)
+    {
+        return view_from_json::no_default(j.get<std::string>());
+    }
+};
+
+template<>
+struct adl_serializer<view_from_json::pointee*>
+{
+    static void from_json(const json& j, view_from_json::pointee*& p)
+    {
+        static view_from_json::pointee instance{0};
+        instance.value = j.get<int>();
+        p = &instance;
+    }
+};
+NLOHMANN_JSON_NAMESPACE_END
+
+TEST_CASE("json_view from_json: no pointers to stored values")
+{
+    using view_from_json::can_get;
+
+    SECTION("pointers into the materialized value are rejected")
+    {
+        // MSVC 2015 detects deleted overloads as callable (see unit-json_view.cpp);
+        // calling them still fails to compile
+#if !(defined(_MSC_VER) && _MSC_VER < 1910)
+        static_assert(!can_get<json_view, const json::string_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, json::string_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::string_t* const>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::object_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::array_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::boolean_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::number_integer_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::number_unsigned_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::number_float_t*>::value, "would dangle");
+        static_assert(!can_get<json_view, const json::binary_t*>::value, "would dangle");
+        static_assert(!can_get<nlohmann::json_editable_view, const json::string_t*>::value, "editable views as well");
+        static_assert(!can_get<nlohmann::ordered_json_view, const nlohmann::ordered_json::object_t*>::value, "views of ordered_json as well");
+#endif
+
+        static_assert(can_get<json, const json::string_t*>::value, "a json value can be pointed to");
+        static_assert(can_get<json_view, json::string_t>::value, "values are not affected");
+        static_assert(can_get<json_view, json_view::string_view_t>::value, "values are not affected");
+        static_assert(can_get<json_view, const int>::value, "values are not affected");
+    }
+
+    SECTION("a pointer with its own serializer is converted")
+    {
+        const auto document = json_document::parse("42");
+        CHECK(document.root().get<view_from_json::pointee*>()->value == 42);
+    }
+}
+
+TEST_CASE("json_view from_json: tuples, pairs, and arrays without a default constructor")
+{
+    using string_view_t = json_view::string_view_t;
+    using view_from_json::no_default;
+
+    // longer than the small-string buffer, so a string_view_t into a temporary
+    // value would point to freed memory
+    const std::string text = R"(["a string that is longer than the small-string buffer","an escaped\nstring that is longer than the small-string buffer"])";
+    const auto document = json_document::parse(text);
+    const auto root = document.root();
+
+    // a string_view_t points into the document, not into a temporary value
+    SECTION("std::tuple")
+    {
+        const auto result = root.get<std::tuple<string_view_t, no_default>>();
+        CHECK(std::get<0>(result).data() == root[0].get_string().data());
+        CHECK(std::get<1>(result).text() == root[1].get<std::string>());
+    }
+
+    SECTION("std::pair")
+    {
+        const auto result = root.get<std::pair<no_default, string_view_t>>();
+        CHECK(result.first.text() == root[0].get<std::string>());
+        CHECK(result.second.data() == root[1].get_string().data());
+    }
+
+    SECTION("std::array")
+    {
+        const auto result = root.get<std::array<no_default, 2>>();
+        CHECK(result[0].text() == root[0].get<std::string>());
+        CHECK(result[1].text() == root[1].get<std::string>());
+    }
+
+    SECTION("nested")
+    {
+        const std::string nested_text = "[" + text + "," + text + "]";
+        const auto nested_document = json_document::parse(nested_text);
+        const auto nested = nested_document.root();
+
+        const auto result = nested.get<std::pair<std::pair<string_view_t, no_default>, std::tuple<no_default, string_view_t>>>();
+        CHECK(result.first.first.data() == nested[0][0].get_string().data());
+        CHECK(std::get<1>(result.second).data() == nested[1][1].get_string().data());
+
+        const auto elements = nested.get<std::vector<std::pair<string_view_t, no_default>>>();
+        REQUIRE(elements.size() == 2);
+        CHECK(elements[1].first.data() == nested[1][0].get_string().data());
+    }
+
+    SECTION("get_to() assigns through references")
+    {
+        std::string first;
+        std::string second;
+        auto references = std::tie(first, second);
+        root.get_to(references);
+        CHECK(first == root[0].get<std::string>());
+        CHECK(second == root[1].get<std::string>());
+    }
+
+    SECTION("errors")
+    {
+        using result_type = std::pair<string_view_t, no_default>;
+        const auto number = json_document::parse("1");
+        const auto too_short = json_document::parse("[\"a\"]");
+        CHECK_THROWS_AS(number.root().get<result_type>(), json::type_error&);
+        CHECK_THROWS_AS(too_short.root().get<result_type>(), json::out_of_range&);
+    }
+}
+
 DOCTEST_CLANG_SUPPRESS_WARNING_POP
 DOCTEST_GCC_SUPPRESS_WARNING_POP

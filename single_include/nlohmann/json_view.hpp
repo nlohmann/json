@@ -10683,12 +10683,15 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 
+#include <array> // array
 #include <cstddef> // nullptr_t, size_t
 #include <cstdint> // int64_t
 #include <map> // map
 #include <string> // basic_string
-#include <type_traits> // decay, enable_if, is_arithmetic, is_constructible, is_integral, is_same
+#include <tuple> // tuple
+#include <type_traits> // decay, enable_if, false_type, is_arithmetic, is_constructible, is_integral, is_pointer, is_same, true_type
 #include <unordered_map> // unordered_map
+#include <utility> // declval, pair
 #include <vector> // vector
 
 // #include <nlohmann/json.hpp>
@@ -10850,6 +10853,42 @@ struct is_direct_value<std::map<K, View, C, A>, BasicJsonType, View> : is_string
 
 template<typename K, typename H, typename E, typename A, typename BasicJsonType, typename View>
 struct is_direct_value<std::unordered_map<K, View, H, E, A>, BasicJsonType, View> : is_string_key<K> {};
+
+template<typename BasicJsonType, typename T>
+using get_ptr_t = decltype(std::declval<BasicJsonType&>().template get_ptr<T>());
+
+/// whether T is a pointer that View::get<T>() must not return: a pointer to a
+/// value stored in a BasicJsonType (see BasicJsonType::get_ptr()) would point
+/// into the temporary made by materialize(). Other pointers are up to the
+/// from_json() of their serializer.
+template<typename T, typename BasicJsonType, typename View>
+struct is_dangling_pointer : conjunction<std::is_pointer<T>,
+    is_detected<get_ptr_t, BasicJsonType, T>,
+    negation<has_view_from_json<typename BasicJsonType::template json_serializer<T, void>, View, T>>> {};
+
+template<typename T>
+struct is_tuple_or_array : std::false_type {};
+
+template<typename... Args>
+struct is_tuple_or_array<std::tuple<Args...>> : std::true_type {};
+
+template<typename A1, typename A2>
+struct is_tuple_or_array<std::pair<A1, A2>> : std::true_type {};
+
+template<typename T, std::size_t N>
+struct is_tuple_or_array<std::array<T, N>> : std::true_type {};
+
+template<typename Serializer, typename View>
+using serializer_make_from_json_t = decltype(Serializer::from_json(std::declval<const View&>()));
+
+/// whether T is a tuple, a pair, or an array without a default constructor
+/// that its serializer makes from a view. These must be read element by
+/// element: read from the temporary made by materialize(), an element that
+/// does not own its value (a string_view_t, say) would dangle.
+template<typename T, typename BasicJsonType, typename View>
+struct is_made_from_view : conjunction<is_tuple_or_array<T>,
+    negation<is_default_constructible<T>>,
+    is_detected_exact<T, serializer_make_from_json_t, typename BasicJsonType::template json_serializer<T, void>, View>> {};
 
 }  // namespace view
 }  // namespace detail
@@ -11355,11 +11394,16 @@ class basic_json_view
     /// from_json() accepts views (those of the NLOHMANN_DEFINE_TYPE_* and
     /// NLOHMANN_JSON_SERIALIZE_ENUM macros, say) read the view; other types
     /// go through materialize().get<T>()
-    template<typename T>
+    template<typename T, detail::enable_if_t<detail::negation<detail::view::is_dangling_pointer<typename std::remove_cv<T>::type, BasicJsonType, basic_json_view>>::value, int> = 0>
     NLOHMANN_VIEW_ALWAYS_INLINE typename std::remove_cv<T>::type get() const
     {
         return get_impl(detail::view::value_tag<typename std::remove_cv<T>::type> {}, detail::priority_tag<2> {});
     }
+
+    /// a view has no stored value to point to: use get_string() for a string
+    /// without a copy, or materialize() and keep the value
+    template<typename T, detail::enable_if_t<detail::view::is_dangling_pointer<typename std::remove_cv<T>::type, BasicJsonType, basic_json_view>::value, int> = 0>
+    typename std::remove_cv<T>::type get() const = delete;
 
     /// as BasicJsonType::get_to(): the types get<T>() converts directly are
     /// assigned, all others are passed to from_json with v as it is (with
@@ -11733,12 +11777,19 @@ class basic_json_view
                         ? 2 : static_cast<int>(reads_view<T>::value) >;
 
     /// types whose from_json() reads views, without materialize()
-    template<typename T, detail::enable_if_t<detail::conjunction<reads_view<T>, std::is_default_constructible<T>>::value, int> = 0>
+    template<typename T, detail::enable_if_t<detail::conjunction<reads_view<T>, detail::is_default_constructible<T>>::value, int> = 0>
     T get_impl(detail::view::value_tag<T> /*unused*/, detail::priority_tag<1> /*unused*/) const
     {
         auto v = T();
         BasicJsonType::template json_serializer<T, void>::from_json(*this, v);
         return v;
+    }
+
+    /// tuples, pairs, and arrays without a default constructor
+    template<typename T, detail::enable_if_t<detail::view::is_made_from_view<T, BasicJsonType, basic_json_view>::value, int> = 0>
+    T get_impl(detail::view::value_tag<T> /*unused*/, detail::priority_tag<1> /*unused*/) const
+    {
+        return BasicJsonType::template json_serializer<T, void>::from_json(*this);
     }
 
     /// everything else through the BasicJsonType value (from_json included)
