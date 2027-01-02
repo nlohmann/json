@@ -1128,6 +1128,8 @@
         const ::nlohmann::detail::define_type_reader<BasicJsonType, Type, (sizeof(nlohmann_json_names) / sizeof(nlohmann_json_names[0])) - 1> nlohmann_json_r(nlohmann_json_j, nlohmann_json_names + 1); \
         std::size_t nlohmann_json_i = 0; \
         NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_DT_FROM_ALL(NLOHMANN_JSON_DT_FROM_SEL(Options), __VA_ARGS__)) \
+        /* the value of the last increment is not used otherwise */ \
+        static_cast<void>(nlohmann_json_i); \
     }
 
 // no members: today's *_EMPTY forms (an empty object, or the base alone; a no-op
