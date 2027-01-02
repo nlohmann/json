@@ -19,7 +19,8 @@ array data, it performs the following steps:
 - assert(s1 == s2)
 - for ignore_comments = false and true: assert(parse(data) and accept(data)
   give the same result for a stream, a non-contiguous iterator range, and a
-  FILE* as for the pointer range)
+  FILE* as for the pointer range); ignore_trailing_commas is set for inputs of
+  odd length, which covers both values without doubling the time per input
 
 The pointer range takes the bulk fast paths, the other input adapters read byte
 by byte; see check_input_adapters().
@@ -36,22 +37,24 @@ namespace
 struct parse_json
 {
     bool ignore_comments;
+    bool ignore_trailing_commas;
 
     template<typename... Args>
     json operator()(Args&& ... args) const
     {
-        return json::parse(std::forward<Args>(args)..., nullptr, true, ignore_comments);
+        return json::parse(std::forward<Args>(args)..., nullptr, true, ignore_comments, ignore_trailing_commas);
     }
 };
 
 struct accept_json
 {
     bool ignore_comments;
+    bool ignore_trailing_commas;
 
     template<typename... Args>
     bool operator()(Args&& ... args) const
     {
-        return json::accept(std::forward<Args>(args)..., ignore_comments);
+        return json::accept(std::forward<Args>(args)..., ignore_comments, ignore_trailing_commas);
     }
 };
 } // namespace
@@ -109,13 +112,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     }
 
     // step 3: the other input adapters must read the data alike
+    const bool ignore_trailing_commas = size % 2 != 0;
     for (const bool ignore_comments :
             {
                 false, true
             })
     {
-        check_input_adapters(data, size, parse_json{ignore_comments});
-        check_input_adapters(data, size, accept_json{ignore_comments});
+        check_input_adapters(data, size, parse_json{ignore_comments, ignore_trailing_commas});
+        check_input_adapters(data, size, accept_json{ignore_comments, ignore_trailing_commas});
     }
 
     // return 0 - non-zero return values are reserved for future use
