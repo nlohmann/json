@@ -78,7 +78,7 @@ class builder
         : m_doc(d)
         , m_begin(reinterpret_cast<const unsigned char*>(src))
         , m_end(m_begin + size)
-        , m_shallow()
+        , m_shallow() // NOLINT(readability-redundant-member-init)
     {}
 
     /// returns false and fills `failure` on error
@@ -101,23 +101,16 @@ class builder
     }
 
   private:
-    struct frame
-    {
-        std::uint32_t idx;
-        std::uint32_t count;
-        bool is_object;
-    };
-
     document_data& m_doc;
     const unsigned char* const m_begin;
     const unsigned char* const m_end;
     parse_failure m_failure{};
 
-    // the open array/object is in the cursor; enclosing ones on a stack that is
-    // inline for the first 64 levels, filled as containers open (zeroing them
-    // costs up to 30 % on small documents)
-    uninitialized_array<frame, 64> m_shallow;
-    std::vector<frame> m_deep{};
+    // the open array/object is in the cursor. The enclosing ones are linked through their nodes (see cursor::open());
+    // accept(), which writes no nodes, keeps a flag for each (is it an object?) on a stack that is inline for the
+    // first 64 levels, filled as containers open (zeroing them costs up to 30 % on small documents)
+    uninitialized_array<bool, 64> m_shallow;
+    std::vector<unsigned char> m_deep{}; // NOLINT(readability-redundant-member-init) (not std::vector<bool>: one byte per flag)
 
     /// remember an object to index after parsing (out of line, so that the
     /// parse loop only has a call for it)
@@ -689,8 +682,8 @@ run_found:
         node* out = nullptr;
         node* cap = nullptr;
 
-        // the open array/object
-        std::uint32_t cur_idx = 0;
+        // the open array/object (before the first one: the first node; accept(): null)
+        node* cur_node = nullptr;
         std::uint32_t cur_count = 0;
         bool cur_is_object = false;
         std::size_t depth = 0;
@@ -704,6 +697,7 @@ run_found:
                 base = cold.m_doc.nodes;
                 out = base;
                 cap = base + cold.m_doc.node_capacity;
+                cur_node = base;
             }
 
             if (e - p >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF)
@@ -890,7 +884,7 @@ close_object:
             {
                 if (enabled(Store))
                 {
-                    cold.note_large_object(cur_idx);
+                    cold.note_large_object(static_cast<std::uint32_t>(cur_node - base));
                 }
             }
 
@@ -1060,8 +1054,10 @@ indent_done:
             if (NLOHMANN_VIEW_UNLIKELY(out == cap))
             {
                 const auto n = static_cast<std::size_t>(out - base);
+                const auto open_node = static_cast<std::size_t>(cur_node - base);
                 base = cold.grow(n, p);
                 out = base + n;
+                cur_node = base + open_node;
                 cap = base + cold.m_doc.node_capacity;
             }
             node* n = out++;
@@ -1083,60 +1079,56 @@ indent_done:
             return n;
         }
 
+        /// Until a container is closed, its node keeps what close() needs to return to the enclosing one: `next` is the
+        /// distance to the node of that one (0: there is none), whose `len` is the count of its elements so far.
         NLOHMANN_VIEW_ALWAYS_INLINE void open(node_kind k)
         {
-            // (base is read after push_node(), which moves the node array when it
-            // grows; in one expression the order of the two is unspecified)
-            const node* const n = push_node(k, 0, 0, static_cast<std::size_t>(p - b), 0);
-            const auto idx = static_cast<std::uint32_t>(n - base);
-            if (depth != 0)
+            if (enabled(Store))
+            {
+                // (without an enclosing container, both nodes are the first one, and push_node() overwrites the count)
+                cur_node->len = cur_count;
+                cur_node = push_node(k, 0, 0, static_cast<std::size_t>(p - b), static_cast<std::uint64_t>(out - cur_node) << 32u);
+            }
+            else if (depth != 0)
             {
                 if (NLOHMANN_VIEW_LIKELY(depth <= 64))
                 {
-                    // field by field: a frame put together on the stack and
-                    // copied would be read back wider than it was written,
-                    // and that load waits until the stores are done
-                    frame& f = cold.m_shallow[depth - 1];
-                    f.idx = cur_idx;
-                    f.count = cur_count;
-                    f.is_object = cur_is_object;
+                    cold.m_shallow[depth - 1] = cur_is_object;
                 }
                 else
                 {
-                    cold.m_deep.push_back(frame{cur_idx, cur_count, cur_is_object});
+                    cold.m_deep.push_back(static_cast<unsigned char>(cur_is_object));
                 }
             }
             ++depth;
             max_depth = (std::max)(max_depth, depth);
-            cur_idx = idx;
             cur_count = 0;
             cur_is_object = k == node_kind::object;
         }
 
         NLOHMANN_VIEW_ALWAYS_INLINE void close()
         {
+            --depth;
             if (enabled(Store))
             {
-                node& n = base[cur_idx];
-                n.len = cur_count;
-                n.next = static_cast<std::uint32_t>(out - base) - cur_idx;
+                node* const n = cur_node;
+                cur_node -= n->next;
+                n->len = cur_count;
+                n->next = static_cast<std::uint32_t>(out - n);
+                // (after the outermost container, these are not used)
+                cur_count = cur_node->len;
+                cur_is_object = cur_node->kind == node_kind::object;
             }
-            if (--depth != 0)
+            else if (depth != 0)
             {
                 if (NLOHMANN_VIEW_LIKELY(depth <= 64))
                 {
-                    const frame& f = cold.m_shallow[depth - 1];
-                    cur_idx = f.idx;
-                    cur_count = f.count;
-                    cur_is_object = f.is_object;
+                    cur_is_object = cold.m_shallow[depth - 1];
                 }
                 else
                 {
-                    const frame f = cold.m_deep.back();
+                    cur_is_object = cold.m_deep.back() != 0;
                     cold.m_deep.pop_back();
-                    cur_idx = f.idx;
-                    cur_count = f.count;
-                    cur_is_object = f.is_object;
                 }
             }
         }
@@ -1177,7 +1169,7 @@ indent_done:
             else
             {
                 // (a digit: the dispatch or the check after the sign saw it)
-                p = skip_digits(p + 1, e);
+                p = skip_digits(p + 1, e, Sentinel);
             }
             const auto int_digits = static_cast<std::size_t>(p - int_start);
             std::size_t frac_digits = 0;
@@ -1238,8 +1230,10 @@ indent_done:
             }
             // parse() rejects floats that overflow; only numbers whose magnitude
             // could reach the largest FloatType (1e308 for double, 1e38 for
-            // float) need the conversion
-            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::int64_t>(int_digits) + exponent > std::numeric_limits<FloatType>::max_exponent10 - 8 && kind == node_kind::number_float))
+            // float) need the conversion (the length of the token bounds that of
+            // the integer part, which need not be kept in a register for this; accept()
+            // has registers left)
+            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::int64_t>(enabled(Store) ? static_cast<std::size_t>(p - s) : int_digits) + exponent > std::numeric_limits<FloatType>::max_exponent10 - 8 && kind == node_kind::number_float))
             {
                 if (builder::float_overflows(s, p))
                 {

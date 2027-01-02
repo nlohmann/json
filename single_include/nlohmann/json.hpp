@@ -13894,6 +13894,33 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t find_zero_byte(const unsigned char* data, 
     return n;
 }
 
+// return the first byte in [p, e) that is a, b, or c (which may be equal), or e
+// if there is none; scans 8 bytes at a time (the text of comments)
+JSON_HEDLEY_NEVER_INLINE inline const unsigned char* find_first_of(const unsigned char* p, const unsigned char* e, const unsigned char a, const unsigned char b, const unsigned char c) noexcept
+{
+    constexpr std::uint64_t ones = 0x0101010101010101ull;
+    constexpr std::uint64_t high = 0x8080808080808080ull;
+    for (; e - p >= 8; p += 8)
+    {
+        const std::uint64_t v = read_eight_bytes(p);
+        const std::uint64_t x = v ^ (ones * a);
+        const std::uint64_t y = v ^ (ones * b);
+        const std::uint64_t z = v ^ (ones * c);
+        const std::uint64_t hit = (((x - ones) & ~x) | ((y - ones) & ~y) | ((z - ones) & ~z)) & high;
+        if (hit != 0)
+        {
+            // the lowest flagged byte is the first hit (see
+            // find_string_special())
+            return p + (static_cast<std::size_t>(count_trailing_zeros(hit)) / 8);
+        }
+    }
+    while (p != e && *p != a && *p != b && *p != c)
+    {
+        ++p;
+    }
+    return p;
+}
+
 // classify a byte as one the serializer must NOT copy verbatim when
 // ensure_ascii is requested: the closing quote, an escape, a control character
 // (< 0x20), DEL (0x7F), or any non-ASCII byte (>= 0x80). Everything else -

@@ -78,7 +78,17 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* scan_string_run(const unsigned 
     for (;;)
     {
 #if NLOHMANN_VIEW_SSE2
-        p = vector_plain_run(p, e);
+        bool found = false;
+        p = vector_plain_run(p, e, found);
+        if (found)
+        {
+            // (nothing below has to look for the end or for a special byte again)
+            if (NLOHMANN_VIEW_LIKELY(*p == '"'))
+            {
+                return p;
+            }
+            goto stop;
+        }
 #else
         if (e - p >= 16)
         {
@@ -94,7 +104,9 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* scan_string_run(const unsigned 
 #undef NLOHMANN_VIEW_STEP
             p += 8;
 #if NLOHMANN_VIEW_VECTOR
-            p = vector_plain_run(p, e);
+            bool found = false;
+            p = vector_plain_run(p, e, found);
+            static_cast<void>(found); // (with NEON, compilers make more code of it)
             if (p != e && plain[*p] == 0)
             {
                 goto stop;
@@ -122,9 +134,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* scan_string_run(const unsigned 
         {
             return p;
         }
-#if !NLOHMANN_VIEW_SSE2
 stop:
-#endif
         if (*p < 0x80)
         {
             return p; // quote, backslash, or control character
@@ -155,10 +165,11 @@ stop:
     }
 }
 
-/// advance over ASCII digits
-NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char* p, const unsigned char* e) noexcept
+/// advance over ASCII digits; terminated: *e can be read and is no digit, so that the end needs no test (a byte is only
+/// read if all bytes before it are digits)
+NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char* p, const unsigned char* e, bool terminated = false) noexcept
 {
-    while (e - p >= 16)
+    while (terminated || e - p >= 16)
     {
 #define NLOHMANN_VIEW_STEP(i) if (NLOHMANN_VIEW_LIKELY(is_digit(p[i]))) {} else { return p + (i); }
         NLOHMANN_VIEW_REPEAT16(NLOHMANN_VIEW_STEP)
@@ -178,11 +189,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char
 template<bool NulIsEnd = false>
 inline const unsigned char* skip_line_comment(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && *p != '\n' && *p != '\r' && !(NulIsEnd && *p == 0))
-    {
-        ++p;
-    }
-    return p;
+    return find_first_of(p, e, '\n', '\r', NulIsEnd ? '\0' : '\r');
 }
 
 /// the "*/" that ends a block comment whose text starts at p (after its "/*");
@@ -191,11 +198,24 @@ inline const unsigned char* skip_line_comment(const unsigned char* p, const unsi
 template<bool NulIsEnd = false>
 inline const unsigned char* find_block_comment_end(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && !(NulIsEnd && *p == 0) && !(*p == '*' && p + 1 != e && p[1] == '/'))
+    for (;;)
     {
+        p = find_first_of(p, e, '*', '*', NulIsEnd ? '\0' : '*');
+        if (p == e || *p != '*')
+        {
+            return p;
+        }
+        // the last of a run of '*' (as in a banner) is the one that counts
+        while (p + 1 != e && p[1] == '*')
+        {
+            ++p;
+        }
+        if (p + 1 != e && p[1] == '/')
+        {
+            return p;
+        }
         ++p;
     }
-    return p;
 }
 
 /// The digits of a fraction, whose number varies from one number to the next: skip_digits() with 16 bytes compared at
@@ -231,11 +251,11 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_fraction_digits(const unsi
     while (e - p >= 16)
     {
         const __m128i in = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
-        // a digit is '0' + 0..9: with 0x50 added (wrapping) '0'..'9' are -128..-119, below -118, and no other byte is
+        // a digit is '0' + 0..9: with 0x50 added (wrapping) '0'..'9' are -128..-119, and all other bytes are above
         // (a signed compare: one add and one compare instead of two compares and an and)
         // NOLINTNEXTLINE(portability-simd-intrinsics)
-        const __m128i digits = _mm_cmplt_epi8(_mm_add_epi8(in, _mm_set1_epi8(0x50)), _mm_set1_epi8(-118));
-        const auto not_digit = static_cast<std::uint64_t>(~static_cast<unsigned>(_mm_movemask_epi8(digits)) & 0xFFFFu);
+        const __m128i others = _mm_cmpgt_epi8(_mm_add_epi8(in, _mm_set1_epi8(0x50)), _mm_set1_epi8(-119));
+        const auto not_digit = static_cast<std::uint64_t>(static_cast<unsigned>(_mm_movemask_epi8(others)));
         if (not_digit != 0)
         {
             return p + count_trailing_zeros(not_digit);
@@ -264,9 +284,10 @@ NLOHMANN_VIEW_ALWAYS_INLINE std::uint64_t parse_upto8(const unsigned char* p, un
 {
     if (NLOHMANN_VIEW_LIKELY(limit - p >= 8))
     {
-        // move the k digits to the top and pad the vacated low bytes with '0'
+        // move the k digits to the top; the zero bytes below them count as the digit '0', as parse_eight_digits()
+        // takes the low four bits of each byte
         const unsigned shift = 8 * (8 - k);
-        return parse_eight_digits((read_eight_bytes(p) << shift) | (0x3030303030303030u >> (8 * k)));
+        return parse_eight_digits(read_eight_bytes(p) << shift);
     }
     std::uint64_t v = 0;
     for (unsigned i = 0; i < k; ++i)

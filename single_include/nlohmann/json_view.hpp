@@ -865,14 +865,15 @@ namespace view
 @brief the first byte of a string run that is a quote, a backslash, a control
 character, or not ASCII, 16 bytes per step
 
-Stops at such a byte, or where fewer than 16 bytes are left (the caller tells
-the two apart). One signed compare finds the quote, the control characters and
+Stops at such a byte, or where fewer than 16 bytes are left; @a found tells
+the two apart. One signed compare finds the quote, the control characters and
 the non-ASCII bytes at once: these are exactly the bytes with
 (int8_t)(c ^ 2) < 33 (see detail::vector_plain_run()). The backslash needs its
 own compare.
 */
-NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* vector_plain_run(const unsigned char* p, const unsigned char* e) noexcept
+NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* vector_plain_run(const unsigned char* p, const unsigned char* e, bool& found) noexcept
 {
+    found = true;
     while (e - p >= 16)
     {
 #if NLOHMANN_VIEW_NEON
@@ -898,6 +899,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* vector_plain_run(const unsigned
 #endif
         p += 16;
     }
+    found = false;
     return p;
 }
 
@@ -1232,7 +1234,17 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* scan_string_run(const unsigned 
     for (;;)
     {
 #if NLOHMANN_VIEW_SSE2
-        p = vector_plain_run(p, e);
+        bool found = false;
+        p = vector_plain_run(p, e, found);
+        if (found)
+        {
+            // (nothing below has to look for the end or for a special byte again)
+            if (NLOHMANN_VIEW_LIKELY(*p == '"'))
+            {
+                return p;
+            }
+            goto stop;
+        }
 #else
         if (e - p >= 16)
         {
@@ -1248,7 +1260,9 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* scan_string_run(const unsigned 
 #undef NLOHMANN_VIEW_STEP
             p += 8;
 #if NLOHMANN_VIEW_VECTOR
-            p = vector_plain_run(p, e);
+            bool found = false;
+            p = vector_plain_run(p, e, found);
+            static_cast<void>(found); // (with NEON, compilers make more code of it)
             if (p != e && plain[*p] == 0)
             {
                 goto stop;
@@ -1276,9 +1290,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* scan_string_run(const unsigned 
         {
             return p;
         }
-#if !NLOHMANN_VIEW_SSE2
 stop:
-#endif
         if (*p < 0x80)
         {
             return p; // quote, backslash, or control character
@@ -1309,10 +1321,11 @@ stop:
     }
 }
 
-/// advance over ASCII digits
-NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char* p, const unsigned char* e) noexcept
+/// advance over ASCII digits; terminated: *e can be read and is no digit, so that the end needs no test (a byte is only
+/// read if all bytes before it are digits)
+NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char* p, const unsigned char* e, bool terminated = false) noexcept
 {
-    while (e - p >= 16)
+    while (terminated || e - p >= 16)
     {
 #define NLOHMANN_VIEW_STEP(i) if (NLOHMANN_VIEW_LIKELY(is_digit(p[i]))) {} else { return p + (i); }
         NLOHMANN_VIEW_REPEAT16(NLOHMANN_VIEW_STEP)
@@ -1332,11 +1345,7 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_digits(const unsigned char
 template<bool NulIsEnd = false>
 inline const unsigned char* skip_line_comment(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && *p != '\n' && *p != '\r' && !(NulIsEnd && *p == 0))
-    {
-        ++p;
-    }
-    return p;
+    return find_first_of(p, e, '\n', '\r', NulIsEnd ? '\0' : '\r');
 }
 
 /// the "*/" that ends a block comment whose text starts at p (after its "/*");
@@ -1345,11 +1354,24 @@ inline const unsigned char* skip_line_comment(const unsigned char* p, const unsi
 template<bool NulIsEnd = false>
 inline const unsigned char* find_block_comment_end(const unsigned char* p, const unsigned char* e) noexcept
 {
-    while (p != e && !(NulIsEnd && *p == 0) && !(*p == '*' && p + 1 != e && p[1] == '/'))
+    for (;;)
     {
+        p = find_first_of(p, e, '*', '*', NulIsEnd ? '\0' : '*');
+        if (p == e || *p != '*')
+        {
+            return p;
+        }
+        // the last of a run of '*' (as in a banner) is the one that counts
+        while (p + 1 != e && p[1] == '*')
+        {
+            ++p;
+        }
+        if (p + 1 != e && p[1] == '/')
+        {
+            return p;
+        }
         ++p;
     }
-    return p;
 }
 
 /// The digits of a fraction, whose number varies from one number to the next: skip_digits() with 16 bytes compared at
@@ -1385,11 +1407,11 @@ NLOHMANN_VIEW_ALWAYS_INLINE const unsigned char* skip_fraction_digits(const unsi
     while (e - p >= 16)
     {
         const __m128i in = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
-        // a digit is '0' + 0..9: with 0x50 added (wrapping) '0'..'9' are -128..-119, below -118, and no other byte is
+        // a digit is '0' + 0..9: with 0x50 added (wrapping) '0'..'9' are -128..-119, and all other bytes are above
         // (a signed compare: one add and one compare instead of two compares and an and)
         // NOLINTNEXTLINE(portability-simd-intrinsics)
-        const __m128i digits = _mm_cmplt_epi8(_mm_add_epi8(in, _mm_set1_epi8(0x50)), _mm_set1_epi8(-118));
-        const auto not_digit = static_cast<std::uint64_t>(~static_cast<unsigned>(_mm_movemask_epi8(digits)) & 0xFFFFu);
+        const __m128i others = _mm_cmpgt_epi8(_mm_add_epi8(in, _mm_set1_epi8(0x50)), _mm_set1_epi8(-119));
+        const auto not_digit = static_cast<std::uint64_t>(static_cast<unsigned>(_mm_movemask_epi8(others)));
         if (not_digit != 0)
         {
             return p + count_trailing_zeros(not_digit);
@@ -1418,9 +1440,10 @@ NLOHMANN_VIEW_ALWAYS_INLINE std::uint64_t parse_upto8(const unsigned char* p, un
 {
     if (NLOHMANN_VIEW_LIKELY(limit - p >= 8))
     {
-        // move the k digits to the top and pad the vacated low bytes with '0'
+        // move the k digits to the top; the zero bytes below them count as the digit '0', as parse_eight_digits()
+        // takes the low four bits of each byte
         const unsigned shift = 8 * (8 - k);
-        return parse_eight_digits((read_eight_bytes(p) << shift) | (0x3030303030303030u >> (8 * k)));
+        return parse_eight_digits(read_eight_bytes(p) << shift);
     }
     std::uint64_t v = 0;
     for (unsigned i = 0; i < k; ++i)
@@ -1507,7 +1530,7 @@ class builder
         : m_doc(d)
         , m_begin(reinterpret_cast<const unsigned char*>(src))
         , m_end(m_begin + size)
-        , m_shallow()
+        , m_shallow() // NOLINT(readability-redundant-member-init)
     {}
 
     /// returns false and fills `failure` on error
@@ -1530,23 +1553,16 @@ class builder
     }
 
   private:
-    struct frame
-    {
-        std::uint32_t idx;
-        std::uint32_t count;
-        bool is_object;
-    };
-
     document_data& m_doc;
     const unsigned char* const m_begin;
     const unsigned char* const m_end;
     parse_failure m_failure{};
 
-    // the open array/object is in the cursor; enclosing ones on a stack that is
-    // inline for the first 64 levels, filled as containers open (zeroing them
-    // costs up to 30 % on small documents)
-    uninitialized_array<frame, 64> m_shallow;
-    std::vector<frame> m_deep{};
+    // the open array/object is in the cursor. The enclosing ones are linked through their nodes (see cursor::open());
+    // accept(), which writes no nodes, keeps a flag for each (is it an object?) on a stack that is inline for the
+    // first 64 levels, filled as containers open (zeroing them costs up to 30 % on small documents)
+    uninitialized_array<bool, 64> m_shallow;
+    std::vector<unsigned char> m_deep{}; // NOLINT(readability-redundant-member-init) (not std::vector<bool>: one byte per flag)
 
     /// remember an object to index after parsing (out of line, so that the
     /// parse loop only has a call for it)
@@ -2118,8 +2134,8 @@ run_found:
         node* out = nullptr;
         node* cap = nullptr;
 
-        // the open array/object
-        std::uint32_t cur_idx = 0;
+        // the open array/object (before the first one: the first node; accept(): null)
+        node* cur_node = nullptr;
         std::uint32_t cur_count = 0;
         bool cur_is_object = false;
         std::size_t depth = 0;
@@ -2133,6 +2149,7 @@ run_found:
                 base = cold.m_doc.nodes;
                 out = base;
                 cap = base + cold.m_doc.node_capacity;
+                cur_node = base;
             }
 
             if (e - p >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF)
@@ -2319,7 +2336,7 @@ close_object:
             {
                 if (enabled(Store))
                 {
-                    cold.note_large_object(cur_idx);
+                    cold.note_large_object(static_cast<std::uint32_t>(cur_node - base));
                 }
             }
 
@@ -2489,8 +2506,10 @@ indent_done:
             if (NLOHMANN_VIEW_UNLIKELY(out == cap))
             {
                 const auto n = static_cast<std::size_t>(out - base);
+                const auto open_node = static_cast<std::size_t>(cur_node - base);
                 base = cold.grow(n, p);
                 out = base + n;
+                cur_node = base + open_node;
                 cap = base + cold.m_doc.node_capacity;
             }
             node* n = out++;
@@ -2512,60 +2531,56 @@ indent_done:
             return n;
         }
 
+        /// Until a container is closed, its node keeps what close() needs to return to the enclosing one: `next` is the
+        /// distance to the node of that one (0: there is none), whose `len` is the count of its elements so far.
         NLOHMANN_VIEW_ALWAYS_INLINE void open(node_kind k)
         {
-            // (base is read after push_node(), which moves the node array when it
-            // grows; in one expression the order of the two is unspecified)
-            const node* const n = push_node(k, 0, 0, static_cast<std::size_t>(p - b), 0);
-            const auto idx = static_cast<std::uint32_t>(n - base);
-            if (depth != 0)
+            if (enabled(Store))
+            {
+                // (without an enclosing container, both nodes are the first one, and push_node() overwrites the count)
+                cur_node->len = cur_count;
+                cur_node = push_node(k, 0, 0, static_cast<std::size_t>(p - b), static_cast<std::uint64_t>(out - cur_node) << 32u);
+            }
+            else if (depth != 0)
             {
                 if (NLOHMANN_VIEW_LIKELY(depth <= 64))
                 {
-                    // field by field: a frame put together on the stack and
-                    // copied would be read back wider than it was written,
-                    // and that load waits until the stores are done
-                    frame& f = cold.m_shallow[depth - 1];
-                    f.idx = cur_idx;
-                    f.count = cur_count;
-                    f.is_object = cur_is_object;
+                    cold.m_shallow[depth - 1] = cur_is_object;
                 }
                 else
                 {
-                    cold.m_deep.push_back(frame{cur_idx, cur_count, cur_is_object});
+                    cold.m_deep.push_back(static_cast<unsigned char>(cur_is_object));
                 }
             }
             ++depth;
             max_depth = (std::max)(max_depth, depth);
-            cur_idx = idx;
             cur_count = 0;
             cur_is_object = k == node_kind::object;
         }
 
         NLOHMANN_VIEW_ALWAYS_INLINE void close()
         {
+            --depth;
             if (enabled(Store))
             {
-                node& n = base[cur_idx];
-                n.len = cur_count;
-                n.next = static_cast<std::uint32_t>(out - base) - cur_idx;
+                node* const n = cur_node;
+                cur_node -= n->next;
+                n->len = cur_count;
+                n->next = static_cast<std::uint32_t>(out - n);
+                // (after the outermost container, these are not used)
+                cur_count = cur_node->len;
+                cur_is_object = cur_node->kind == node_kind::object;
             }
-            if (--depth != 0)
+            else if (depth != 0)
             {
                 if (NLOHMANN_VIEW_LIKELY(depth <= 64))
                 {
-                    const frame& f = cold.m_shallow[depth - 1];
-                    cur_idx = f.idx;
-                    cur_count = f.count;
-                    cur_is_object = f.is_object;
+                    cur_is_object = cold.m_shallow[depth - 1];
                 }
                 else
                 {
-                    const frame f = cold.m_deep.back();
+                    cur_is_object = cold.m_deep.back() != 0;
                     cold.m_deep.pop_back();
-                    cur_idx = f.idx;
-                    cur_count = f.count;
-                    cur_is_object = f.is_object;
                 }
             }
         }
@@ -2606,7 +2621,7 @@ indent_done:
             else
             {
                 // (a digit: the dispatch or the check after the sign saw it)
-                p = skip_digits(p + 1, e);
+                p = skip_digits(p + 1, e, Sentinel);
             }
             const auto int_digits = static_cast<std::size_t>(p - int_start);
             std::size_t frac_digits = 0;
@@ -2667,8 +2682,10 @@ indent_done:
             }
             // parse() rejects floats that overflow; only numbers whose magnitude
             // could reach the largest FloatType (1e308 for double, 1e38 for
-            // float) need the conversion
-            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::int64_t>(int_digits) + exponent > std::numeric_limits<FloatType>::max_exponent10 - 8 && kind == node_kind::number_float))
+            // float) need the conversion (the length of the token bounds that of
+            // the integer part, which need not be kept in a register for this; accept()
+            // has registers left)
+            if (NLOHMANN_VIEW_UNLIKELY(static_cast<std::int64_t>(enabled(Store) ? static_cast<std::size_t>(p - s) : int_digits) + exponent > std::numeric_limits<FloatType>::max_exponent10 - 8 && kind == node_kind::number_float))
             {
                 if (builder::float_overflows(s, p))
                 {

@@ -592,6 +592,8 @@ TEST_CASE("alternative string type with json_view")
     SECTION("editable document")
     {
         alt_editable_document d = alt_editable_document::parse(text);
+        // false positive: the document returned by parse() owns its data
+        // @infer-ignore NULLPTR_DEREFERENCE
         d.set(d.root(), "f", "new");
         d.push_back(d.root()[alt_string("a")], 3);
         alt_json expected = j;
