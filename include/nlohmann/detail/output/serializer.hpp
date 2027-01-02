@@ -85,6 +85,7 @@ class serializer
         , number_buffer() // NOLINT(readability-redundant-member-init)
         , string_buffer() // NOLINT(readability-redundant-member-init)
         , indent_char(ichar)
+        , indent_chars(0x0101010101010101ull * static_cast<unsigned char>(ichar))
         , pretty_print(pretty_print_)
         , ensure_ascii(ensure_ascii_)
         , indent_step(indent_step_)
@@ -174,7 +175,7 @@ class serializer
                 const std::size_t separators = val.m_data.m_value.object->size() - 1;
                 for (std::size_t cnt = 0; cnt < separators; ++cnt, ++i)
                 {
-                    put_object_key(i->first, "\": ");
+                    put_object_key<4>(i->first);
                     dump_element(i->second, new_indent, depth + 1);
                     put_literal_indent(",\n", new_indent);
                 }
@@ -182,7 +183,7 @@ class serializer
                 // last element
                 JSON_ASSERT(i != val.m_data.m_value.object->cend());
                 JSON_ASSERT(std::next(i) == val.m_data.m_value.object->cend());
-                put_object_key(i->first, "\": ");
+                put_object_key<4>(i->first);
                 dump_element(i->second, new_indent, depth + 1);
 
                 put_literal_indent("\n", current_indent);
@@ -197,7 +198,7 @@ class serializer
                 const std::size_t separators = val.m_data.m_value.object->size() - 1;
                 for (std::size_t cnt = 0; cnt < separators; ++cnt, ++i)
                 {
-                    put_object_key(i->first, "\":");
+                    put_object_key<3>(i->first);
                     dump_element(i->second, 0, depth + 1);
                     put_separator();
                 }
@@ -205,7 +206,7 @@ class serializer
                 // last element
                 JSON_ASSERT(i != val.m_data.m_value.object->cend());
                 JSON_ASSERT(std::next(i) == val.m_data.m_value.object->cend());
-                put_object_key(i->first, "\":");
+                put_object_key<3>(i->first);
                 dump_element(i->second, 0, depth + 1);
 
                 put_char('}');
@@ -227,8 +228,9 @@ class serializer
             put_literal_indent("[\n", new_indent);
 
             // first n-1 elements
-            for (auto i = val.m_data.m_value.array->cbegin();
-                    i != val.m_data.m_value.array->cend() - 1; ++i)
+            // (last is kept: after the calls, the compiler has to read the array again)
+            const auto last = val.m_data.m_value.array->cend() - 1;
+            for (auto i = val.m_data.m_value.array->cbegin(); i != last; ++i)
             {
                 dump_element(*i, new_indent, depth + 1);
                 put_literal_indent(",\n", new_indent);
@@ -236,7 +238,7 @@ class serializer
 
             // last element
             JSON_ASSERT(!val.m_data.m_value.array->empty());
-            dump_element(val.m_data.m_value.array->back(), new_indent, depth + 1);
+            dump_element(*last, new_indent, depth + 1);
 
             put_literal_indent("\n", current_indent);
             put_char(']');
@@ -246,8 +248,8 @@ class serializer
             put_char('[');
 
             // first n-1 elements
-            for (auto i = val.m_data.m_value.array->cbegin();
-                    i != val.m_data.m_value.array->cend() - 1; ++i)
+            const auto last = val.m_data.m_value.array->cend() - 1;
+            for (auto i = val.m_data.m_value.array->cbegin(); i != last; ++i)
             {
                 dump_element(*i, 0, depth + 1);
                 put_separator();
@@ -255,7 +257,7 @@ class serializer
 
             // last element
             JSON_ASSERT(!val.m_data.m_value.array->empty());
-            dump_element(val.m_data.m_value.array->back(), 0, depth + 1);
+            dump_element(*last, 0, depth + 1);
 
             put_char(']');
         }
@@ -343,11 +345,11 @@ class serializer
 
                 if (pretty_print)
                 {
-                    put_object_key(frame.object_it->first, "\": ");
+                    put_object_key<4>(frame.object_it->first);
                 }
                 else
                 {
-                    put_object_key(frame.object_it->first, "\":");
+                    put_object_key<3>(frame.object_it->first);
                 }
 
                 const BasicJsonType& element = frame.object_it->second;
@@ -579,12 +581,13 @@ class serializer
     JSON_INTERNAL_SERIALIZER_INLINE bool try_put_literal(const char (&s)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     {
         constexpr std::size_t length = N - 1;
-        if (JSON_HEDLEY_UNLIKELY(write_buffer_pos + length > write_buffer.size()))
+        const std::size_t pos = write_buffer_pos;
+        if (JSON_HEDLEY_UNLIKELY(pos + length > write_buffer.size()))
         {
             return false;
         }
-        std::memcpy(write_buffer.data() + write_buffer_pos, s, length);
-        write_buffer_pos += length;
+        std::memcpy(write_buffer.data() + pos, s, length);
+        write_buffer_pos = pos + length;
         return true;
     }
 
@@ -636,7 +639,7 @@ class serializer
 #if JSON_LITTLE_ENDIAN_TARGET
         if (s.size() <= short_string_max)
         {
-            if (put_short_quoted(s, "\""))
+            if (put_short_quoted<2>(s))
             {
                 return;
             }
@@ -649,17 +652,18 @@ class serializer
             // the first block that does and everything after it go through
             // dump_escaped()
             const std::size_t n = s.size();
-            char* const d = write_buffer.data() + write_buffer_pos;
+            const std::size_t pos = write_buffer_pos;
+            char* const d = write_buffer.data() + pos;
             const char* const p = s.data();
             d[0] = '"';
             const std::size_t k = copy_plain_prefix(d + 1, p, n);
             if (k == n)
             {
                 d[1 + n] = '"';
-                write_buffer_pos += n + 2;
+                write_buffer_pos = pos + n + 2;
                 return;
             }
-            write_buffer_pos += 1 + k;
+            write_buffer_pos = pos + 1 + k;
             dump_escaped(s, k);
             put_char('"');
             return;
@@ -757,28 +761,53 @@ class serializer
     }
 
   private:
-    /*!
-    @brief append the object key @a s in quotes, followed by @a tail
+    /// a string literal of N - 1 characters
+    template<std::size_t N>
+    using char_literal = const char (&)[N]; // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
 
-    @a tail is the closing quote and the colon, followed by a space when
-    pretty-printing. The callers pass it because each of them already sits on
-    the pretty-printing or the compact path; choosing it here would test
-    @ref pretty_print once more for every key. Most keys are short and plain
-    and are written in one go by put_short_quoted(); everything else takes the
-    general path.
+    /// what follows the characters of a string value
+    static char_literal<2> quoted_tail(std::integral_constant<std::size_t, 2> /*unused*/) noexcept
+    {
+        return "\"";
+    }
+
+    /// what follows the characters of an object key
+    static char_literal<3> quoted_tail(std::integral_constant<std::size_t, 3> /*unused*/) noexcept
+    {
+        return "\":";
+    }
+
+    /// what follows the characters of an object key when pretty-printing
+    static char_literal<4> quoted_tail(std::integral_constant<std::size_t, 4> /*unused*/) noexcept
+    {
+        return "\": ";
+    }
+
+    /*!
+    @brief append the object key @a s in quotes, followed by a colon
+
+    @tparam N  3, or 4 for a space after the colon (pretty-printing): the size
+               of the literal quoted_tail() returns. The callers pass it because
+               each of them already sits on the pretty-printing or the compact
+               path; choosing it here would test @ref pretty_print once more for
+               every key. It is no function argument, as the literal would be
+               read through a pointer then where the call is not inlined.
+
+    Most keys are short and plain and are written in one go by
+    put_short_quoted(); everything else takes the general path.
     */
     template<std::size_t N>
-    void put_object_key(const string_t& s, const char (&tail)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    void put_object_key(const string_t& s)
     {
 #if JSON_LITTLE_ENDIAN_TARGET
-        if (put_short_quoted(s, tail))
+        if (put_short_quoted<N>(s))
         {
             return;
         }
 #endif
         put_char('"');
         dump_escaped(s);
-        put_literal(tail);
+        put_literal(quoted_tail(std::integral_constant<std::size_t, N> {}));
     }
 
     // put_short_quoted() assembles words from little-endian loads
@@ -787,7 +816,7 @@ class serializer
     static constexpr std::size_t short_string_max = plain_short_max;
 
     /*!
-    @brief write `"`, @a s and @a tail if @a s is short and needs no escaping
+    @brief write `"`, @a s and quoted_tail() if @a s is short and needs no escaping
 
     A string of up to 16 (32 with vector instructions) printable ASCII
     characters (no quote, backslash, or DEL) is copied by copy_plain_short().
@@ -795,22 +824,25 @@ class serializer
     write buffer lacks the room.
     */
     template<std::size_t N>
-    bool put_short_quoted(const string_t& s, const char (&tail)[N]) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    bool put_short_quoted(const string_t& s)
     {
         const std::size_t n = s.size();
-        if (n > short_string_max || write_buffer_pos + n + N > write_buffer.size())
+        // (the position in a local: after a store through a char pointer, the
+        // compiler has to read the member again; the same in the functions below)
+        const std::size_t pos = write_buffer_pos;
+        if (n > short_string_max || pos + n + N > write_buffer.size())
         {
             return false;
         }
 
-        char* const d = write_buffer.data() + write_buffer_pos + 1;
+        char* const d = write_buffer.data() + pos + 1;
         if (!copy_plain_short(d, s.data(), n))
         {
             return false;
         }
         d[-1] = '"';
-        std::memcpy(d + n, tail, N - 1);
-        write_buffer_pos += n + N;
+        std::memcpy(d + n, quoted_tail(std::integral_constant<std::size_t, N> {}), N - 1);
+        write_buffer_pos = pos + n + N;
         return true;
     }
 #endif
@@ -1337,8 +1369,8 @@ class serializer
     /*!
     @brief append a string literal and up to 32 indentation characters in one go
 
-    Four words of the indentation character are stored unconditionally and only
-    the part wanted is claimed, which spares the call of memset. Shared by
+    Four blocks of eight indentation characters are stored unconditionally and
+    only the part wanted is claimed, which spares the call of memset. Shared by
     @ref put_indent (with an empty literal, whose copy compiles to nothing) and
     @ref put_literal_indent. Returns false, having written nothing, if
     @a indent is wider or the write buffer lacks the room.
@@ -1347,18 +1379,21 @@ class serializer
     JSON_INTERNAL_SERIALIZER_INLINE bool put_short_literal_indent(const char (&s)[N], const std::size_t indent) // NOLINT(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
     {
         constexpr std::size_t length = N - 1;
-        if (indent > 32 || write_buffer_pos + length + 32 > write_buffer.size())
+        const std::size_t pos = write_buffer_pos;
+        if (indent > 32 || pos + length + 32 > write_buffer.size())
         {
             return false;
         }
-        const std::uint64_t word = 0x0101010101010101ull * static_cast<unsigned char>(indent_char);
-        char* const d = write_buffer.data() + write_buffer_pos;
+        // (a local copy: the stores below could change the member as far as the
+        // compiler knows, and GCC would read it again for each of them)
+        const std::uint64_t chars = indent_chars;
+        char* const d = write_buffer.data() + pos;
         std::memcpy(d, s, length);
-        std::memcpy(d + length, &word, sizeof(word));
-        std::memcpy(d + length + 8, &word, sizeof(word));
-        std::memcpy(d + length + 16, &word, sizeof(word));
-        std::memcpy(d + length + 24, &word, sizeof(word));
-        write_buffer_pos += length + indent;
+        std::memcpy(d + length, &chars, sizeof(chars));
+        std::memcpy(d + length + 8, &chars, sizeof(chars));
+        std::memcpy(d + length + 16, &chars, sizeof(chars));
+        std::memcpy(d + length + 24, &chars, sizeof(chars));
+        write_buffer_pos = pos + length + indent;
         return true;
     }
 
@@ -1382,8 +1417,9 @@ class serializer
         {
             flush();
         }
-        std::memcpy(write_buffer.data() + write_buffer_pos, s, length);
-        write_buffer_pos += length;
+        const std::size_t pos = write_buffer_pos;
+        std::memcpy(write_buffer.data() + pos, s, length);
+        write_buffer_pos = pos + length;
     }
 
     /*!
@@ -1539,65 +1575,143 @@ class serializer
 
     Writes the "\\uXXXX" escape of each character (two of them for a character
     above U+FFFF) straight into the write buffer, which is why the caller must
-    have written out what is pending in @ref string_buffer. Stops at the first
-    byte that is below 0x80 or starts an ill-formed or truncated sequence, which
-    the caller handles.
+    have written out what is pending in @ref string_buffer. A single plain ASCII
+    character between two multi-byte ones is written as well. Stops at any other
+    byte below 0x80 and at an ill-formed or truncated sequence, which the caller
+    handles.
 
     @return the number of bytes of @a data that have been escaped
     */
     JSON_HEDLEY_NEVER_INLINE std::size_t write_u_escapes(const unsigned char* data, std::size_t n)
     {
+        // the position is kept in a local variable: a store through a char
+        // pointer could change the member as well
+        char* const buffer = write_buffer.data();
+        std::size_t pos = write_buffer_pos;
         std::size_t i = 0;
-        while (i < n && data[i] >= 0x80)
+        for (;;)
         {
-            const std::size_t length = validate_one_utf8(data + i, n - i);
-            if (length == 0)
+            const std::uint32_t w = load_up_to_four(data + i, n - i);
+            if ((w & 0x80u) == 0)
             {
-                break;
+                // a single plain character in front of the next one to escape
+                // (the space between two words) is not worth leaving the loop
+                // (bit 15 is not set at the end of the string)
+                const auto c = static_cast<unsigned char>(w & 0xFFu);
+                if ((w & 0x8000u) == 0 || !is_ascii_copyable(c) || pos >= write_buffer.size())
+                {
+                    break;
+                }
+                buffer[pos++] = static_cast<char>(c);
+                ++i;
+                continue;
             }
 
-            // a lead byte of 0x80 or above starts a sequence of 2 to 4 bytes
-            JSON_ASSERT(length >= 2 && length <= 4);
-
-            const auto b0 = static_cast<std::uint32_t>(data[i]);
-            const auto b1 = static_cast<std::uint32_t>(data[i + 1]);
+            // the bytes after the lead byte: flipping bit 7 leaves the six bits
+            // of a continuation byte, and one test covers several of them
+            const std::uint32_t lead = w & 0xFFu;
+            const std::uint32_t rest = (w ^ 0x80808080u) >> 8u;
             std::uint32_t codepoint = 0;
-            switch (length)
+            std::size_t length = 0;
+            if (lead < 0xE0)
             {
-                case 2:
-                    codepoint = ((b0 & 0x1Fu) << 6u) | (b1 & 0x3Fu);
+                // C0, C1 and a continuation byte start nothing
+                if (lead < 0xC2 || (rest & 0xC0u) != 0)
+                {
                     break;
-                case 3:
-                    codepoint = ((b0 & 0x0Fu) << 12u) | ((b1 & 0x3Fu) << 6u) | (static_cast<std::uint32_t>(data[i + 2]) & 0x3Fu);
+                }
+                codepoint = ((lead & 0x1Fu) << 6u) | (rest & 0xFFu);
+                length = 2;
+            }
+            else if (lead < 0xF0)
+            {
+                codepoint = ((lead & 0x0Fu) << 12u) | ((rest & 0xFFu) << 6u) | ((rest >> 8u) & 0xFFu);
+                // no overlong forms (below 0x800) and no surrogates (D800 to DFFF)
+                if ((rest & 0xC0C0u) != 0 || (codepoint >> 11u) == 0 || (codepoint >> 11u) == 27)
+                {
                     break;
-                default: // 4
-                    codepoint = ((b0 & 0x07u) << 18u) | ((b1 & 0x3Fu) << 12u) | ((static_cast<std::uint32_t>(data[i + 2]) & 0x3Fu) << 6u) | (static_cast<std::uint32_t>(data[i + 3]) & 0x3Fu);
+                }
+                length = 3;
+            }
+            else
+            {
+                // (a lead byte above F4 gives more than 0x10FFFF)
+                codepoint = ((lead & 0x0Fu) << 18u) | ((rest & 0xFFu) << 12u) | (((rest >> 8u) & 0xFFu) << 6u) | (rest >> 16u);
+                if ((rest & 0xC0C0C0u) != 0 || codepoint < 0x10000 || codepoint > 0x10FFFF)
+                {
                     break;
+                }
+                length = 4;
             }
 
             // at most two escapes of six bytes each
-            if (JSON_HEDLEY_UNLIKELY(write_buffer_pos + 12 > write_buffer.size()))
+            if (JSON_HEDLEY_UNLIKELY(pos + 12 > write_buffer.size()))
             {
-                flush();
+                write_buffer_pos = pos;
+                return write_u_escapes_after_flush(data, n, i);
             }
-            char* d = write_buffer.data() + write_buffer_pos;
-            if (codepoint > 0xFFFFu)
+            if (length == 4)
             {
-                d = put_u_escape(d, static_cast<std::uint16_t>(0xD7C0u + (codepoint >> 10u)));
+                put_u_escape(buffer + pos, 0xD7C0u + (codepoint >> 10u));
+                pos += 6;
                 codepoint = 0xDC00u + (codepoint & 0x3FFu);
             }
-            d = put_u_escape(d, static_cast<std::uint16_t>(codepoint));
-            write_buffer_pos = static_cast<std::size_t>(d - write_buffer.data());
+            put_u_escape(buffer + pos, codepoint);
+            pos += 6;
             i += length;
         }
+        write_buffer_pos = pos;
         return i;
     }
 
-    static char* put_u_escape(char* d, const std::uint16_t codeunit) noexcept
+    /*!
+    @brief make room for @ref write_u_escapes, which has escaped @a done bytes
+
+    Out of line, so that the loop of @ref write_u_escapes contains no call and
+    needs no stack frame: most runs are short. The caller continues after the
+    @a done bytes if there are any; otherwise the return value must not be 0
+    (which means ill-formed), and with an empty buffer it isn't.
+    */
+    JSON_HEDLEY_PRIVATE JSON_HEDLEY_NEVER_INLINE std::size_t write_u_escapes_after_flush(const unsigned char* data, std::size_t n, std::size_t done)
     {
+        flush();
+        return done != 0 ? done : write_u_escapes(data, n);
+    }
+
+    /// the first four bytes of the @a avail bytes at @a p, the first one lowest,
+    /// with zeros for those that do not exist
+    static std::uint32_t load_up_to_four(const unsigned char* p, const std::size_t avail) noexcept
+    {
+        if (JSON_HEDLEY_LIKELY(avail >= 4))
+        {
+            // (compilers make this one load)
+            return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8u)
+                   | (static_cast<std::uint32_t>(p[2]) << 16u) | (static_cast<std::uint32_t>(p[3]) << 24u);
+        }
+        std::uint32_t w = 0;
+        if (avail != 0)
+        {
+            w = p[0];
+            if (avail >= 2)
+            {
+                w |= static_cast<std::uint32_t>(p[1]) << 8u;
+            }
+            if (avail == 3)
+            {
+                w |= static_cast<std::uint32_t>(p[2]) << 16u;
+            }
+        }
+        return w;
+    }
+
+    /// write the escape sequence of the UTF-16 code unit @a codeunit (six bytes) at @a d
+    static void put_u_escape(char* d, const std::uint32_t codeunit) noexcept
+    {
+        const auto& digits = hex_byte_texts();
         d[0] = '\\';
         d[1] = 'u';
-        return hex4_lower(codeunit, d + 2);
+        std::memcpy(d + 2, digits[codeunit >> 8u].data(), 2);
+        std::memcpy(d + 4, digits[codeunit & 0xFFu].data(), 2);
     }
 
     /*!
@@ -1893,7 +2007,7 @@ class serializer
         }
         auto* begin = write_buffer.data() + write_buffer_pos;
         auto* end = ::nlohmann::detail::to_chars(begin, begin + number_buffer.size(), x);
-        write_buffer_pos += static_cast<std::size_t>(end - begin);
+        write_buffer_pos = static_cast<std::size_t>(end - write_buffer.data());
     }
 
     JSON_HEDLEY_NON_NULL(1)
@@ -2031,6 +2145,9 @@ class serializer
 
     /// the indentation character
     const char indent_char;
+
+    /// eight indentation characters, see put_short_literal_indent()
+    const std::uint64_t indent_chars;
 
     /// whether to pretty-print the output
     const bool pretty_print;

@@ -58,6 +58,28 @@ inline const std::array<std::array<char, 4>, 256>& byte_texts() noexcept
     return texts;
 }
 
+/// the rule of hex_byte_texts()
+struct hex_byte_text_entry
+{
+    static constexpr std::array<char, 2> at(const unsigned char c) noexcept
+    {
+        return {{digit(c / 16), digit(c % 16)}};
+    }
+
+    static constexpr char digit(const int d) noexcept
+    {
+        return static_cast<char>(d < 10 ? '0' + d : 'a' + (d - 10));
+    }
+};
+
+/// each byte as two lowercase hexadecimal digits
+inline const std::array<std::array<char, 2>, 256>& hex_byte_texts() noexcept
+{
+    // constant-initialized from the rule: no runtime loop, no guard
+    static constexpr std::array<std::array<char, 2>, 256> texts = make_byte_table<std::array<char, 2>, hex_byte_text_entry>(make_index_sequence<256> {});
+    return texts;
+}
+
 /*!
 @brief write the digits of @a value (not zero) at @a p, as dump() writes them
 
@@ -277,10 +299,21 @@ constexpr std::size_t plain_short_max = JSON_SCAN_VECTOR ? 32 : 16;
 inline std::uint64_t swar_not_plain(const std::uint64_t v) noexcept
 {
     constexpr std::uint64_t ones = 0x0101010101010101ull;
-    const std::uint64_t q = v ^ 0x2222222222222222ull; // '"'
+    // flipping bit 1 moves the quote next to the control characters: both are
+    // the bytes below 0x21 then (see vector_plain_run())
+    const std::uint64_t f = v ^ 0x0202020202020202ull;
     const std::uint64_t b = v ^ 0x5C5C5C5C5C5C5C5Cull; // '\\'
     // (see swar_string_special(): the bytes from 0x80 are flagged anyway)
-    return ((q - ones) | (b - ones) | (v - 0x2020202020202020ull) | v | (v + ones)) & 0x8080808080808080ull;
+    return ((f - 0x2121212121212121ull) | (b - ones) | v | (v + ones)) & 0x8080808080808080ull;
+}
+
+/// the same for four bytes, whose constants are immediate operands
+inline std::uint32_t swar_not_plain(const std::uint32_t v) noexcept
+{
+    constexpr std::uint32_t ones = 0x01010101u;
+    const std::uint32_t f = v ^ 0x02020202u;
+    const std::uint32_t b = v ^ 0x5C5C5C5Cu; // '\\'
+    return ((f - 0x21212121u) | (b - ones) | (v + ones)) & 0x80808080u;
 }
 
 template<typename WordType>
@@ -298,6 +331,43 @@ inline void store_word(char* p, const WordType w) noexcept
 }
 
 #if JSON_SCAN_VECTOR
+#if !JSON_SCAN_NEON
+/// what copy_plain_halves(), copy_plain_block() and copy_plain_vectors()
+/// compare with, 16 equal bytes each
+struct plain_text_constants
+{
+    alignas(16) std::array<std::uint64_t, 2> backslash;
+    alignas(16) std::array<std::uint64_t, 2> del;
+    alignas(16) std::array<std::uint64_t, 2> flip;
+    alignas(16) std::array<std::uint64_t, 2> limit;
+};
+
+/// the constants in memory; GCC builds each one from an immediate otherwise
+/// (three instructions instead of one operand), and does so for every string,
+/// also where it is too short to need them
+JSON_HEDLEY_ALWAYS_INLINE const plain_text_constants* plain_text_constants_ptr() noexcept
+{
+    static constexpr plain_text_constants c =
+    {
+        {{0x5C5C5C5C5C5C5C5Cull, 0x5C5C5C5C5C5C5C5Cull}}, // the backslash
+        {{0x7F7F7F7F7F7F7F7Full, 0x7F7F7F7F7F7F7F7Full}},
+        {{0x0202020202020202ull, 0x0202020202020202ull}},
+        {{0x2121212121212121ull, 0x2121212121212121ull}}
+    };
+    const plain_text_constants* p = &c;
+#if defined(__GNUC__) && !defined(__clang__)
+    __asm__("" : "+r"(p)); // NOLINT(hicpp-no-assembler)
+#endif
+    return p;
+}
+
+/// one of the constants as a vector
+JSON_HEDLEY_ALWAYS_INLINE __m128i load_plain_text_constant(const std::array<std::uint64_t, 2>& c) noexcept
+{
+    return _mm_load_si128(static_cast<const __m128i*>(static_cast<const void*>(c.data()))); // NOLINT(bugprone-casting-through-void,portability-simd-intrinsics)
+}
+#endif
+
 /// copy the 8 to 15 bytes [@a p, @a p + @a n) to @a d with two overlapping
 /// words, tested together as one vector, see copy_plain_vectors()
 inline bool copy_plain_halves(char* d, const char* p, const std::size_t n) noexcept
@@ -320,8 +390,9 @@ inline bool copy_plain_halves(char* d, const char* p, const std::size_t n) noexc
     const __m128i lo = _mm_loadl_epi64(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
     const __m128i hi = _mm_loadl_epi64(static_cast<const __m128i*>(static_cast<const void*>(p + n - 8))); // NOLINT(bugprone-casting-through-void)
     const __m128i in = _mm_unpacklo_epi64(lo, hi);
-    const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(in, _mm_set1_epi8('\\')), _mm_cmpeq_epi8(in, _mm_set1_epi8(0x7F))),
-                                         _mm_cmplt_epi8(_mm_xor_si128(in, _mm_set1_epi8(2)), _mm_set1_epi8(33)));
+    const plain_text_constants* const c = plain_text_constants_ptr();
+    const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(in, load_plain_text_constant(c->backslash)), _mm_cmpeq_epi8(in, load_plain_text_constant(c->del))),
+                                         _mm_cmplt_epi8(_mm_xor_si128(in, load_plain_text_constant(c->flip)), load_plain_text_constant(c->limit)));
     if (_mm_movemask_epi8(special) != 0)
     {
         return false;
@@ -349,8 +420,9 @@ inline bool copy_plain_block(char* d, const char* p) noexcept
     const __m128i a = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
     // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
     // non-ASCII bytes (see vector_plain_run())
-    const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(a, _mm_set1_epi8('\\')), _mm_cmpeq_epi8(a, _mm_set1_epi8(0x7F))),
-                                         _mm_cmplt_epi8(_mm_xor_si128(a, _mm_set1_epi8(2)), _mm_set1_epi8(33)));
+    const plain_text_constants* const c = plain_text_constants_ptr();
+    const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(a, load_plain_text_constant(c->backslash)), _mm_cmpeq_epi8(a, load_plain_text_constant(c->del))),
+                                         _mm_cmplt_epi8(_mm_xor_si128(a, load_plain_text_constant(c->flip)), load_plain_text_constant(c->limit)));
     _mm_storeu_si128(static_cast<__m128i*>(static_cast<void*>(d)), a); // NOLINT(bugprone-casting-through-void)
     return _mm_movemask_epi8(special) == 0;
 #endif
@@ -382,10 +454,11 @@ inline bool copy_plain_vectors(char* d, const char* p, const std::size_t n) noex
     const __m128i b = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p + n - 16))); // NOLINT(bugprone-casting-through-void)
     // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
     // non-ASCII bytes (see vector_plain_run())
-    const __m128i backslash = _mm_set1_epi8('\\');
-    const __m128i del = _mm_set1_epi8(0x7F);
-    const __m128i flip = _mm_set1_epi8(2);
-    const __m128i limit = _mm_set1_epi8(33);
+    const plain_text_constants* const c = plain_text_constants_ptr();
+    const __m128i backslash = load_plain_text_constant(c->backslash);
+    const __m128i del = load_plain_text_constant(c->del);
+    const __m128i flip = load_plain_text_constant(c->flip);
+    const __m128i limit = load_plain_text_constant(c->limit);
     const __m128i special = _mm_or_si128(_mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(a, backslash), _mm_cmpeq_epi8(b, backslash)),
                                          _mm_or_si128(_mm_cmpeq_epi8(a, del), _mm_cmpeq_epi8(b, del))),
                                          _mm_or_si128(_mm_cmplt_epi8(_mm_xor_si128(a, flip), limit), _mm_cmplt_epi8(_mm_xor_si128(b, flip), limit)));
@@ -433,9 +506,9 @@ JSON_HEDLEY_ALWAYS_INLINE bool copy_plain_short(char* d, const char* p, const st
     {
         const auto a = load_word<std::uint32_t>(p);
         const auto b = load_word<std::uint32_t>(p + n - 4);
-        // the bytes above the string are filled with a plain character
-        const std::uint64_t w = a | (static_cast<std::uint64_t>(b) << (8 * (n - 4)))
-                                | (0x4141414141414141ull << (8 * n));
+        // side by side, the bytes in the middle twice: no shift by a length
+        // known only at run time, and nothing to fill
+        const std::uint64_t w = a | (static_cast<std::uint64_t>(b) << 32u);
         if (swar_not_plain(w) != 0)
         {
             return false;
@@ -447,8 +520,7 @@ JSON_HEDLEY_ALWAYS_INLINE bool copy_plain_short(char* d, const char* p, const st
     {
         const auto a = load_word<std::uint16_t>(p);
         const auto b = load_word<std::uint16_t>(p + n - 2);
-        const std::uint64_t w = a | (static_cast<std::uint64_t>(b) << (8 * (n - 2)))
-                                | (0x4141414141414141ull << (8 * n));
+        const std::uint32_t w = a | (static_cast<std::uint32_t>(b) << 16u);
         if (swar_not_plain(w) != 0)
         {
             return false;
@@ -458,7 +530,8 @@ JSON_HEDLEY_ALWAYS_INLINE bool copy_plain_short(char* d, const char* p, const st
     }
     else if (n == 1)
     {
-        const std::uint64_t w = static_cast<std::uint64_t>(static_cast<unsigned char>(p[0])) | (0x4141414141414141ull << 8u);
+        // the bytes above the string are filled with a plain character
+        const std::uint32_t w = static_cast<std::uint32_t>(static_cast<unsigned char>(p[0])) | 0x41414100u;
         if (swar_not_plain(w) != 0)
         {
             return false;

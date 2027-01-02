@@ -1808,6 +1808,84 @@ TEST_CASE("short strings are written like the reference, as values and as keys")
     }
 }
 
+TEST_CASE("each byte at each position of a short string is written like the reference")
+{
+    // short strings are tested in chunks of up to 8 bytes or in vectors for all
+    // bytes that need an escape at once; the characters around the string are
+    // chosen from both sides of these bytes, so that a carry from one byte to
+    // the next shows
+    const auto reference = [](const std::string & s)
+    {
+        std::string result = "\"";
+        for (const char c : s)
+        {
+            const auto byte = static_cast<unsigned char>(c);
+            switch (byte)
+            {
+                case '"':
+                    result += "\\\"";
+                    break;
+                case '\\':
+                    result += "\\\\";
+                    break;
+                case '\b':
+                    result += "\\b";
+                    break;
+                case '\f':
+                    result += "\\f";
+                    break;
+                case '\n':
+                    result += "\\n";
+                    break;
+                case '\r':
+                    result += "\\r";
+                    break;
+                case '\t':
+                    result += "\\t";
+                    break;
+                default:
+                    if (byte < 0x20)
+                    {
+                        const std::string digits = "0123456789abcdef";
+                        result += "\\u00";
+                        result += digits[byte / 16];
+                        result += digits[byte % 16];
+                    }
+                    else
+                    {
+                        result += c;
+                    }
+                    break;
+            }
+        }
+        return result + "\"";
+    };
+
+    std::string mismatches;
+    for (const char filler :
+            {
+                'k', ' ', '!', '#', '[', ']', '~'
+            })
+    {
+        for (std::size_t length = 1; length <= 17; ++length)
+        {
+            for (std::size_t pos = 0; pos < length; ++pos)
+            {
+                for (int byte = 0; byte < 256; ++byte)
+                {
+                    std::string s(length, filler);
+                    s[pos] = static_cast<char>(static_cast<unsigned char>(byte));
+                    if (json(s).dump(-1, ' ', false, json::error_handler_t::keep) != reference(s))
+                    {
+                        mismatches += std::to_string(byte) + "@" + std::to_string(pos) + "/" + std::to_string(length) + filler + " ";
+                    }
+                }
+            }
+        }
+    }
+    CHECK(mismatches.empty());
+}
+
 TEST_CASE("runs of multi-byte characters are escaped like the reference under ensure_ascii")
 {
     // a run of well-formed multi-byte characters is escaped straight into the
@@ -1886,5 +1964,185 @@ TEST_CASE("dump() of outputs around the sizes where the result reserves capacity
         indented += count == 0 ? "]" : "\n]";
         CHECK(j.dump() == compact);
         CHECK(j.dump(1) == indented);
+    }
+}
+
+TEST_CASE("non-ASCII characters are escaped straight into the write buffer")
+{
+    // characters of two, three and four bytes with their escapes
+    const std::vector<std::pair<std::string, std::string>> characters =
+    {
+        {"\xC2\x80", "@u0080"}, {"\xC3\xA4", "@u00e4"}, {"\xDF\xBF", "@u07ff"},
+        {"\xE0\xA0\x80", "@u0800"}, {"\xE2\x82\xAC", "@u20ac"}, {"\xED\x9F\xBF", "@ud7ff"}, {"\xEE\x80\x80", "@ue000"}, {"\xEF\xBF\xBF", "@uffff"},
+        {"\xF0\x90\x80\x80", "@ud800@udc00"}, {"\xF0\x9F\x98\x80", "@ud83d@ude00"}, {"\xF4\x8F\xBF\xBF", "@udbff@udfff"}
+    };
+    const auto escaped = [](std::string s)
+    {
+        std::replace(s.begin(), s.end(), '@', '\\');
+        return s;
+    };
+
+    SECTION("next to each other and with plain or escaped characters between them")
+    {
+        const std::vector<std::pair<std::string, std::string>> between =
+        {
+            {"", ""}, {" ", " "}, {"ab", "ab"}, {"\"", "@\""}, {"\n", "@n"}, {"\x7F", "@u007f"}
+        };
+        for (const auto& first : characters)
+        {
+            for (const auto& gap : between)
+            {
+                for (const auto& second : characters)
+                {
+                    const json j = first.first + gap.first + second.first + gap.first;
+                    CHECK(j.dump(-1, ' ', true) == escaped("\"" + first.second + gap.second + second.second + gap.second + "\""));
+                }
+            }
+        }
+    }
+
+    SECTION("at every position of the write buffer")
+    {
+        // a text of all characters with single spaces, longer than the buffer
+        std::string text;
+        std::string expected;
+        while (text.size() < 700)
+        {
+            for (const auto& c : characters)
+            {
+                text += c.first + " ";
+                expected += c.second + " ";
+            }
+        }
+        expected = escaped(expected);
+        for (std::size_t n = 0; n < 530; ++n)
+        {
+            const std::string prefix(n, 'x');
+            if (json(prefix + text).dump(-1, ' ', true) != "\"" + prefix + expected + "\"") // NOLINT(performance-inefficient-string-concatenation)
+            {
+                CAPTURE(n)
+                CHECK(false);
+            }
+        }
+    }
+
+    SECTION("the error message names the byte")
+    {
+        std::string message;
+        CHECK_THROWS_WITH_AS(message = json("\xC3\xA4 \xE2\x82").dump(-1, ' ', true), "[json.exception.type_error.316] incomplete UTF-8 string; last byte: 0x82", json::type_error&);
+        CHECK_THROWS_WITH_AS(message = json("\xC3\xA4 \xED\xA0\x80").dump(-1, ' ', true), "[json.exception.type_error.316] invalid UTF-8 byte at index 4: 0xA0", json::type_error&);
+    }
+
+    SECTION("ill-formed sequences")
+    {
+        // truncated, overlong, surrogate, above U+10FFFF, no lead byte
+        for (const std::string bad :
+                {
+                    "\xC3", "\xE2\x82", "\xF0\x9F\x98", "\xC0\x80", "\xC1\xBF", "\xE0\x9F\xBF", "\xED\xA0\x80", "\xF0\x8F\xBF\xBF", "\xF4\x90\x80\x80", "\xF5\x80\x80\x80", "\x80"
+                })
+        {
+            CAPTURE(bad)
+            for (const std::string after :
+                    {"", " ", "a"
+                    })
+            {
+                // the character before it and the one after it are kept
+                const json j = "\xC3\xA4 " + bad + after; // NOLINT(performance-inefficient-string-concatenation)
+                json::string_t replaced;
+                CHECK_NOTHROW(replaced = j.dump(-1, ' ', true, json::error_handler_t::replace));
+                CHECK(replaced.compare(0, 8, escaped("\"@u00e4 ")) == 0);
+                CHECK(replaced.find(escaped("@ufffd")) == 8);
+                CHECK(replaced.compare(replaced.size() - after.size() - 1, std::string::npos, after + "\"") == 0);
+                CHECK(j.dump(-1, ' ', true, json::error_handler_t::ignore) == escaped("\"@u00e4 ") + after + "\"");
+                CHECK(j.dump(-1, ' ', true, json::error_handler_t::keep) == escaped("\"@u00e4 ") + bad + after + "\""); // NOLINT(performance-inefficient-string-concatenation)
+#if !defined(JSON_NOEXCEPTION)
+                CHECK_THROWS_AS(replaced = j.dump(-1, ' ', true), json::type_error&);
+#endif
+            }
+        }
+    }
+}
+
+namespace
+{
+/// @a open, the elements on lines of their own, indented by @a depth + 1
+/// steps, and @a close
+std::string indented_block(const char open, const std::vector<std::string>& elements, const char close,
+                           const std::size_t depth, const std::size_t step, const char fill)
+{
+    std::string result(1, open);
+    for (std::size_t i = 0; i < elements.size(); ++i)
+    {
+        result += i == 0 ? "\n" : ",\n";
+        result += std::string((depth + 1) * step, fill) + elements[i];
+    }
+    result += '\n' + std::string(depth * step, fill) + close;
+    return result;
+}
+} // namespace
+
+TEST_CASE("indentation widths around the size of the fixed-size copy")
+{
+    // up to 32 characters of indentation are copied as a block, more are not;
+    // the fill character must be used by both
+    json j = json::array();
+    for (int i = 0; i < 40; ++i)
+    {
+        j.push_back({{"a", {i, "x", {true, nullptr}, json::object()}}});
+    }
+    for (const std::size_t step :
+            {
+                std::size_t{0}, std::size_t{1}, std::size_t{31}, std::size_t{32}, std::size_t{33}, std::size_t{64}
+            })
+    {
+        for (const char fill :
+                {
+                    '\t', '.'
+                })
+        {
+            CAPTURE(step)
+            CAPTURE(fill)
+            std::vector<std::string> elements;
+            for (int i = 0; i < 40; ++i)
+            {
+                const std::string inner = indented_block('[', {"true", "null"}, ']', 3, step, fill);
+                const std::string list = indented_block('[', {std::to_string(i), "\"x\"", inner, "{}"}, ']', 2, step, fill);
+                elements.push_back(indented_block('{', {"\"a\": " + list}, '}', 1, step, fill));
+            }
+            CHECK((j.dump(static_cast<int>(step), fill) == indented_block('[', elements, ']', 0, step, fill)));
+        }
+    }
+}
+
+TEST_CASE("containers with several elements nested past the bound of the descent")
+{
+    // every level has a value before and after the nested one
+    for (const std::size_t depth :
+            {
+                std::size_t{127}, std::size_t{128}, std::size_t{129}, std::size_t{200}
+            })
+    {
+        CAPTURE(depth)
+        json j = 7;
+        std::string compact = "7";
+        std::string pretty = "7";
+        for (std::size_t i = depth; i > 0; --i)
+        {
+            const std::size_t level = i - 1;
+            if (i % 3 == 0)
+            {
+                j = json({{"a", false}, {"k", std::move(j)}, {"z", "s"}});
+                compact = R"({"a":false,"k":)" + compact + R"(,"z":"s"})"; // NOLINT(performance-inefficient-string-concatenation)
+                pretty = indented_block('{', {"\"a\": false", "\"k\": " + pretty, R"("z": "s")"}, '}', level, 1, ' '); // NOLINT(performance-inefficient-string-concatenation)
+            }
+            else
+            {
+                j = json::array({nullptr, std::move(j), 12});
+                compact = "[null," + compact + ",12]"; // NOLINT(performance-inefficient-string-concatenation)
+                pretty = indented_block('[', {"null", pretty, "12"}, ']', level, 1, ' ');
+            }
+        }
+        CHECK((j.dump() == compact));
+        CHECK((j.dump(1) == pretty));
     }
 }
