@@ -12210,9 +12210,12 @@ JSON_HEDLEY_ALWAYS_INLINE bool is_eight_digits(std::uint64_t v) noexcept
 Eight digits are taken at a time while at least eight bytes remain. @a w wraps
 around after 19 digits; the caller only uses it for shorter digit runs.
 
+@param[in] is_stopped  whether a byte that is not a digit follows before
+                       @a avail, so that single digits need no test for the end
+
 @return the index of the first byte at or after @a i that is not a digit
 */
-JSON_HEDLEY_ALWAYS_INLINE std::size_t accumulate_digits(const char* data, std::size_t i, std::size_t avail, std::uint64_t& w) noexcept
+JSON_HEDLEY_ALWAYS_INLINE std::size_t accumulate_digits(const char* data, std::size_t i, std::size_t avail, std::uint64_t& w, const bool is_stopped = false) noexcept
 {
     while (avail - i >= 8)
     {
@@ -12224,7 +12227,7 @@ JSON_HEDLEY_ALWAYS_INLINE std::size_t accumulate_digits(const char* data, std::s
         w = (w * 100000000u) + parse_eight_digits(v);
         i += 8;
     }
-    while (i < avail && data[i] >= '0' && data[i] <= '9')
+    while ((is_stopped || i < avail) && data[i] >= '0' && data[i] <= '9')
     {
         w = (w * 10u) + static_cast<std::uint64_t>(data[i] - '0');
         ++i;
@@ -25672,7 +25675,7 @@ NLOHMANN_JSON_NAMESPACE_END
 #include <cmath> // isfinite
 #include <cstddef> // size_t, ptrdiff_t
 #include <cstdint> // uint64_t, int64_t
-#include <cstring> // memcmp
+#include <cstring> // memchr, memcmp
 #include <limits> // numeric_limits
 #include <string> // string
 #include <type_traits> // integral_constant, is_same, true_type, false_type
@@ -25777,7 +25780,7 @@ template<typename BasicJsonType>
 struct sax_ignores_number_text<json_sax_acceptor<BasicJsonType>> : std::true_type {};
 
 // contiguous_parser.hpp includes this file, and parser uses these two there
-template<typename BasicJsonType, typename SAX, bool KeepValues>
+template<typename BasicJsonType, typename SAX, bool KeepValues, bool Stopped = false>
 class contiguous_parser;
 template<typename BasicJsonType, typename InputAdapterType, typename SAX>
 struct can_parse_window;
@@ -26295,7 +26298,7 @@ class parser
     window_result parse_window(SAX* sax, std::vector<std::uint8_t>& states, std::true_type /*window*/)
     {
         using keeps_values = negation<std::is_same<SAX, json_sax_acceptor<BasicJsonType>>>;
-        using window_parser = contiguous_parser<BasicJsonType, SAX, keeps_values::value>;
+        using window_parser = contiguous_parser<BasicJsonType, SAX, keeps_values::value, true>;
         using window_stop = typename window_parser::window_stop;
 
         std::size_t size = 0;
@@ -26433,6 +26436,53 @@ namespace detail
 {
 
 /*!
+@brief where the array or object that starts at @a p has to end at the latest:
+       after the last closing bracket of the @a size bytes at @a p, if only
+       whitespace follows it
+
+@return nullptr if something else follows: the text is not valid then. (Without
+        JSON_STRICT_NUL_HANDLING, a NUL byte ends the text; as it is not
+        allowed in a string either, everything after the first one is ignored.)
+*/
+JSON_HEDLEY_NEVER_INLINE inline const unsigned char* last_bracket_end(const unsigned char* p, std::size_t size) noexcept
+{
+    for (;;)
+    {
+        // (stops at the opening bracket at p at the latest)
+        switch (p[size - 1])
+        {
+            case ' ':
+            case '\n':
+            case '\r':
+            case '\t':
+            {
+                --size;
+                break;
+            }
+
+            case ']':
+            case '}':
+                return p + size;
+
+            default:
+            {
+#if JSON_STRICT_NUL_HANDLING
+                return nullptr;
+#else
+                const auto* const nul = static_cast<const unsigned char*>(std::memchr(p, 0, size));
+                if (nul == nullptr)
+                {
+                    return nullptr;
+                }
+                size = static_cast<std::size_t>(nul - p);
+                break;
+#endif
+            }
+        }
+    }
+}
+
+/*!
 @brief a parser for JSON text in one contiguous block, for parse(), accept(),
        and sax_parse()
 
@@ -26458,8 +26508,12 @@ JSON_STRICT_NUL_HANDLING, a NUL byte as the end of the input.
 
 @tparam KeepValues  whether the handler needs the values of strings and
                     numbers (false for accept(), whose handler ignores them)
+@tparam Stopped     whether an array or object is read only up to its last
+                    closing bracket, which stops every token: no test for the
+                    end is needed inside (false for sax_parse(), which reports
+                    what comes before an error)
 */
-template<typename BasicJsonType, typename SAX, bool KeepValues>
+template<typename BasicJsonType, typename SAX, bool KeepValues, bool Stopped>
 class contiguous_parser
 {
     using string_t = typename BasicJsonType::string_t;
@@ -26484,7 +26538,7 @@ class contiguous_parser
     JSON_HEDLEY_NEVER_INLINE bool parse()
     {
         const uchar* p = begin;
-        const uchar* const e = end;
+        const uchar* e = end;
 
         if (p != e && *p == 0xEF)
         {
@@ -26505,7 +26559,7 @@ class contiguous_parser
         std::vector<std::uint64_t> outer;
 
         // the current byte, or 0 at the end (no JSON token starts with 0)
-#define JSON_CONTIGUOUS_CUR() current(p, e)
+#define JSON_CONTIGUOUS_CUR() (stopped() ? *p : current(p, e))
         // skip whitespace; most tokens have none before them
 #define JSON_CONTIGUOUS_WS()                                    \
     do                                                          \
@@ -26529,8 +26583,19 @@ class contiguous_parser
     }                                                                                               \
     while (false)
 
-        JSON_CONTIGUOUS_WS();
-        switch (JSON_CONTIGUOUS_CUR())
+        if (current(p, e) <= ' ')
+        {
+            p = skip_whitespace(p, e);
+        }
+        if (stopped() && (current(p, e) == '{' || current(p, e) == '['))
+        {
+            e = last_bracket_end(p, static_cast<std::size_t>(e - p));
+            if (JSON_HEDLEY_UNLIKELY(e == nullptr))
+            {
+                return false;
+            }
+        }
+        switch (current(p, e))
         {
             case '{':
                 ++p;
@@ -26549,11 +26614,16 @@ class contiguous_parser
                 JSON_CONTIGUOUS_OPEN(0u);
                 goto array_first;
             default:
-                if (JSON_HEDLEY_UNLIKELY(!scalar(p)))
+            {
+                // (a copy: see string())
+                const uchar* pos = p;
+                if (JSON_HEDLEY_UNLIKELY(!scalar(pos)))
                 {
                     return false;
                 }
+                p = pos;
                 goto done;
+            }
         }
 
         // a value in an array or an object: expanded once for each, so that
@@ -26595,7 +26665,7 @@ class contiguous_parser
         case '7':                                                                           \
         case '8':                                                                           \
         case '9':                                                                           \
-            if (JSON_HEDLEY_UNLIKELY(!number(p)))                                           \
+            if (JSON_HEDLEY_UNLIKELY(!number(p, stopped() && keep_values())))               \
             {                                                                               \
                 return false;                                                               \
             }                                                                               \
@@ -26693,7 +26763,10 @@ object_key:
         {
             return false;
         }
-        if (JSON_HEDLEY_LIKELY(e - p >= 2 && p[0] == ':' && p[1] == ' '))
+        // (stopped: a bracket follows the colon at the latest)
+        // false positive: a key was read, so p is not the nullptr of an empty input
+        // @infer-ignore NULLPTR_DEREFERENCE
+        if (JSON_HEDLEY_LIKELY((stopped() || e - p >= 2) && p[0] == ':' && p[1] == ' '))
         {
             p += 2; // ": " (pretty-printed input; a fast path of yyjson)
         }
@@ -26706,6 +26779,8 @@ object_key:
             }
             ++p;
         }
+        // false positive: see above
+        // @infer-ignore NULLPTR_DEREFERENCE
         JSON_CONTIGUOUS_WS();
         JSON_CONTIGUOUS_VALUE
         JSON_CONTIGUOUS_AFTER_MEMBER
@@ -26717,6 +26792,10 @@ close:
         if (JSON_HEDLEY_UNLIKELY(depth == 0))
         {
             goto done;
+        }
+        if (stopped() && JSON_HEDLEY_UNLIKELY(p == e))
+        {
+            return false; // that was the last bracket: nothing stops the next token
         }
         if (JSON_HEDLEY_UNLIKELY((depth % 64) == 0))
         {
@@ -26730,7 +26809,10 @@ close:
         JSON_CONTIGUOUS_AFTER_ELEMENT
 
 done:
-        JSON_CONTIGUOUS_WS();
+        if (current(p, e) <= ' ')
+        {
+            p = skip_whitespace(p, e);
+        }
 #if JSON_STRICT_NUL_HANDLING
         return p == e;
 #else
@@ -26879,7 +26961,7 @@ done:
                 }
                 else if (c == '"' || c == '-' || (c >= '0' && c <= '9'))
                 {
-                    if (JSON_HEDLEY_UNLIKELY(!(c == '"' ? string(p, false) : number(p))))
+                    if (JSON_HEDLEY_UNLIKELY(!(c == '"' ? string(p, false) : number(p, keep_values()))))
                     {
                         return stop_window(mark, p, stop);
                     }
@@ -26935,7 +27017,11 @@ done:
     /// the result @a r of an event of the handler: false stops the parse
     bool report(const bool r) noexcept
     {
-        handler_stopped = handler_stopped || !r;
+        // (a branch: without one, the member is read and written for every event)
+        if (JSON_HEDLEY_UNLIKELY(!r))
+        {
+            handler_stopped = true;
+        }
         return r;
     }
 
@@ -26963,6 +27049,33 @@ done:
     {
         return KeepValues;
     }
+
+    /// Stopped as a runtime condition, as keep_values()
+    static bool stopped() noexcept
+    {
+        return Stopped;
+    }
+
+    // Clang inlines the integer parsers into the main loop, where their loops
+    // have too few registers; GCC, which finds enough, is slower with a call.
+    // (no overloads: a user may choose the same type for both)
+#if defined(__clang__)
+#define JSON_CONTIGUOUS_LONG_INTEGER JSON_HEDLEY_NEVER_INLINE
+#else
+#define JSON_CONTIGUOUS_LONG_INTEGER JSON_HEDLEY_ALWAYS_INLINE
+#endif
+
+    static JSON_CONTIGUOUS_LONG_INTEGER bool long_integer_unsigned(const char* first, const char* last, number_unsigned_t& value) noexcept
+    {
+        return parse_integer_unsigned(first, last, value);
+    }
+
+    static JSON_CONTIGUOUS_LONG_INTEGER bool long_integer_signed(const char* first, const char* last, number_integer_t& value) noexcept
+    {
+        return parse_integer_signed(first, last, value);
+    }
+
+#undef JSON_CONTIGUOUS_LONG_INTEGER
 
     /// the byte at @a p, or 0 at the end @a e (no JSON token starts with 0)
     static JSON_HEDLEY_ALWAYS_INLINE uchar current(const uchar* p, const uchar* e) noexcept
@@ -27124,7 +27237,7 @@ done:
             case '7':
             case '8':
             case '9':
-                return number(p);
+                return number(p, false);
             case 't':
                 return literal(p, "true") && report(sax->boolean(true));
             case 'f':
@@ -27150,7 +27263,19 @@ done:
             ++p;
             return plain_string(s, length, is_key, conjunction<bool_constant<KeepValues>, sax_takes_string_chars<SAX>> {});
         }
-        if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
+        if (stopped())
+        {
+            // (a copy: p is the position of parse(), which the compiler would keep
+            // in memory for every token if its address were passed to a function;
+            // with the handler of sax_parse(), a copy only costs time)
+            const uchar* pos = p;
+            if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, pos)))
+            {
+                return false;
+            }
+            p = pos;
+        }
+        else if (JSON_HEDLEY_UNLIKELY(!escaped_string(s, p)))
         {
             return false;
         }
@@ -27304,8 +27429,13 @@ done:
 
     Integers that do not fit their type become floats; floats that overflow
     are an error, which the default parser reports.
+
+    @param[in] is_stopped  whether a byte that is not part of a number follows
+                           before the end, so that single bytes need no test
+                           (false for accept(), where GCC needs more instructions
+                           without the tests)
     */
-    JSON_HEDLEY_ALWAYS_INLINE bool number(const uchar*& pos)
+    JSON_HEDLEY_ALWAYS_INLINE bool number(const uchar*& pos, const bool is_stopped)
     {
         const auto* const data = reinterpret_cast<const char*>(pos);
         const auto avail = static_cast<std::size_t>(end - pos);
@@ -27319,15 +27449,15 @@ done:
             i = 1;
         }
         const std::size_t integer_begin = i;
-        if (i < avail && data[i] == '0')
+        if ((is_stopped || i < avail) && data[i] == '0')
         {
             ++i;
         }
-        else if (i < avail && data[i] >= '1' && data[i] <= '9')
+        else if ((is_stopped || i < avail) && data[i] >= '1' && data[i] <= '9')
         {
             // accept() needs the value only for a float with a large exponent,
             // which computes it below; its handler ignores the values
-            i = keep_values() ? accumulate_digits(data, i, avail, w) : skip_digits(data, i, avail);
+            i = keep_values() ? accumulate_digits(data, i, avail, w, is_stopped) : skip_digits(data, i, avail);
         }
         else
         {
@@ -27335,39 +27465,39 @@ done:
         }
         std::size_t digit_count = i - integer_begin;
         std::size_t fraction_digits = 0;
-        if (i < avail && data[i] == '.')
+        if ((is_stopped || i < avail) && data[i] == '.')
         {
             is_float = true;
             dot_index = i;
             ++i;
-            if (i >= avail || !(data[i] >= '0' && data[i] <= '9'))
+            if ((!is_stopped && i >= avail) || !(data[i] >= '0' && data[i] <= '9'))
             {
                 return false;
             }
             const std::size_t fraction_begin = i;
-            i = keep_values() ? accumulate_digits(data, i, avail, w) : skip_digits(data, i, avail);
+            i = keep_values() ? accumulate_digits(data, i, avail, w, is_stopped) : skip_digits(data, i, avail);
             fraction_digits = i - fraction_begin;
             digit_count += fraction_digits;
         }
         const std::size_t mantissa_end = i;
         std::int64_t exponent = 0;
-        if (i < avail && (data[i] == 'e' || data[i] == 'E'))
+        if ((is_stopped || i < avail) && (data[i] == 'e' || data[i] == 'E'))
         {
             is_float = true;
             ++i;
             bool negative_exponent = false;
-            if (i < avail && (data[i] == '+' || data[i] == '-'))
+            if ((is_stopped || i < avail) && (data[i] == '+' || data[i] == '-'))
             {
                 negative_exponent = data[i] == '-';
                 ++i;
             }
-            if (i >= avail || !(data[i] >= '0' && data[i] <= '9'))
+            if ((!is_stopped && i >= avail) || !(data[i] >= '0' && data[i] <= '9'))
             {
                 return false;
             }
             // saturated far beyond every range, see parse_float_exponent()
             constexpr std::int64_t saturation = 100000000000000000; // 10^17
-            while (i < avail && data[i] >= '0' && data[i] <= '9')
+            while ((is_stopped || i < avail) && data[i] >= '0' && data[i] <= '9')
             {
                 if (exponent < saturation)
                 {
@@ -27406,7 +27536,7 @@ done:
             else if (negative)
             {
                 number_integer_t value{};
-                if (parse_integer_signed(data, data + i, value))
+                if (long_integer_signed(data, data + i, value))
                 {
                     return report(sax->number_integer(value));
                 }
@@ -27414,7 +27544,7 @@ done:
             else
             {
                 number_unsigned_t value{};
-                if (parse_integer_unsigned(data, data + i, value))
+                if (long_integer_unsigned(data, data + i, value))
                 {
                     return report(sax->number_unsigned(value));
                 }
@@ -27524,7 +27654,7 @@ bool parse_contiguous(InputAdapterType& adapter, SAX& sax, std::true_type /*cont
         return false; // the default parser reports the empty input
     }
     const auto* const first = reinterpret_cast<const unsigned char*>(adapter.bulk_data());
-    contiguous_parser<BasicJsonType, SAX, KeepValues> p(first, first + size, &sax);
+    contiguous_parser<BasicJsonType, SAX, KeepValues, true> p(first, first + size, &sax);
     return p.parse();
 }
 

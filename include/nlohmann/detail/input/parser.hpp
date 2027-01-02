@@ -77,7 +77,7 @@ template<typename BasicJsonType>
 struct sax_ignores_number_text<json_sax_acceptor<BasicJsonType>> : std::true_type {};
 
 // contiguous_parser.hpp includes this file, and parser uses these two there
-template<typename BasicJsonType, typename SAX, bool KeepValues>
+template<typename BasicJsonType, typename SAX, bool KeepValues, bool Stopped = false>
 class contiguous_parser;
 template<typename BasicJsonType, typename InputAdapterType, typename SAX>
 struct can_parse_window;
@@ -595,7 +595,7 @@ class parser
     window_result parse_window(SAX* sax, std::vector<std::uint8_t>& states, std::true_type /*window*/)
     {
         using keeps_values = negation<std::is_same<SAX, json_sax_acceptor<BasicJsonType>>>;
-        using window_parser = contiguous_parser<BasicJsonType, SAX, keeps_values::value>;
+        using window_parser = contiguous_parser<BasicJsonType, SAX, keeps_values::value, true>;
         using window_stop = typename window_parser::window_stop;
 
         std::size_t size = 0;
