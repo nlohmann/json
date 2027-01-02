@@ -104,6 +104,10 @@ Strong guarantee: if an exception is thrown, there are no changes in the JSON va
   thrown by the stream itself propagates instead of a `parse_error`, the same as it would for the standard library's
   own extraction operators.
 
+If `allow_exceptions` is `#!cpp false`, invalid input is reported by a discarded value instead. A null pointer or a
+stream without a stream buffer still throws, and exceptions thrown by the stream or by the callback function still
+propagate.
+
 ## Complexity
 
 Linear in the length of the input. The parser is a predictive LL(1) parser. The complexity can be higher if the parser

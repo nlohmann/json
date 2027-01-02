@@ -41,7 +41,9 @@ called:
   it at the start event also means the callback is called neither for the content of the value nor for its matching end
   event.
 - Discarding a `parse_event_t::key` event discards the whole object member. The callback is still called for the
-  associated value, but its return value has no further effect.
+  associated value, but it cannot keep the member anymore. If the value is an array or object, the callback is called
+  for its start event and for its content, but neither for its end event nor for the end events of the arrays and
+  objects inside it. Discarding the value at its start event hides the content as described above.
 - In case a value outside a structured type is skipped, it is replaced with `null`. This case happens if the top-level
   element is skipped.
 
