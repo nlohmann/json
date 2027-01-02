@@ -195,7 +195,7 @@ If your application must reject duplicate keys instead of silently resolving the
 ## Objects with many keys in `ordered_json`
 
 [`ordered_json`](../../api/ordered_json.md) keeps the members of an object in a vector in insertion order
-([`ordered_map`](../../api/ordered_map.md)) and finds a key by searching all members. The parsers avoid that search
+([`ordered_map`](../../api/ordered_map/index.md)) and finds a key by searching all members. The parsers avoid that search
 for objects with many keys — they find the keys in a hash table instead — so reading an object of `n` keys into an
 `ordered_json` takes linear time, from JSON text and from the binary formats
 ([`from_cbor`](../../api/basic_json/from_cbor.md), [`from_msgpack`](../../api/basic_json/from_msgpack.md),

@@ -236,7 +236,7 @@ def binary_sizes():
               "%s. Smallest: %s." % (desc, " and ".join(best)), b)
 
 
-# ---------- json vs. ordered_json (api/ordered_map.md, cited on features/performance.md) ----------
+# ---------- json vs. ordered_json (api/ordered_map/index.md, cited on features/performance.md) ----------
 SCALING = [(2000, 0.7, 3.6, 5), (4000, 0.8, 14.0, 19), (8000, 1.6, 67.8, 43), (16000, 3.3, 181.6, 54)]
 
 
