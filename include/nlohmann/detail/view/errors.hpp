@@ -154,7 +154,7 @@ bool value_path(const document_data& d, const node* target, std::vector<std::str
         }
         stack.back().pos = document_data::after(entry);
         ++stack.back().index;
-        if (is_container(*child) && (nav::editable() || (target > child && target < child + child->next)))
+        if (is_container(*child) && (nav::editable() || (NLOHMANN_VIEW_ALWAYS(target > child) && target < child + child->next))) // the values before the target are walked first
         {
             tokens.push_back(token);
             stack.push_back(frame{nav::first(d, child), nav::end(d, child), 0, child->kind == node_kind::object});
@@ -244,7 +244,7 @@ void value_range(const document_data& d, const node* n, std::size_t& start, std:
 template<typename Unused = void>
 std::string diagnostics(const error_site site)
 {
-    if (site.doc() == nullptr || site.value() == nullptr)
+    if (site.doc() == nullptr || NLOHMANN_VIEW_NEVER(site.value() == nullptr)) // a site with a document has a value
     {
         return "";
     }
@@ -282,7 +282,7 @@ std::string diagnostics(const error_site site)
     {
         value_range<false>(d, site.value(), start, end);
     }
-    if (start != std::string::npos && end != std::string::npos)
+    if (start != std::string::npos && NLOHMANN_VIEW_ALWAYS(end != std::string::npos)) // both positions are set together
     {
         context += concat("(bytes ", std::to_string(start), "-", std::to_string(end), ") ");
     }

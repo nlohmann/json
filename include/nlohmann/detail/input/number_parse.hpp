@@ -288,6 +288,13 @@ JSON_HEDLEY_ALWAYS_INLINE bool is_eight_digits(std::uint64_t v) noexcept
     return ((v & 0xF0F0F0F0F0F0F0F0u) | (((v + 0x0606060606060606u) & 0xF0F0F0F0F0F0F0F0u) >> 4u)) == 0x3333333333333333u;
 }
 
+/// whether a character is a decimal digit
+template<typename CharType>
+JSON_HEDLEY_ALWAYS_INLINE bool is_decimal_digit(CharType c) noexcept
+{
+    return c >= '0' && c <= '9';
+}
+
 /*!
 @brief skip the ASCII digits starting at data[i] and accumulate their value
 
@@ -725,7 +732,7 @@ std::uint64_t digit_comparison(const char* first, const char* last, std::uint64_
     }
     if (p != last && *p == '.')
     {
-        for (++p; p != last && *p >= '0' && *p <= '9'; ++p)
+        for (++p; p != last && JSON_INTERNAL_ALWAYS(*p >= '0') && *p <= '9'; ++p) // only an exponent can follow the digits
         {
             significant = significant || *p != '0';
             if (significant)

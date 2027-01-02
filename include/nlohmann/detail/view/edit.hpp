@@ -328,7 +328,7 @@ class editor
     /// the node of a view of this document
     node* own(const View& v)
     {
-        if (NLOHMANN_VIEW_UNLIKELY(v.m_doc != &m_doc || v.m_node == nullptr))
+        if (NLOHMANN_VIEW_UNLIKELY(v.m_doc != &m_doc || NLOHMANN_VIEW_NEVER(v.m_node == nullptr))) // a view of a document has a value
         {
             throw_invalid_iterator(exception_id::iterator_from_other_value, "view does not belong to this document");
         }
@@ -406,7 +406,7 @@ class editor
                 node* const p = parent_known ? parent : find_parent(m_doc, slot);
                 if (p != nullptr)
                 {
-                    if ((p->flags & node_flags::moved) == 0 || moved_capacity(m_doc, p) == 0)
+                    if ((p->flags & node_flags::moved) == 0 || NLOHMANN_VIEW_ALWAYS(moved_capacity(m_doc, p) == 0)) // the slot would be linked
                     {
                         block_of(m_doc, p, 0);
                     }
@@ -684,11 +684,12 @@ class editor
                 r.flags = static_cast<std::uint8_t>(r.flags | (n.flags & node_flags::is_true));
                 return r;
             }
-            case value_t::null:
             case value_t::object:
             case value_t::array:
             case value_t::binary:
             case value_t::discarded:
+                NLOHMANN_VIEW_NEVER_CASE("the callers handle containers, and documents have no binary or discarded values");
+            case value_t::null:
             default:
                 return plain_node(node_kind::null);
         }
@@ -720,9 +721,10 @@ class editor
             }
             case value_t::binary:
                 throw_type_error(exception_id::document_binary_value, "cannot store a binary value in a json_document", "");
-            case value_t::discarded:
             case value_t::object:
             case value_t::array:
+                NLOHMANN_VIEW_NEVER_CASE("the callers handle containers");
+            case value_t::discarded:
             default:
                 throw_type_error(exception_id::type_mismatch, "type must be a value, but is ", "discarded");
         }
