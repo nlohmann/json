@@ -251,9 +251,10 @@ TEST_CASE_TEMPLATE("serialization for extreme integer values", T, int32_t, uint3
 
 TEST_CASE("integers of every digit count are written like std::to_string")
 {
-    // dump_integer() writes 9 and 10 digits as one or two digits from a table
-    // and a group of eight, other counts up to 16 digits in two groups of
-    // eight, and 17 to 20 digits as one to four digits and two groups of eight
+    // dump_integer() writes up to 8 digits as one group of eight without
+    // leading zeros, 9 and 10 digits as one or two digits from a table and a
+    // group of eight, other counts up to 16 digits in two groups of eight, and
+    // 17 to 20 digits as one to four digits and two groups of eight
     std::vector<std::uint64_t> values;
     std::uint64_t power = 1;
     for (int digits = 1; digits <= 20; ++digits)
