@@ -1257,15 +1257,18 @@ struct wide_string_input_helper<BaseInputAdapter, 2>
         }
         else
         {
-            // get the current character
-            const auto wc = input.get_character();
+            // get the current code unit; not with get_character(), because
+            // std::char_traits<char16_t>::to_int_type() of libstdc++ replaces
+            // U+FFFF (the value of eof()) by U+FFFD
+            const auto wc = static_cast<std::uint32_t>(*input.current);
+            std::advance(input.current, 1);
 
             if (0xD800 > wc || wc >= 0xE000)
             {
                 // a UTF-16 code unit outside the surrogate range is a valid
                 // code point (at most U+FFFF) on its own
                 utf8_bytes_filled = 0;
-                encode_utf8(static_cast<std::uint32_t>(wc), [&utf8_bytes, &utf8_bytes_filled](std::uint32_t byte)
+                encode_utf8(wc, [&utf8_bytes, &utf8_bytes_filled](std::uint32_t byte)
                 {
                     utf8_bytes[utf8_bytes_filled++] = static_cast<std::char_traits<char>::int_type>(byte);
                 });
@@ -1287,7 +1290,7 @@ struct wide_string_input_helper<BaseInputAdapter, 2>
                     if (0xDC00 <= wc2 && wc2 <= 0xDFFF)
                     {
                         input.get_character();
-                        const auto charcode = 0x10000u + (((static_cast<unsigned int>(wc) & 0x3FFu) << 10u) | (wc2 & 0x3FFu));
+                        const auto charcode = 0x10000u + (((wc & 0x3FFu) << 10u) | (wc2 & 0x3FFu));
                         utf8_bytes_filled = 0;
                         encode_utf8(charcode, [&utf8_bytes, &utf8_bytes_filled](std::uint32_t byte)
                         {
@@ -1689,6 +1692,46 @@ auto input_adapter(T (&array)[N]) -> decltype(input_adapter(array, array + N)) /
     }
 #endif
     return input_adapter(array, array + N);
+}
+
+// Inputs that can be null: pointers and streams (without a stream buffer)
+#ifndef JSON_NO_IO
+    template<typename T>
+    using is_nullable_input = disjunction<std::is_pointer<T>, std::is_base_of<std::istream, T>>;
+#else
+    template<typename T>
+    using is_nullable_input = std::is_pointer<T>;
+#endif  // JSON_NO_IO
+
+// Whether input_adapter() throws for an input because there is nothing to read
+// from: a null pointer, or a stream without a stream buffer. The adapter is
+// created before the parser, so functions with an allow_exceptions parameter
+// need to check this first.
+template<typename T, enable_if_t<std::is_pointer<T>::value, int> = 0>
+bool is_null_input(const T& input) noexcept
+{
+    return input == nullptr;
+}
+
+inline bool is_null_input(std::nullptr_t /*unused*/) noexcept
+{
+    return true;
+}
+
+#ifndef JSON_NO_IO
+template<typename T, enable_if_t<std::is_base_of<std::istream, T>::value, int> = 0>
+bool is_null_input(const T& input) noexcept
+{
+    // use the base class: derived streams hide rdbuf() to return their own buffer
+    const std::istream& stream = input;
+    return stream.rdbuf() == nullptr;
+}
+#endif  // JSON_NO_IO
+
+template<typename T, enable_if_t<negation<is_nullable_input<T>>::value, int> = 0>
+bool is_null_input(const T& /*unused*/) noexcept
+{
+    return false;
 }
 
 // This class only handles inputs that construct a contiguous_bytes_input_adapter

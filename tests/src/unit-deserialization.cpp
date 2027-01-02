@@ -30,6 +30,8 @@ using nlohmann::json;
     using namespace nlohmann::literals; // NOLINT(google-build-using-namespace)
 #endif
 
+#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <iterator>
 #include <list>
@@ -276,6 +278,52 @@ TEST_CASE("deserialization")
             std::istream is(nullptr);
             json _;
             CHECK_THROWS_WITH_AS(_ = json::parse(is), "[json.exception.parse_error.101] parse error: attempting to parse an empty input; check that your input string or stream contains the expected JSON", json::parse_error&);
+        }
+
+        SECTION("null input without exceptions")
+        {
+            // the null check happens before the parser is created, and must
+            // honor allow_exceptions nevertheless
+            const char* null_string = nullptr;
+            const unsigned char* null_bytes = nullptr;
+            std::FILE* null_file = nullptr;
+            std::istream null_stream(nullptr);
+            // std::ifstream::rdbuf() hides the buffer that is actually used
+            std::ifstream null_fstream;
+            static_cast<std::istream&>(null_fstream).rdbuf(nullptr);
+
+            CHECK(json::parse(nullptr, nullptr, false).is_discarded());
+            CHECK(json::parse(null_string, nullptr, false).is_discarded());
+            CHECK(json::parse(null_bytes, nullptr, false).is_discarded());
+            CHECK(json::parse(null_file, nullptr, false).is_discarded());
+            CHECK(json::parse(null_stream, nullptr, false).is_discarded());
+            CHECK(json::parse(std::istream(nullptr), nullptr, false).is_discarded());
+            CHECK(json::parse(null_fstream, nullptr, false).is_discarded());
+
+            CHECK(json::from_bjdata(null_string, true, false).is_discarded());
+            CHECK(json::from_bon8(null_string, true, false).is_discarded());
+            CHECK(json::from_bson(null_string, true, false).is_discarded());
+            CHECK(json::from_cbor(null_string, true, false).is_discarded());
+            CHECK(json::from_msgpack(null_string, true, false).is_discarded());
+            CHECK(json::from_ubjson(null_string, true, false).is_discarded());
+            CHECK(json::from_cbor(null_file, true, false).is_discarded());
+            CHECK(json::from_cbor(null_stream, true, false).is_discarded());
+
+            // valid input is not affected
+            std::istringstream valid("[1]");
+            CHECK(json::parse(valid, nullptr, false) == json({1}));
+            CHECK(json::parse("[1]", nullptr, false) == json({1}));
+
+            // functions without allow_exceptions, and the default, still throw
+            json _;
+            bool accepted = false;
+            CHECK_THROWS_AS(_ = json::parse(null_file), json::parse_error&);
+            CHECK_THROWS_AS(_ = json::from_cbor(null_string), json::parse_error&);
+            CHECK_THROWS_AS(accepted = json::accept(null_string), json::parse_error&);
+            CHECK(!accepted);
+            SaxEventLogger l;
+            CHECK_THROWS_AS(accepted = json::sax_parse(null_string, &l), json::parse_error&);
+            CHECK(l.events.empty());
         }
 
         SECTION("string")

@@ -585,11 +585,16 @@ class basic_json_view
     /// from_json() accepts views (those of the NLOHMANN_DEFINE_TYPE_* and
     /// NLOHMANN_JSON_SERIALIZE_ENUM macros, say) read the view; other types
     /// go through materialize().get<T>()
-    template<typename T>
+    template<typename T, detail::enable_if_t<detail::negation<detail::view::is_dangling_pointer<typename std::remove_cv<T>::type, BasicJsonType, basic_json_view>>::value, int> = 0>
     NLOHMANN_VIEW_ALWAYS_INLINE typename std::remove_cv<T>::type get() const
     {
         return get_impl(detail::view::value_tag<typename std::remove_cv<T>::type> {}, detail::priority_tag<2> {});
     }
+
+    /// a view has no stored value to point to: use get_string() for a string
+    /// without a copy, or materialize() and keep the value
+    template<typename T, detail::enable_if_t<detail::view::is_dangling_pointer<typename std::remove_cv<T>::type, BasicJsonType, basic_json_view>::value, int> = 0>
+    typename std::remove_cv<T>::type get() const = delete;
 
     /// as BasicJsonType::get_to(): the types get<T>() converts directly are
     /// assigned, all others are passed to from_json with v as it is (with
@@ -963,12 +968,19 @@ class basic_json_view
                         ? 2 : static_cast<int>(reads_view<T>::value) >;
 
     /// types whose from_json() reads views, without materialize()
-    template<typename T, detail::enable_if_t<detail::conjunction<reads_view<T>, std::is_default_constructible<T>>::value, int> = 0>
+    template<typename T, detail::enable_if_t<detail::conjunction<reads_view<T>, detail::is_default_constructible<T>>::value, int> = 0>
     T get_impl(detail::view::value_tag<T> /*unused*/, detail::priority_tag<1> /*unused*/) const
     {
         auto v = T();
         BasicJsonType::template json_serializer<T, void>::from_json(*this, v);
         return v;
+    }
+
+    /// tuples, pairs, and arrays without a default constructor
+    template<typename T, detail::enable_if_t<detail::view::is_made_from_view<T, BasicJsonType, basic_json_view>::value, int> = 0>
+    T get_impl(detail::view::value_tag<T> /*unused*/, detail::priority_tag<1> /*unused*/) const
+    {
+        return BasicJsonType::template json_serializer<T, void>::from_json(*this);
     }
 
     /// everything else through the BasicJsonType value (from_json included)

@@ -1,8 +1,8 @@
 # Parsing and Exceptions
 
 When the input is not valid JSON, an exception of type [`parse_error`](../../home/exceptions.md#parse-errors) is thrown.
-This exception contains the position in the input where the error occurred, together with a diagnostic message and the
-last read input token. The exceptions page contains a
+This exception contains the position in the input where the error occurred, together with a diagnostic message and, for
+an invalid token, the text that was last read. The exceptions page contains a
 [list of examples for parse error exceptions](../../home/exceptions.md#parse-errors). In case you process untrusted
 input, always enclose your code with a `#!cpp try`/`#!cpp catch` block, like
 
@@ -16,7 +16,15 @@ catch (json::parse_error& ex)
 {
     std::cerr << "parse error at byte " << ex.byte << std::endl;
 }
+catch (json::out_of_range& ex)
+{
+    std::cerr << "number out of range: " << ex.what() << std::endl;
+}
 ```
+
+The second handler is needed for numbers that are too large, such as `1e999`: they are valid JSON, but cannot be stored
+and throw [`out_of_range.406`](../../home/exceptions.md#jsonexceptionout_of_range406), which is not a `parse_error`. To
+handle all exceptions of the library in one place, catch [`json::exception`](../../api/basic_json/exception.md).
 
 In case exceptions are undesired or not supported by the environment, there are different ways to proceed:
 
@@ -40,6 +48,9 @@ if (j.is_discarded())
 ```
 
 Note there is no diagnostic information available in this scenario.
+
+A null `FILE*` or `char*` pointer, or a stream without a stream buffer, also yields a discarded value here. The function
+`accept()` and the SAX interface described below throw a `parse_error` for them, so check for these before calling them.
 
 ## Use accept() function
 

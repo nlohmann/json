@@ -6324,6 +6324,11 @@ public:
                             const bool ignore_comments = false,
                             const bool ignore_trailing_commas = false)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return parse_impl(detail::input_adapter(std::forward<InputType>(i)), std::move(cb), allow_exceptions, ignore_comments, ignore_trailing_commas);
     }
 
@@ -6800,6 +6805,11 @@ public:
                                 const cbor_tag_handler_t tag_handler = cbor_tag_handler_t::error,
                                 const error_handler_t error_handler = error_handler_t::keep)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::cbor, strict, allow_exceptions, error_handler, tag_handler);
     }
 
@@ -6855,6 +6865,11 @@ public:
                                    const bool allow_exceptions = true,
                                    const error_handler_t error_handler = error_handler_t::keep)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::msgpack, strict, allow_exceptions, error_handler);
     }
 
@@ -6907,6 +6922,11 @@ public:
                                   const bool allow_exceptions = true,
                                   const error_handler_t error_handler = error_handler_t::keep)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::ubjson, strict, allow_exceptions, error_handler);
     }
 
@@ -6959,6 +6979,11 @@ public:
                                   const bool allow_exceptions = true,
                                   const error_handler_t error_handler = error_handler_t::keep)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::bjdata, strict, allow_exceptions, error_handler);
     }
 
@@ -6997,6 +7022,11 @@ public:
                                 const bool strict = true,
                                 const bool allow_exceptions = true)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::bon8, strict, allow_exceptions);
     }
 
@@ -7035,6 +7065,11 @@ public:
                                 const bool allow_exceptions = true,
                                 const error_handler_t error_handler = error_handler_t::keep)
     {
+        // a null input is reported before there is a parser
+        if (!allow_exceptions && detail::is_null_input(i))
+        {
+            return basic_json(value_t::discarded);
+        }
         return from_binary_impl(detail::input_adapter(std::forward<InputType>(i)), input_format_t::bson, strict, allow_exceptions, error_handler);
     }
 
@@ -8813,7 +8848,8 @@ struct formatter<nlohmann::NLOHMANN_BASIC_JSON_TPL, char> // NOLINT(cert-dcl58-c
         // dump()'s own default (indent = -1) already means compact output, so this
         // covers both the compact and pretty-printed cases without a branch.
         const auto dumped = j.dump(indent, indent_char);
-        return std::copy(dumped.begin(), dumped.end(), ctx.out());
+        // (not std::copy: a string is passed on in blocks, not character by character)
+        return std::format_to(ctx.out(), "{}", std::string_view(dumped));
     }
 };
 
