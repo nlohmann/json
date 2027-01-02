@@ -1,6 +1,6 @@
 name: Check documentation links
 
-# check the links of the documentation weekly; external links break without any change in this repository
+# check the links of the documentation and the other Markdown files weekly; external links break without any change in this repository
 on:
   schedule:
     - cron: '17 4 * * 1'
@@ -44,3 +44,66 @@ jobs:
             grep 'invalid url' link_check.log || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  check_markdown_links:
+    if: github.repository == 'nlohmann/json'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Check links
+        shell: bash  # adds -o pipefail, so tee does not hide the exit code
+        run: make link_check_markdowns -C docs/mkdocs 2>&1 | tee link_check.log
+
+      - name: Summarize broken links
+        if: failure()
+        run: |
+          {
+            echo '### Broken links in README.md, FILES.md, and .github'
+            echo '```'
+            grep -F '→ Status:' link_check.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Failed scheduled runs are easy to miss: open an issue, or point the open one to the latest run. This is a separate
+  # job, so that the jobs that run third-party code have no write permissions.
+  report:
+    needs: [check_docs_links, check_markdown_links]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Broken links in the documentation
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          BODY="The weekly link check failed. The summary of the [latest failed run]($RUN_URL) lists the broken links. Please close this issue once they are fixed."
+          NUMBER=$(gh issue list --state open --author 'app/github-actions' --label documentation --limit 100 --json number,title \
+            --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$NUMBER" ]; then
+            gh issue edit "$NUMBER" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --label documentation --body "$BODY"
+          fi

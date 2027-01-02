@@ -1,0 +1,11 @@
+{
+  "ignorePatterns": [
+    { "pattern": "^http://127\\.0\\.0\\.1" },
+    { "pattern": "^https://github\\.com/[^/]+/?$" }
+  ],
+  "timeout": "20s",
+  "retryOn429": true,
+  "retryCount": 2,
+  "fallbackRetryDelay": "10s",
+  "aliveStatusCodes": [200, 206, 403, 429, 502, 503, 504]
+}

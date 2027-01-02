@@ -29,9 +29,12 @@ check_mermaid:
 link_check:
 	ENABLED_HTMLPROOFER=true venv/bin/mkdocs build
 
-# check the links in all other Markdown files
+# check the links in all other Markdown files (needs Node.js)
+# This target is used in the CI (check_docs_links.yml).
 link_check_markdowns:
-	npx markdown-link-check --progress --alive 200,429 ../../README.md ../../FILES.md ../../.github/*.md
+	npm ci --prefix scripts/markdown_links --ignore-scripts --no-audit --no-fund
+	scripts/markdown_links/node_modules/.bin/markdown-link-check --config scripts/markdown_links/config.json \
+		../../README.md ../../FILES.md ../../.github/*.md
 
 # publish site to GitHub pages (not working in GitHub Actions; need special action)
 publish:

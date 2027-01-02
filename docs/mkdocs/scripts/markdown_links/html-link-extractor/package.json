@@ -1,0 +1,10 @@
+{
+  "name": "html-link-extractor",
+  "version": "1.0.5",
+  "private": true,
+  "description": "Replacement for the npm package of the same name without its dependency on cheerio",
+  "main": "index.js",
+  "dependencies": {
+    "htmlparser2": "12.0.0"
+  }
+}
